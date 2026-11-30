@@ -27,6 +27,8 @@ engine_backend = { path = "../../../../crates/core/engine_backend", default-feat
 engine_class_derive = { workspace = true }
 engine_fs = { workspace = true }
 engine_state = { workspace = true }
+# The `project.ui` screen scaling.
+pulsar_settings = { workspace = true }
 helio_component = { workspace = true }
 pulsar_events = { workspace = true }
 pulsar_findings = { workspace = true }

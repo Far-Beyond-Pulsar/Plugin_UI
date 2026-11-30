@@ -24,6 +24,7 @@ pub mod interaction;
 pub mod paint;
 pub mod report;
 pub mod runtime;
+pub mod scaling;
 
 pub use component::{
     register_texture_settings, seed_new, WidgetAction, WidgetAssetPath, WidgetComponent,

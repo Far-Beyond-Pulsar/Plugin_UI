@@ -11,18 +11,23 @@ use engine_backend::subsystems::render::helio_renderer::RenderHostPart;
 use helio_ui_api::{NO_TEXTURE, SCREEN_NODE, SCREEN_PASS_NAME, UI_FRAME, WORLD_PASS_NAME};
 use pulsar_findings::{Category, Finding, Severity};
 use pulsar_scenedb::gpu::GpuMirrorHandle;
+use pulsar_settings::project::Watch;
 use widget_asset::model::Vec2;
 
+use crate::WidgetComponent;
 use crate::component::BoundImages;
 use crate::paint::Image;
-use crate::runtime::{ensure_runtime, runtime_of, PointerCamera};
-use crate::WidgetComponent;
+use crate::runtime::{PointerCamera, ensure_runtime, runtime_of};
+use crate::scaling::ScreenScaling;
 
 const PRESENCE_SOURCE: &str = "Widgets: render pipeline";
 
 /// See the module doc.
 #[derive(Default)]
 pub struct UiHostPart {
+    /// Reports a change of the project's screen scaling; made on the first
+    /// frame.
+    scaling: Option<Watch>,
     /// The pipeline whose passes were last checked, and what it lacked.
     checked: Option<(Option<String>, bool)>,
 }
@@ -62,9 +67,10 @@ impl UiHostPart {
             self.checked = Some((id.map(str::to_string), lacking));
         }
         let lacking = self.checked.as_ref().is_some_and(|(_, lacking)| *lacking);
-        let findings = if lacking && (screen || world) {
-            let pipeline = id.unwrap_or("the active pipeline");
-            vec![Finding::new(
+        let findings =
+            if lacking && (screen || world) {
+                let pipeline = id.unwrap_or("the active pipeline");
+                vec![Finding::new(
                 "ui-pass-missing",
                 Category::Project,
                 Severity::Warning,
@@ -76,9 +82,9 @@ impl UiHostPart {
                  after the tone map, or use a shipped pipeline."
             ))
             .subject("Widgets")]
-        } else {
-            Vec::new()
-        };
+            } else {
+                Vec::new()
+            };
         // Publishing the same set again costs nothing.
         pulsar_findings::publish(PRESENCE_SOURCE, findings);
     }
@@ -113,6 +119,17 @@ impl RenderHostPart for UiHostPart {
         let size = [renderer.output_width(), renderer.output_height()];
         let origin = renderer.world_origin();
         let mut widgets = runtime.lock();
+        let scaling = self.scaling.get_or_insert_with(|| {
+            Watch::new(
+                engine_state::settings::global_config(),
+                crate::scaling::OWNER,
+            )
+        });
+        if scaling.take() {
+            widgets.set_scaling(ScreenScaling::from_config(
+                engine_state::settings::global_config(),
+            ));
+        }
         widgets.sync(world);
         let frame = widgets.frame(size, origin, &|images, path| {
             image_slot(images, path, mirror)

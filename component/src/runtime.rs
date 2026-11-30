@@ -17,6 +17,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use crate::scaling::ScreenScaling;
 use glam::{DMat4, DVec3, Vec3};
 use helio_ui_api::{UiBatch, UiFrame, UiLayer, UiPlacement, UiPlacements};
 use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, Entity, World};
@@ -25,10 +26,10 @@ use pulsar_world_registry::pulsar_scene_model::hierarchy_transform::world_matrix
 use pulsar_world_registry::pulsar_scene_model::{Parent, Transform, Visibility};
 use serde_json::Value as Json;
 use widget_asset::display::{self, DisplayOptions, PreviewState};
-use widget_asset::layout::{layout, text_size, TextMetrics};
+use widget_asset::layout::{TextMetrics, layout, text_size};
 use widget_asset::model::schema::Kind;
 use widget_asset::model::{NodeId, ParamId, Vec2, WidgetAsset};
-use widget_asset::resolve::{drive, resolve_with, ResolvedNode};
+use widget_asset::resolve::{ResolvedNode, drive, resolve_with};
 
 use crate::assets::LoadedWidget;
 use crate::component::{BoundImages, WidgetComponent, WidgetParams};
@@ -241,6 +242,8 @@ struct Cursors {
 #[derive(Default)]
 pub struct WidgetScene {
     cursors: Option<Cursors>,
+    /// How screen widgets are scaled (`set_scaling`).
+    scaling: ScreenScaling,
     pub instances: HashMap<Entity, Instance>,
     /// Moves whenever any view's layers can differ.
     pub revision: u64,
@@ -497,6 +500,15 @@ impl WidgetScene {
         }
     }
 
+    /// Scale screen widgets as `scaling` says. A change relays the screen
+    /// views out; the same scaling costs nothing.
+    pub fn set_scaling(&mut self, scaling: ScreenScaling) {
+        if self.scaling != scaling {
+            self.scaling = scaling;
+            self.revision += 1;
+        }
+    }
+
     /// Mark a widget's looks as changed (hover and press).
     pub fn touch(&mut self, entity: Entity) {
         let next = self.next();
@@ -574,6 +586,7 @@ impl WidgetScene {
                 evicted,
                 images,
                 &mut self.stats,
+                self.scaling,
             );
             shown.push((instance.placing.z_order, instance.key, *entity));
         }
@@ -762,7 +775,12 @@ fn apply(node: &mut ResolvedNode, param: ParamId, value: &Json, text: &dyn TextM
 }
 
 /// The layout size and mapping of `instance` in a view.
-fn layout_of(instance: &Instance, design: Vec2, size: Option<[u32; 2]>) -> (Vec2, Mapping) {
+fn layout_of(
+    instance: &Instance,
+    design: Vec2,
+    size: Option<[u32; 2]>,
+    scaling: ScreenScaling,
+) -> (Vec2, Mapping) {
     let placing = &instance.placing;
     let Some(output) = size else {
         return (
@@ -775,8 +793,8 @@ fn layout_of(instance: &Instance, design: Vec2, size: Option<[u32; 2]>) -> (Vec2
             },
         );
     };
-    // One scale: the design height fits the output's height.
-    let scale = (output[1] as f32 / design.y.max(1.0) * placing.scale).max(0.01);
+    // One scale for both axes, fitted as the project says.
+    let scale = (scaling.pixels_per_unit(design, output) * placing.scale).max(0.01);
     let viewport = Vec2::new(output[0] as f32 / scale, output[1] as f32 / scale);
     let width = if placing.size[0] > 0.0 {
         placing.size[0]
@@ -812,13 +830,14 @@ fn update_item(
     evicted: bool,
     images: ImageSlots<'_>,
     stats: &mut Stats,
+    scaling: ScreenScaling,
 ) {
     let Some((version, widget)) = &instance.widget else {
         return;
     };
     let text = crate::text_system();
     let design = widget.asset.design_size;
-    let (layout_size, mapping) = layout_of(instance, design, size);
+    let (layout_size, mapping) = layout_of(instance, design, size, scaling);
     let fresh = view
         .items
         .get(&entity)

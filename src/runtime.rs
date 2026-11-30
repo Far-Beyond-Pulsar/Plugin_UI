@@ -32,6 +32,13 @@ pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
         ..ClassSpec::default()
     });
 
+    // The project's `ui` settings (screen scaling).
+    p.add(pulsar_settings::project::ProjectSettingsRegistration {
+        origin: p.origin(),
+        name: "ui.screen",
+        register: widget_component::scaling::register,
+    });
+
     // What a new component's texture choice starts as: the project's.
     p.add(pulsar_settings::project::ProjectSettingsRegistration {
         origin: p.origin(),
