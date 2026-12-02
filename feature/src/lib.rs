@@ -35,6 +35,21 @@ fn build_pass(build: &mut NodeBuild<'_, '_>, kind: UiLayerKind) -> Result<(), St
     Ok(())
 }
 
+/// The texture feedback of a layer ([`UiPass::feedback`]).
+fn build_feedback(build: &mut NodeBuild<'_, '_>, kind: UiLayerKind) -> Result<(), String> {
+    let device = build.env.device.clone();
+    let queue = build.env.queue.clone();
+    let format = build.env.frame.surface_format;
+    let atlas = build
+        .env
+        .shared(|| SharedAtlas::new(&device, ATLAS_SIDE))
+        .clone();
+    build
+        .graph
+        .add_pass(Box::new(UiPass::feedback(&device, &queue, kind, format, atlas)));
+    Ok(())
+}
+
 impl Feature for UiFeature {
     fn id(&self) -> &'static str {
         "helio.ui"
@@ -66,6 +81,30 @@ impl Feature for UiFeature {
             .with_marker_after()
             .in_slot(Slot::Display, 15),
         );
+        // The layers' texture feedback (`helio_mats::feedback`): the widgets
+        // again at a quarter of the output's resolution on each axis, into no
+        // target, noting the images they read. The drawing passes record
+        // nothing, so a shader with side effects does not slow them.
+        registrar.node(
+            pass_node(
+                "ui_world_feedback",
+                "Feedback: World Widget Textures",
+                "Passes: Feedback",
+                "The world widgets again at a fraction of the resolution, noting which mip of each image they read (texture streaming's demand) where the scene does not hide them. Draws no pixels.",
+                |build| build_feedback(build, UiLayerKind::World),
+            )
+            .in_slot(Slot::Feedback, 60),
+        );
+        registrar.node(
+            pass_node(
+                "ui_screen_feedback",
+                "Feedback: Screen Widget Textures",
+                "Passes: Feedback",
+                "The screen-space widgets again at a fraction of the resolution, noting which mip of each image they read (texture streaming's demand). Draws no pixels.",
+                |build| build_feedback(build, UiLayerKind::Screen),
+            )
+            .in_slot(Slot::Feedback, 61),
+        );
     }
 }
 
@@ -84,18 +123,24 @@ mod tests {
         .unwrap_or_else(|e| panic!("{e:?}"));
     }
 
-    /// Both shaders, as built for a device with texture binding arrays,
-    /// are valid WGSL.
+    /// Both layers' programs of both roles, as built for a device with texture
+    /// binding arrays and for one with WebGPU's expanded bindings, are valid
+    /// WGSL.
     #[test]
     fn the_shaders_are_valid() {
-        let binding = helio_mats::MaterialBindingConfig {
-            mode: helio_mats::MaterialBindingMode::BindingArray,
-            max_textures: 256,
-        };
-        validate(&shader_source(UiLayerKind::Screen, binding));
-        // The world shader's prelude is expanded by the shader loader.
-        let world = shader_source(UiLayerKind::World, binding);
-        let world = helio_core::shader::resolve(&world).into_owned();
-        validate(&world);
+        use helio_mats::{MaterialBindingConfig, MaterialBindingMode, ProgramRole};
+        for mode in [MaterialBindingMode::BindingArray, MaterialBindingMode::Expanded] {
+            let binding = MaterialBindingConfig {
+                mode,
+                max_textures: 256,
+            };
+            for kind in [UiLayerKind::Screen, UiLayerKind::World] {
+                for role in [ProgramRole::Shading, ProgramRole::Feedback] {
+                    // The world shader's prelude is expanded by the shader loader.
+                    let source = shader_source(kind, binding, role);
+                    validate(&helio_core::shader::resolve(&source));
+                }
+            }
+        }
     }
 }
