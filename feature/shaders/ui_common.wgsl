@@ -17,8 +17,13 @@ struct UiGlobals {
 @group(0) @binding(2) var atlas: texture_2d<f32>;
 @group(0) @binding(3) var atlas_sampler: sampler;
 
-@group(1) @binding(0) var scene_sampler: sampler;
-@group(1) @binding(1) var scene_textures: binding_array<texture_2d<f32>, 256>;
+//!declare scene_texture_table(1, 0)
+//!use texture_demand
+//!use scene_texture_table
+// The feedback pass's (`UiPass::feedback`; the shading program drops this,
+// `helio_mats::without_texture_demand`): the mip each table slot is read at this
+// frame (`texture_demand.wgsl`).
+//!declare texture_demand(1, 0)
 
 const KIND_BOX: u32 = 1u;
 const KIND_SHADOW: u32 = 2u;
@@ -190,6 +195,40 @@ fn to_srgb(c: vec3<f32>) -> vec3<f32> {
     return select(high, low, c <= vec3<f32>(0.0031308));
 }
 
+// How much of the fragment the primitive's clip, with its own rounded corners,
+// leaves. Takes derivatives: uniform control flow.
+fn clip_coverage(p: UiPrimitive, laid: vec2<f32>) -> f32 {
+    let clip_box = vec4<f32>(p.clip.xy, p.clip.zw - p.clip.xy);
+    let clip_footprint = fwidth(laid);
+    return coverage(rounded_box(laid, clip_box, p.clip_radii), max(clip_footprint.x, clip_footprint.y));
+}
+
+// What the feedback pass's fragments note (`UiPass::feedback`): the table slot
+// an image primitive reads, at the footprint `shade` samples it at, where the
+// image shows: `visible` is the layer's own test (a screen widget is visible
+// wherever it draws; a world widget where the scene does not hide it), then
+// the primitive's box and clip must cover the fragment, and its tint be
+// visible. Takes derivatives before it branches: uniform control flow.
+fn note_image(in: UiVarying, visible: bool) {
+    let p = primitives[in.instance];
+    let footprint = fwidth(in.local);
+    let pixel = max(max(footprint.x, footprint.y), 1e-5);
+    let along = (in.local - p.rect.xy) / max(p.rect.zw, vec2<f32>(1e-4));
+    let image_uv = mix(p.uv.xy, p.uv.zw, clamp(along, vec2<f32>(0.0), vec2<f32>(1.0)));
+    let image_dx = dpdx(mix(p.uv.xy, p.uv.zw, along));
+    let image_dy = dpdy(mix(p.uv.xy, p.uv.zw, along));
+    let clipped = clip_coverage(p, in.laid);
+    if !visible || (p.info.x & 255u) != KIND_IMAGE || p.info.y == NO_TEXTURE {
+        return;
+    }
+    let shown = coverage(rounded_box(in.local, p.rect, p.radii), pixel)
+        * clipped
+        * unpack4x8unorm(p.colors.x).a;
+    if shown > 0.0 {
+        _ = scene_texture_sample_grad(p.info.y, image_uv, image_dx, image_dy);
+    }
+}
+
 // The primitive's colour at this fragment, premultiplied, encoded for the
 // target. Derivatives are taken here, before any branch on them, so the
 // function must run in uniform control flow.
@@ -211,7 +250,7 @@ fn shade(in: UiVarying) -> vec4<f32> {
     let image_dx = dpdx(mix(p.uv.xy, p.uv.zw, along));
     let image_dy = dpdy(mix(p.uv.xy, p.uv.zw, along));
     if kind == KIND_IMAGE && p.info.y != NO_TEXTURE {
-        image = textureSampleGrad(scene_textures[p.info.y], scene_sampler, image_uv, image_dx, image_dy);
+        image = scene_texture_sample_grad(p.info.y, image_uv, image_dx, image_dy);
         // The table's colour textures sample as linear light.
         image = vec4<f32>(to_srgb(image.rgb), image.a);
     }
@@ -262,10 +301,7 @@ fn shade(in: UiVarying) -> vec4<f32> {
     }
 
     // The clip, with its own rounded corners.
-    let clip_box = vec4<f32>(p.clip.xy, p.clip.zw - p.clip.xy);
-    let clip_footprint = fwidth(in.laid);
-    let clipped = coverage(rounded_box(in.laid, clip_box, p.clip_radii), max(clip_footprint.x, clip_footprint.y));
-    colour = colour * clipped;
+    colour = colour * clip_coverage(p, in.laid);
 
     if globals.linear_output != 0u && colour.a > 0.0 {
         colour = vec4<f32>(to_linear(colour.rgb / colour.a) * colour.a, colour.a);
