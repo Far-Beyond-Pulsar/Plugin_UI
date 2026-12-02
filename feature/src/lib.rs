@@ -37,6 +37,15 @@ fn build_pass(build: &mut NodeBuild<'_, '_>, kind: UiLayerKind) -> Result<(), St
 
 /// The texture feedback of a layer ([`UiPass::feedback`]).
 fn build_feedback(build: &mut NodeBuild<'_, '_>, kind: UiLayerKind) -> Result<(), String> {
+    let layout = build
+        .env
+        .setting::<helio_mats::FeedbackLayout>()
+        .copied()
+        .unwrap_or_default();
+    // Off: no kind registers a feedback pass (`helio_mats::FeedbackLayout`).
+    if !layout.enabled {
+        return Ok(());
+    }
     let device = build.env.device.clone();
     let queue = build.env.queue.clone();
     let format = build.env.frame.surface_format;
@@ -46,7 +55,7 @@ fn build_feedback(build: &mut NodeBuild<'_, '_>, kind: UiLayerKind) -> Result<()
         .clone();
     build
         .graph
-        .add_pass(Box::new(UiPass::feedback(&device, &queue, kind, format, atlas)));
+        .add_pass(Box::new(UiPass::feedback(&device, &queue, kind, format, atlas, layout)));
     Ok(())
 }
 

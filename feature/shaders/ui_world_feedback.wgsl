@@ -14,8 +14,7 @@
 // test is asked at that pixel, which is what the shading pass shows there. Only
 // the guard's parameters (which pixel of each block this frame) are used; the
 // guard's own depth input is bound with them and not read.
-@group(1) @binding(3) var texture_feedback_depth: texture_depth_2d;
-@group(1) @binding(4) var<storage, read> texture_feedback: TextureFeedbackParams;
+//!declare texture_feedback(1, 0)
 
 @fragment
 fn fs_feedback(in: UiVarying) {

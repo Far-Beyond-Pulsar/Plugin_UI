@@ -123,6 +123,8 @@ pub struct UiPass {
     /// that re-draws them at a reduced resolution to note which images they
     /// read ([`UiPass::feedback`], `helio_mats::feedback`).
     role: helio_mats::ProgramRole,
+    /// The feedback pass's resolution (`helio_mats::FeedbackLayout`, the table's).
+    feedback_layout: helio_mats::FeedbackLayout,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     textures_layout: wgpu::BindGroupLayout,
@@ -201,21 +203,11 @@ pub fn shader_source(
                 UiLayerKind::Screen => include_str!("../shaders/ui_screen_feedback.wgsl"),
                 UiLayerKind::World => include_str!("../shaders/ui_world_feedback.wgsl"),
             };
-            // The demand snippet goes in before the lowering, which rewrites its reads.
+            // The demand snippet goes in here: the program carries its own recording note.
             helio_mats::inline_texture_demand(&format!("{common}\n{body}\n{feedback}"))
         }
     };
-    let source = if binding.uses_binding_arrays() {
-        source.replace(
-            "binding_array<texture_2d<f32>, 256>",
-            &format!("binding_array<texture_2d<f32>, {}>", binding.max_textures),
-        )
-    } else {
-        expanded_image_read(
-            &helio_mats::apply_webgpu_decal_bindings(&source, binding.max_textures),
-            binding.max_textures,
-        )
-    };
+    let source = binding.lower_scene_texture_table(&source);
     // The rows and, for the world, the frame's camera come first.
     let prelude = match kind {
         UiLayerKind::Screen => "",
@@ -244,6 +236,7 @@ impl UiPass {
             target,
             atlas,
             helio_mats::ProgramRole::Shading,
+            helio_mats::FeedbackLayout::default(),
         )
     }
 
@@ -262,6 +255,7 @@ impl UiPass {
         kind: UiLayerKind,
         target: wgpu::TextureFormat,
         atlas: SharedAtlas,
+        layout: helio_mats::FeedbackLayout,
     ) -> Self {
         Self::build(
             device,
@@ -270,6 +264,7 @@ impl UiPass {
             target,
             atlas,
             helio_mats::ProgramRole::Feedback,
+            layout,
         )
     }
 
@@ -280,6 +275,7 @@ impl UiPass {
         target: wgpu::TextureFormat,
         atlas: SharedAtlas,
         role: helio_mats::ProgramRole,
+        feedback_layout: helio_mats::FeedbackLayout,
     ) -> Self {
         let feedback = role == helio_mats::ProgramRole::Feedback;
         let material_binding = helio_mats::MaterialBindingConfig::for_device(device);
@@ -386,7 +382,7 @@ impl UiPass {
             blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             write_mask: wgpu::ColorWrites::ALL,
         })];
-        let feedback_constants = helio_mats::feedback::fragment_constants();
+        let feedback_constants = helio_mats::feedback::fragment_constants_for(feedback_layout);
         let pipeline = helio_core::shader::create_render_pipeline(
             device,
             wgpu::RenderPipelineDescriptor {
@@ -422,6 +418,7 @@ impl UiPass {
         Self {
             kind,
             role,
+            feedback_layout,
             pipeline,
             layout,
             textures_layout,
@@ -556,10 +553,14 @@ impl RenderPass for UiPass {
         &'a self,
         target: &'a wgpu::TextureView,
         depth: &'a wgpu::TextureView,
-        _resources: &'a helio_core::ResourceRegistry<'a>,
+        resources: &'a helio_core::ResourceRegistry<'a>,
         storage: &'a mut helio_core::RenderFrameStorage,
     ) -> Option<wgpu::RenderPassDescriptor<'a>> {
         if self.role == helio_mats::ProgramRole::Feedback {
+            // A render the pass does not run in opens no render pass at all.
+            if helio_mats::feedback::skips(resources) {
+                return None;
+            }
             // No target: the frame's depth, read-only (a world layer samples
             // it as well), is the one attachment a pass needs.
             return Some(wgpu::RenderPassDescriptor {
@@ -699,8 +700,8 @@ impl RenderPass for UiPass {
         }
         let count = self.heap.len();
         let origin = textures.feedback_origin;
-        if self.role == helio_mats::ProgramRole::Feedback && !helio_mats::feedback::is_active(origin) {
-            // Not a frame the feedback pass runs in (`helio_mats::feedback::PERIOD`).
+        if self.role == helio_mats::ProgramRole::Feedback && helio_mats::feedback::skips(ctx.registry) {
+            // Not a render the feedback pass runs in (its cadence, off, or a multiview frame).
             return Ok(());
         }
         let Some(mut rp) = ctx.render_cmds() else {
@@ -711,10 +712,14 @@ impl RenderPass for UiPass {
             // standing for one pixel of its block of the output this frame
             // (`helio_mats::feedback`): the layout units, the footprints and
             // the world layer's depth test are the output's.
-            let [x, y, width, height] =
-                helio_mats::feedback::viewport(size.width, size.height, origin);
+            let [x, y, width, height] = helio_mats::feedback::viewport_for(
+                self.feedback_layout,
+                size.width,
+                size.height,
+                origin,
+            );
             rp.set_viewport(x, y, width, height, 0.0, 1.0);
-            helio_mats::feedback::note_drawn(ctx.registry);
+            helio_mats::feedback::note_drawn_at(ctx.registry, self.feedback_layout.divisor);
         }
         rp.set_pipeline(&self.pipeline);
         let (Some(group), Some((_, _, textures))) = (&self.group, &self.textures) else {
@@ -742,21 +747,4 @@ impl RenderPass for UiPass {
         }
         Ok(())
     }
-}
-
-/// The image read of `ui_common.wgsl` (`shade`) over the expanded table: a
-/// switch on the slot, each case an explicit-gradient read of its own binding,
-/// which is allowed in the non-uniform control flow of a `switch`. (The
-/// materials' lowering of the table handles the reads it knows, which this is
-/// not.)
-fn expanded_image_read(source: &str, max_textures: usize) -> String {
-    const READ: &str = "image = textureSampleGrad(scene_textures[p.info.y], scene_sampler, image_uv, image_dx, image_dy);";
-    let mut switch = String::from("switch p.info.y {\n");
-    for index in 0..max_textures {
-        switch.push_str(&format!(
-            "            case {index}u: {{ image = textureSampleGrad(scene_texture_{index}, scene_sampler, image_uv, image_dx, image_dy); }}\n"
-        ));
-    }
-    switch.push_str("            default: {}\n        }");
-    source.replace(READ, &switch)
 }

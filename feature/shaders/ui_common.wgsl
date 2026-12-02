@@ -17,13 +17,13 @@ struct UiGlobals {
 @group(0) @binding(2) var atlas: texture_2d<f32>;
 @group(0) @binding(3) var atlas_sampler: sampler;
 
-@group(1) @binding(0) var scene_sampler: sampler;
-@group(1) @binding(1) var scene_textures: binding_array<texture_2d<f32>, 256>;
+//!declare scene_texture_table(1, 0)
 //!use texture_demand
+//!use scene_texture_table
 // The feedback pass's (`UiPass::feedback`; the shading program drops this,
 // `helio_mats::without_texture_demand`): the mip each table slot is read at this
 // frame (`texture_demand.wgsl`).
-@group(1) @binding(2) var<storage, read_write> texture_demand: array<atomic<u32>>;
+//!declare texture_demand(1, 0)
 
 const KIND_BOX: u32 = 1u;
 const KIND_SHADOW: u32 = 2u;
@@ -225,7 +225,7 @@ fn note_image(in: UiVarying, visible: bool) {
         * clipped
         * unpack4x8unorm(p.colors.x).a;
     if shown > 0.0 {
-        texture_demand_note(p.info.y, image_uv, image_dx, image_dy);
+        _ = scene_texture_sample_grad(p.info.y, image_uv, image_dx, image_dy);
     }
 }
 
@@ -250,7 +250,7 @@ fn shade(in: UiVarying) -> vec4<f32> {
     let image_dx = dpdx(mix(p.uv.xy, p.uv.zw, along));
     let image_dy = dpdy(mix(p.uv.xy, p.uv.zw, along));
     if kind == KIND_IMAGE && p.info.y != NO_TEXTURE {
-        image = textureSampleGrad(scene_textures[p.info.y], scene_sampler, image_uv, image_dx, image_dy);
+        image = scene_texture_sample_grad(p.info.y, image_uv, image_dx, image_dy);
         // The table's colour textures sample as linear light.
         image = vec4<f32>(to_srgb(image.rgb), image.a);
     }
