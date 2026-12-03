@@ -152,6 +152,14 @@ fn baseline(widgets: u32) {
 }
 
 fn main() {
+    // This target has no test harness, but test runners still ask it what it holds: one test.
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|arg| arg == "--list") {
+        if !args.iter().any(|arg| arg == "--ignored") {
+            println!("measure: test");
+        }
+        return;
+    }
     let path = write("measure.widget", &hud());
 
     let mut world = World::new();
