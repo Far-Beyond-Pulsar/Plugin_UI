@@ -624,6 +624,7 @@ impl RenderPass for UiPass {
                 textures.texture_views,
                 textures.sampler,
                 textures.entries,
+                textures.graph_textures,
             );
             // Only the feedback pass records (see `UiPass::build`).
             if self.role == helio_mats::ProgramRole::Feedback {
