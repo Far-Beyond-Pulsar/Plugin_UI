@@ -184,22 +184,17 @@ pub fn value_editor<V: 'static>(
                 .gap_1()
                 .items_center()
                 .child(
-                    div().flex_1().min_w_0().child(
-                        ui::popover::Popover::<AssetPicker>::new(SharedString::from(format!(
-                            "{key}-image-popover"
-                        )))
-                        .anchor(Corner::BottomLeft)
-                        .trigger(
-                            Button::new(SharedString::from(format!("{key}-image")))
-                                .label(label)
-                                .small()
-                                .outline()
-                                .w_full()
-                                .disabled(disabled)
-                                .dropdown_caret(true),
-                        )
-                        .content(move |_, _| picker.clone()),
-                    ),
+                    div().flex_1().min_w_0().child(AssetPicker::control(
+                        picker.clone(),
+                        SharedString::from(format!("{key}-image-popover")),
+                        Corner::BottomLeft,
+                        Button::new(SharedString::from(format!("{key}-image")))
+                            .small()
+                            .outline()
+                            .w_full()
+                            .disabled(disabled),
+                        label,
+                    )),
                 )
                 .child(clear_button)
                 // A file dragged in from the file manager also sets it.
