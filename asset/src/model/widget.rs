@@ -263,6 +263,54 @@ impl Default for WidgetAsset {
 impl Asset for WidgetAsset {
     const KIND: &'static str = "widget";
 
+    const SHARED_FIELDS: &'static [&'static str] = &[
+        "id",
+        "design_size",
+        "description",
+        "parameters/**",
+        "next_node_id",
+        "next_param_id",
+        "root/**",
+    ];
+
+    /// The file, without which nodes are open in the hierarchy.
+    fn shared_value(&self) -> Option<Json> {
+        fn strip(node: &mut Json) {
+            let Some(node) = node.as_object_mut() else {
+                return;
+            };
+            if let Some(editor) = node.get_mut("editor").and_then(Json::as_object_mut) {
+                editor.remove("expanded");
+                if editor.is_empty() {
+                    node.remove("editor");
+                }
+            }
+            if let Some(children) = node.get_mut("children").and_then(Json::as_array_mut) {
+                children.iter_mut().for_each(strip);
+            }
+        }
+        let mut value = self.to_json();
+        strip(value.get_mut("root")?);
+        Some(value)
+    }
+
+    fn from_shared(&self, value: Json) -> Result<Self, String> {
+        let (mut widget, _notes) = Self::parse(&value.to_string())?;
+        widget.needs_stamp = false;
+        let mut collapsed = HashSet::new();
+        self.root.walk(&mut |n| {
+            if !n.editor.expanded {
+                collapsed.insert(n.id);
+            }
+        });
+        for id in collapsed {
+            if let Some(node) = widget.root.find_mut(id) {
+                node.editor.expanded = false;
+            }
+        }
+        Ok(widget)
+    }
+
     fn new_default() -> Self {
         Self::new()
     }
@@ -528,5 +576,28 @@ mod tests {
         assert_eq!(WidgetAsset::peek_id(&widget.to_text()), Some(widget.id));
         assert_eq!(WidgetAsset::peek_id("garbage"), None);
         assert_eq!(WidgetAsset::peek_id(r#"{"id": 5}"#), None);
+    }
+}
+
+#[cfg(test)]
+mod shared_value_tests {
+    use super::*;
+
+    #[test]
+    fn others_changes_keep_this_persons_collapsed_nodes() {
+        let mut mine = WidgetAsset::new();
+        mine.root.editor.expanded = false;
+        let mut theirs = mine.clone();
+        theirs.root.editor.expanded = true;
+        theirs.description = "shared".into();
+        let value = theirs.shared_value().unwrap();
+        assert_eq!(value, {
+            let mut same = theirs.clone();
+            same.root.editor.expanded = false;
+            same.shared_value().unwrap()
+        });
+        let merged = mine.from_shared(value.clone()).unwrap();
+        assert!(!merged.root.editor.expanded);
+        assert_eq!(merged.shared_value().unwrap(), value);
     }
 }

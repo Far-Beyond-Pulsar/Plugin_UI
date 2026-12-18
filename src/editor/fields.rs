@@ -15,6 +15,7 @@ use ui::color_picker::{ColorPickerEvent, ColorPickerState};
 use ui::input::{InputEvent, InputState, NumberInputEvent, StepAction};
 use ui_common::{AssetPickedEvent, AssetPicker, AssetQuery};
 
+use super::common::document::Link;
 use crate::model::Color;
 
 /// Limits and display for a number field.
@@ -43,6 +44,11 @@ pub struct Fields<V: 'static> {
     /// The project the image picker searches.
     root: std::path::PathBuf,
     subscriptions: Vec<Subscription>,
+    link: Link,
+    /// What the inputs' names start with: the document item they edit.
+    scope: String,
+    /// The document revision and text each input last showed.
+    shown: HashMap<String, (u64, String)>,
     _panel: std::marker::PhantomData<fn() -> V>,
 }
 
@@ -54,25 +60,46 @@ impl<V: 'static> Default for Fields<V> {
             images: HashMap::new(),
             root: std::path::PathBuf::new(),
             subscriptions: Vec::new(),
+            link: Link::default(),
+            scope: String::new(),
+            shown: HashMap::new(),
             _panel: std::marker::PhantomData,
         }
     }
 }
 
-/// Bring `input` to showing `text`, unless it is being typed in.
-fn sync_text<V: 'static>(
-    input: &Entity<InputState>,
-    text: &str,
-    window: &mut Window,
-    cx: &mut Context<V>,
-) {
-    let focused = input.read(cx).focus_handle(cx).contains_focused(window, cx);
-    if !focused && input.read(cx).value().as_ref() != text {
-        input.update(cx, |i, cx| i.set_value(text.to_string(), window, cx));
-    }
-}
-
 impl<V: 'static> Fields<V> {
+    /// The shared document the inputs made from now on edit, and the path of
+    /// the item in it their keys are relative to (for others' carets).
+    pub fn follow(&mut self, link: Link, scope: impl Into<String>) {
+        self.link = link;
+        self.scope = scope.into();
+    }
+
+    /// Bring `input` to showing `text`, unless it is being typed in. A change
+    /// someone else made to this text shows even then.
+    fn sync_text(
+        &mut self,
+        key: &str,
+        input: &Entity<InputState>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<V>,
+    ) {
+        let name = format!("{}{key}", self.scope);
+        let remote = self
+            .shown
+            .get(&name)
+            .is_some_and(|(revision, was)| *revision != self.link.revision && was != text);
+        self.shown
+            .insert(name.clone(), (self.link.revision, text.to_string()));
+        let focused = input.read(cx).focus_handle(cx).contains_focused(window, cx);
+        if (remote || !focused) && input.read(cx).value().as_ref() != text {
+            input.update(cx, |i, cx| i.set_value_silent(text.to_string(), window, cx));
+        }
+        self.link.caret(input, &name, window, cx);
+    }
+
     /// Fields whose image pickers search the project at `root`.
     pub fn new(root: std::path::PathBuf) -> Self {
         Self {
@@ -181,7 +208,8 @@ impl<V: 'static> Fields<V> {
             self.inputs.insert(key.clone(), input);
         }
         let input = self.inputs[&key].clone();
-        sync_text(
+        self.sync_text(
+            &key,
             &input,
             &current
                 .map(|v| format_number(v, spec.decimals))
@@ -233,7 +261,7 @@ impl<V: 'static> Fields<V> {
             self.inputs.insert(key.clone(), input);
         }
         let input = self.inputs[&key].clone();
-        sync_text(&input, current, window, cx);
+        self.sync_text(&key, &input, current, window, cx);
         input
     }
 

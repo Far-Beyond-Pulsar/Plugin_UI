@@ -241,6 +241,7 @@ impl Render for ParametersPanel {
             .iter()
             .map(|p| p.id)
             .collect();
+        self.fields.follow(self.ctx.doc.read(cx).link(), "");
         let rows: Vec<AnyElement> = ids
             .into_iter()
             .filter_map(|id| self.row(id, window, cx))

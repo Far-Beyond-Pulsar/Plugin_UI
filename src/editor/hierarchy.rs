@@ -170,6 +170,11 @@ impl HierarchyPanel {
         )
         .detach();
         input.update(cx, |i, cx| i.focus(window, cx));
+        self.ctx
+            .doc
+            .read(cx)
+            .link()
+            .caret(&input, &format!("nodes/@{id}/name"), window, cx);
         self.rename = Some((id, input));
         cx.notify();
     }

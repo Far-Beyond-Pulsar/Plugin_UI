@@ -1283,6 +1283,12 @@ impl Render for DetailsPanel {
             .map(|id| self.ctx.widget(cx).slot_kind_of(id))
             .unwrap_or(SlotKind::None);
 
+        let scope = node
+            .as_ref()
+            .map(|n| format!("nodes/@{}/", n.id))
+            .unwrap_or_default();
+        self.fields.follow(self.ctx.doc.read(cx).link(), scope);
+
         let mut body: Vec<AnyElement> = Vec::new();
         let mut header = None;
         match &node {

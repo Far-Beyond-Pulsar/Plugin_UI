@@ -72,6 +72,22 @@ pub trait Asset: Clone + PartialEq + Send + 'static {
     /// What the file type is called in messages.
     const KIND: &'static str;
 
+    /// The fields that replicate between people editing the file (`*` is one
+    /// path segment, `**` the rest), as they appear in [`Self::shared_value`].
+    const SHARED_FIELDS: &'static [&'static str];
+
+    /// The asset as shared editing sees it: what is saved, less what is each
+    /// person's own view of it.
+    fn shared_value(&self) -> Option<serde_json::Value> {
+        serde_json::from_str(&self.to_text()).ok()
+    }
+
+    /// `self` with others' changes: the asset `value` describes, keeping this
+    /// person's view state.
+    fn from_shared(&self, value: serde_json::Value) -> Result<Self, String> {
+        Self::parse(&value.to_string()).map(|(asset, _)| asset)
+    }
+
     /// A fresh asset, as the "new file" template creates one.
     fn new_default() -> Self;
 

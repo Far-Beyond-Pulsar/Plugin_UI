@@ -87,6 +87,7 @@ impl WidgetEditor {
             }
             doc
         });
+        doc.update(cx, |d, cx| d.share(window, cx));
         let sel = cx.new(|_| Selection::default());
         let view = cx.new(|_| View::default());
         let lib = cx.new(|cx| LibraryModel::new(project_root.clone(), cx));
