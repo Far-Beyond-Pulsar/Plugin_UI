@@ -170,7 +170,7 @@ fn main() {
     world.insert(mover, Transform::default());
     let idle = run("static HUD", &runtime, &mut world, move |world, i| {
         if let Some(mut transform) = world.get_mut::<Transform>(mover) {
-            transform.position[0] = f64::from(i);
+            transform.get_mut().position[0] = f64::from(i);
         }
     });
     assert_eq!(idle, 0, "a static HUD must allocate nothing");

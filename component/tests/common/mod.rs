@@ -5,9 +5,8 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
-
 use pulsar_scenedb::{Entity, World};
-use pulsar_world_registry::pulsar_scene_model::Transform;
+use pulsar_world_registry::pulsar_scene_model::{Transform, TransformValue};
 use serde_json::json;
 use widget_asset::model::schema::{Kind, SlotKind, ValueClass};
 use widget_asset::model::{Asset, NodeId, WidgetAsset};
@@ -107,10 +106,10 @@ pub fn spawn(world: &mut World, path: &str, position: [f64; 3]) -> Entity {
     let entity = world.spawn();
     world.insert(
         entity,
-        Transform {
+        Transform::new(TransformValue {
             position,
             ..Default::default()
-        },
+        }),
     );
     world.insert(
         entity,

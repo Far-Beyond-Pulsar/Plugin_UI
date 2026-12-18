@@ -4,6 +4,7 @@
 
 mod common;
 
+use pulsar_world_registry::pulsar_scene_model::TransformValue;
 use std::sync::Arc;
 
 use common::*;
@@ -337,10 +338,10 @@ fn a_world_widget_stands_at_its_object_and_is_clicked_through_the_camera() {
     let entity = world.spawn();
     world.insert(
         entity,
-        pulsar_world_registry::pulsar_scene_model::Transform {
+        pulsar_world_registry::pulsar_scene_model::Transform::new(TransformValue {
             position: [1_000_000.0, 0.0, -5.0],
             ..Default::default()
-        },
+        }),
     );
     world.insert(
         entity,
@@ -386,6 +387,7 @@ fn a_world_widget_stands_at_its_object_and_is_clicked_through_the_camera() {
     world
         .get_mut::<pulsar_world_registry::pulsar_scene_model::Transform>(entity)
         .expect("transform")
+        .get_mut()
         .position[0] += 1.5;
     let mut scene = runtime.lock();
     scene.sync(&world);

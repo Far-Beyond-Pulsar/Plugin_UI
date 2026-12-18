@@ -356,7 +356,7 @@ impl WidgetScene {
                 }
                 None => {
                     cursors.placed = Some((
-                        world.open_change_cursor::<Transform>(),
+                        world.open_change_cursor_coalesced::<Transform>(),
                         world.open_change_cursor::<Parent>(),
                     ));
                     true
