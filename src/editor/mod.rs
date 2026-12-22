@@ -32,6 +32,7 @@ use std::sync::Arc;
 use gpui::*;
 use plugin_editor_api::{Redo, Undo, UndoService};
 use ui::button::{Button, ButtonVariants};
+use ui::confirm::ConfirmHost;
 use ui::dock::{PanelEvent, PanelView};
 use ui::tag::Tag;
 use ui::workspace::Workspace;
@@ -69,6 +70,7 @@ pub struct WidgetEditor {
     pub(crate) designer: Entity<DesignerPanel>,
     workspace: Entity<Workspace>,
     focus_handle: FocusHandle,
+    pub(crate) confirm: ConfirmHost,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -140,6 +142,7 @@ impl WidgetEditor {
             designer,
             workspace,
             focus_handle: cx.focus_handle(),
+            confirm: ConfirmHost::new(cx),
             _subscriptions: subscriptions,
         }
     }
@@ -165,7 +168,12 @@ impl WidgetEditor {
             .bg(theme.secondary)
             .border_b_1()
             .border_color(theme.border)
-            .child(document_controls("widget", &self.ctx.doc, cx))
+            .child(document_controls(
+                "widget",
+                &self.ctx.doc,
+                &self.confirm,
+                cx,
+            ))
             .child(toolbar_divider(cx))
             .child(
                 Icon::new(IconName::Component)
@@ -262,8 +270,10 @@ fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
 impl EventEmitter<PanelEvent> for WidgetEditor {}
 
 impl Focusable for WidgetEditor {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.confirm
+            .focus_handle(cx)
+            .unwrap_or_else(|| self.focus_handle.clone())
     }
 }
 
@@ -300,7 +310,7 @@ impl Render for WidgetEditor {
         let banners = file_banners("widget", &self.ctx.doc, cx);
         let conflict = self.id_conflict_banner(cx);
 
-        div()
+        let content = div()
             .id("widget-editor")
             .key_context("WidgetEditor")
             .track_focus(&self.focus_handle)
@@ -324,6 +334,7 @@ impl Render for WidgetEditor {
             .child(toolbar)
             .children(banners)
             .children(conflict)
-            .child(div().flex_1().min_h_0().child(self.workspace.clone()))
+            .child(div().flex_1().min_h_0().child(self.workspace.clone()));
+        self.confirm.wrap(content)
     }
 }
