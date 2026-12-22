@@ -45,9 +45,9 @@ status = "verified"
 [[site]]
 pattern = "change-cursor"
 file = "plugins/vendor/ui_editor/component/src/runtime.rs"
-count = 4
+count = 5
 owner = "widget_component::runtime (WidgetScene)"
-disposition = "keep: independent cursors over WidgetComponent and Visibility, and over Transform and Parent only while a widget stands in the world; an overflowed widget journal rescans, and a frame with no change reads no component"
+disposition = "keep: independent cursors over WidgetComponent, Visibility and Parent, and over Transform (with Parent again) only while a widget stands in the world; an overflowed widget journal rescans, and a frame with no change reads no component"
 target_contract = "Phase 5; 04-state-notifications.md"
 test = "plugins/vendor/ui_editor/component/tests/widgets.rs (an_unchanged_widget_costs_nothing_and_a_change_costs_what_it_changes)"
 status = "verified"
