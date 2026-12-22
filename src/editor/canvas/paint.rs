@@ -1,6 +1,7 @@
 //! Painting a display list with GPUI.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gpui::*;
 
@@ -8,6 +9,35 @@ use crate::display::{fit_image, Cmd, Fill, Justify, PlaceholderKind};
 use crate::model::{Color, Rect, Vec2};
 
 use super::metrics::paint_text;
+
+/// An image of the project, read through the project's filesystem. GPUI's own
+/// path loader reads this machine's disk, where a remote project has no files.
+enum ProjectImage {}
+
+impl Asset for ProjectImage {
+    type Source = PathBuf;
+    type Output = Result<Arc<RenderImage>, SharedString>;
+
+    fn load(
+        path: PathBuf,
+        cx: &mut App,
+    ) -> impl std::future::Future<Output = Self::Output> + Send + 'static {
+        let svg_renderer = cx.svg_renderer();
+        async move {
+            let failed =
+                |error: &dyn std::fmt::Display| format!("{}: {error}", path.display()).into();
+            let bytes = engine_fs::virtual_fs::read_file(&path).map_err(|error| failed(&error))?;
+            // What the bytes say they are, whatever the file is called; an SVG says nothing.
+            let format = image::guess_format(&bytes)
+                .ok()
+                .and_then(|format| ImageFormat::from_mime_type(format.to_mime_type()))
+                .unwrap_or(ImageFormat::Svg);
+            Image::from_bytes(format, bytes)
+                .to_image_data(svg_renderer)
+                .map_err(|error| failed(&error))
+        }
+    }
+}
 
 /// Where and how large the widget is drawn on the canvas.
 #[derive(Clone, Copy, Debug)]
@@ -304,7 +334,7 @@ impl Painter<'_> {
                         })
                 })
                 .unwrap_or_else(|| self.project_root.join(path));
-            window.use_asset::<ImgResourceLoader>(&Resource::Path(full.into()), cx)
+            window.use_asset::<AssetLogger<ProjectImage>>(&full, cx)
         });
         match image {
             Some(Some(Ok(data))) => {
