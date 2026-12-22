@@ -28,13 +28,16 @@ impl Asset for ProjectImage {
                 |error: &dyn std::fmt::Display| format!("{}: {error}", path.display()).into();
             let bytes = engine_fs::virtual_fs::read_file(&path).map_err(|error| failed(&error))?;
             // What the bytes say they are, whatever the file is called; an SVG says nothing.
-            let format = image::guess_format(&bytes)
-                .ok()
-                .and_then(|format| ImageFormat::from_mime_type(format.to_mime_type()))
-                .unwrap_or(ImageFormat::Svg);
-            Image::from_bytes(format, bytes)
-                .to_image_data(svg_renderer)
-                .map_err(|error| failed(&error))
+            let Ok(format) = image::guess_format(&bytes) else {
+                return svg_renderer
+                    .render_single_frame(&bytes, 1.0, false)
+                    .map_err(|error| failed(&error));
+            };
+            // The canvas shows the first frame of an animation.
+            let picture = image::load_from_memory_with_format(&bytes, format)
+                .map_err(|error| failed(&error))?;
+            let frame = image::Frame::new(picture.into_rgba8());
+            Ok(Arc::new(RenderImage::new(vec![frame])))
         }
     }
 }
@@ -386,5 +389,80 @@ impl Painter<'_> {
             }
         }
         let _ = &self.text;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use anyhow::Result;
+    use engine_fs::{FsEntry, FsMetadata, FsProvider, LocalFsProvider};
+    // By name: `gpui::*` has a `test` that would shadow the one `gpui::test` writes.
+    use gpui::TestAppContext;
+
+    use super::ProjectImage;
+
+    const PICTURE: &str = "/a-remote-project/picture.svg";
+    const SVG: &[u8] =
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="4" height="2"/></svg>"#;
+
+    /// A project whose one picture is not on this machine's disk. Everything else
+    /// is, for the tests that run beside this one.
+    struct RemotePicture(LocalFsProvider);
+
+    impl FsProvider for RemotePicture {
+        fn read_file(&self, path: &Path) -> Result<Vec<u8>> {
+            if path == Path::new(PICTURE) {
+                return Ok(SVG.to_vec());
+            }
+            self.0.read_file(path)
+        }
+        fn write_file(&self, path: &Path, content: &[u8]) -> Result<()> {
+            self.0.write_file(path, content)
+        }
+        fn write_file_atomically(&self, path: &Path, content: &[u8]) -> Result<()> {
+            self.0.write_file_atomically(path, content)
+        }
+        fn create_file(&self, path: &Path, content: &[u8]) -> Result<()> {
+            self.0.create_file(path, content)
+        }
+        fn delete_path(&self, path: &Path) -> Result<()> {
+            self.0.delete_path(path)
+        }
+        fn rename(&self, from: &Path, to: &Path) -> Result<()> {
+            self.0.rename(from, to)
+        }
+        fn list_dir(&self, path: &Path) -> Result<Vec<FsEntry>> {
+            self.0.list_dir(path)
+        }
+        fn create_dir_all(&self, path: &Path) -> Result<()> {
+            self.0.create_dir_all(path)
+        }
+        fn exists(&self, path: &Path) -> Result<bool> {
+            self.0.exists(path)
+        }
+        fn metadata(&self, path: &Path) -> Result<FsMetadata> {
+            self.0.metadata(path)
+        }
+    }
+
+    #[gpui::test]
+    async fn a_picture_loads_from_the_projects_filesystem(cx: &mut TestAppContext) {
+        engine_fs::virtual_fs::set_provider(Arc::new(RemotePicture(LocalFsProvider::new())));
+        let load = |path: &str, cx: &mut TestAppContext| {
+            cx.update(|cx| cx.fetch_asset::<ProjectImage>(&path.into()).0)
+        };
+        let picture = load(PICTURE, cx).await;
+        let missing = load("/a-remote-project/none.png", cx).await;
+        engine_fs::virtual_fs::reset_to_local();
+
+        // An SVG is drawn at twice its size, for smooth edges.
+        let size = picture.expect("the picture loads").size(0);
+        let scale = gpui::SMOOTH_SVG_SCALE_FACTOR as i32;
+        assert_eq!((size.width.0, size.height.0), (4 * scale, 2 * scale));
+        let error = missing.expect_err("no such file");
+        assert!(error.contains("none.png"), "{error}");
     }
 }
