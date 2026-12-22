@@ -320,9 +320,7 @@ fn resolve_image_path(root: &std::path::Path, value: &str) -> String {
     let Some(reference) = pulsar_reflection::ImageRef::parse(value) else {
         return value.to_owned();
     };
-    engine_fs::open_project_file_index(root)
-        .ok()
-        .flatten()
+    engine_fs::project_file_index_for_path(root)
         .and_then(|index| {
             index
                 .path_for_asset_id_kind("image", reference.as_str())

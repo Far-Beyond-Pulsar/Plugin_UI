@@ -17,7 +17,11 @@ dll = ["editor", "plugin_editor_api/shared-dylibs"]
 builtin = []
 # The widget editor (GPUI): the .widget file type and its editor. A game links
 # the crate without it.
+<<<<<<< HEAD
+editor = ["dep:gpui-ce", "dep:image", "dep:ui", "dep:ui_common", "dep:editor_task_queue", "dep:plugin_manager", "plugin_editor_api/editor", "widget_component/editor"]
+=======
 editor = ["dep:gpui-ce", "dep:image", "dep:ui", "dep:ui_common", "dep:plugin_manager", "plugin_editor_api/editor", "widget_component/editor"]
+>>>>>>> origin/main
 
 [dependencies]
 widget_asset = { workspace = true }
@@ -37,6 +41,7 @@ gpui-ce = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
 ui = { workspace = true, optional = true }
 ui_common = { workspace = true, optional = true }
+editor_task_queue = { workspace = true, optional = true }
 pulsar_reflection = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

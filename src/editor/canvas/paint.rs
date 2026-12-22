@@ -326,9 +326,7 @@ impl Painter<'_> {
         let image = (!path.is_empty()).then(|| {
             let full = pulsar_reflection::ImageRef::parse(path)
                 .and_then(|reference| {
-                    engine_fs::open_project_file_index(self.project_root)
-                        .ok()
-                        .flatten()
+                    engine_fs::project_file_index_for_path(self.project_root)
                         .and_then(|index| {
                             index
                                 .path_for_asset_id_kind("image", reference.as_str())
