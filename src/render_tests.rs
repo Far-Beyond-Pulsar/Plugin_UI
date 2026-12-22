@@ -311,11 +311,16 @@ fn nested_widgets_parameters_and_details_render_for_every_kind(cx: &mut TestAppC
         cx.add_window_view(|window, cx| WidgetEditor::new(menu_path.clone(), None, window, cx));
     draw(cx);
     let ctx = editor.read_with(cx, |e, _| e.ctx.clone());
-    assert_eq!(
-        ctx.lib.read_with(cx, |l, _| l.library().len()),
-        2,
-        "both widgets are found by id"
-    );
+    // The library also holds the plugin's example widgets, which are part of
+    // every project (under `plugins/`), so it is asked for these two.
+    let library = ctx.lib.read_with(cx, |l, _| l.library());
+    for (id, file) in [(&card.id, "Card.widget"), (&menu.id, "Menu.widget")] {
+        assert_eq!(
+            library.path_of(id),
+            Some(dir.join(file).as_path()),
+            "both widgets are found by id"
+        );
+    }
 
     // Select the instance and its slot content, then one of every kind.
     for id in [first_id, filler_id] {
