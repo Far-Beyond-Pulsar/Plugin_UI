@@ -103,7 +103,11 @@ pub struct DesignerPanel {
     _subscriptions: Vec<Subscription>,
 }
 
-dock_panel!(DesignerPanel, "widget-designer", "Designer");
+dock_panel!(
+    DesignerPanel,
+    "widget-designer",
+    rust_i18n::t!("UiEditor.Designer.Title").to_string()
+);
 
 /// Painting only looks up an index that is already open, since opening one
 /// scans the project. Open it off the UI thread and paint again.

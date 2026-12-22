@@ -181,12 +181,10 @@ impl WidgetEditor {
             )
             .child(
                 Button::new("widget-id")
-                    .label(format!("ID {}", id.short()))
+                    .label(rust_i18n::t!("UiEditor.Editor.IdButton", id = id.short()).to_string())
                     .ghost()
                     .xsmall()
-                    .tooltip(format!(
-                        "{id}\nThe stable id other widgets refer to this one by. Click to copy it."
-                    ))
+                    .tooltip(rust_i18n::t!("UiEditor.Editor.IdTip", id = id).to_string())
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(copy_id.clone()))
                     }),
@@ -196,15 +194,24 @@ impl WidgetEditor {
                 match w {
                     Severity::Error => Tag::danger()
                         .small()
-                        .child(format!("{} issues", issues.len()))
+                        .child(
+                            rust_i18n::t!("UiEditor.Editor.IssueCount", count = issues.len())
+                                .to_string(),
+                        )
                         .into_any_element(),
                     Severity::Warning => Tag::warning()
                         .small()
-                        .child(format!("{} issues", issues.len()))
+                        .child(
+                            rust_i18n::t!("UiEditor.Editor.IssueCount", count = issues.len())
+                                .to_string(),
+                        )
                         .into_any_element(),
                     Severity::Info => Tag::info()
                         .small()
-                        .child(format!("{} notes", issues.len()))
+                        .child(
+                            rust_i18n::t!("UiEditor.Editor.NoteCount", count = issues.len())
+                                .to_string(),
+                        )
                         .into_any_element(),
                 }
             }))
@@ -235,13 +242,16 @@ impl WidgetEditor {
         Some(
             banner(
                 Severity::Warning,
-                format!("{} has the same id as this widget (a copy?). Widgets that use either can't tell them apart until one gets a new id.", others.join(", ")),
-                vec![Button::new("new-widget-id").label("Give this widget a new id").small().on_click(move |_, _, cx| {
-                    ctx.doc.update(cx, |d, cx| {
-                        d.edit("New widget id", None, cx, |w| w.regenerate_id());
-                        d.save(cx);
-                    })
-                })],
+                rust_i18n::t!("UiEditor.Banner.SharedId", names = others.join(", ")).to_string(),
+                vec![Button::new("new-widget-id")
+                    .label(rust_i18n::t!("UiEditor.Banner.GiveNewId").to_string())
+                    .small()
+                    .on_click(move |_, _, cx| {
+                        ctx.doc.update(cx, |d, cx| {
+                            d.edit("UiEditor.Edit.NewWidgetId", None, cx, |w| w.regenerate_id());
+                            d.save(cx);
+                        })
+                    })],
                 cx,
             )
             .into_any_element(),

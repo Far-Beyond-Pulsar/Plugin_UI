@@ -169,12 +169,14 @@ impl Ctx {
         });
         let mut created = None;
         let mut failure = None;
-        self.edit("Add widget", cx, |w| match build_node(w, kind) {
-            node => {
-                let id = node.id;
-                match place(w, node, drop) {
-                    Ok(()) => created = Some(id),
-                    Err(e) => failure = Some(e),
+        self.edit("UiEditor.Edit.AddWidget", cx, |w| {
+            match build_node(w, kind) {
+                node => {
+                    let id = node.id;
+                    match place(w, node, drop) {
+                        Ok(()) => created = Some(id),
+                        Err(e) => failure = Some(e),
+                    }
                 }
             }
         });
@@ -196,7 +198,10 @@ impl Ctx {
         let this = self.widget(cx).id.clone();
         let library = self.library_now(cx);
         if library.widget_exists(target) && would_cycle(&library, &this, target) {
-            self.say(format!("{name} can't be added: it contains this widget, so each would contain the other"), cx);
+            self.say(
+                rust_i18n::t!("UiEditor.Command.WouldContainAdd", name = name).to_string(),
+                cx,
+            );
             return None;
         }
         let drop = drop.unwrap_or_else(|| DropSpot {
@@ -208,7 +213,7 @@ impl Ctx {
         let mut failure = None;
         let name = name.to_string();
         let target = target.clone();
-        self.edit("Add widget", cx, |w| {
+        self.edit("UiEditor.Edit.AddWidget", cx, |w| {
             let mut node = w.new_instance(target, &name);
             apply_canvas_defaults(w, &mut node, Kind::Instance, drop);
             let id = node.id;
@@ -228,7 +233,7 @@ impl Ctx {
     pub fn add_image(&self, path: &str, drop: Option<DropSpot>, cx: &mut App) -> Option<NodeId> {
         let id = self.add_node(Kind::Image, drop, cx)?;
         let path = path.to_string();
-        self.edit("Set image", cx, |w| {
+        self.edit("UiEditor.Edit.SetImage", cx, |w| {
             if let Some(n) = w.node_mut(id) {
                 n.set_prop("source", json!(path));
             }
@@ -255,12 +260,15 @@ impl Ctx {
         let ids = self.top_level(&self.selected(cx), cx);
         if ids.is_empty() {
             if self.selected(cx).contains(&self.widget(cx).root.id) {
-                self.say("The root can't be deleted", cx);
+                self.say(
+                    rust_i18n::t!("UiEditor.Command.RootCantBeDeleted").to_string(),
+                    cx,
+                );
             }
             return;
         }
         let parent = self.widget(cx).parent_of(ids[0]);
-        self.edit("Delete", cx, |w| {
+        self.edit("UiEditor.Edit.Delete", cx, |w| {
             for id in &ids {
                 let _ = w.remove(*id);
             }
@@ -275,7 +283,7 @@ impl Ctx {
         }
         let mut copies = Vec::new();
         let mut failure = None;
-        self.edit("Duplicate", cx, |w| {
+        self.edit("UiEditor.Edit.Duplicate", cx, |w| {
             for id in &ids {
                 match w.duplicate(*id) {
                     Ok(copy) => {
@@ -339,7 +347,7 @@ impl Ctx {
         let container = self.container_for(self.primary(cx), cx);
         let mut created = Vec::new();
         let mut failure = None;
-        self.edit("Paste", cx, |w| {
+        self.edit("UiEditor.Edit.Paste", cx, |w| {
             for raw in value
                 .get("nodes")
                 .and_then(Json::as_array)
@@ -385,7 +393,7 @@ impl Ctx {
         }
         let mut made = None;
         let mut failure = None;
-        self.edit("Wrap", cx, |w| match w.wrap(&ids, kind) {
+        self.edit("UiEditor.Edit.Wrap", cx, |w| match w.wrap(&ids, kind) {
             Ok(id) => made = Some(id),
             Err(e) => failure = Some(e),
         });
@@ -403,7 +411,7 @@ impl Ctx {
             .map(|n| n.children.iter().map(|c| c.id).collect())
             .unwrap_or_default();
         let mut failure = None;
-        self.edit("Unwrap", cx, |w| {
+        self.edit("UiEditor.Edit.Unwrap", cx, |w| {
             if let Err(e) = w.unwrap(id) {
                 failure = Some(e);
             }
@@ -430,7 +438,7 @@ impl Ctx {
             .map(|&id| (id, frame.and_then(|f| f.layout.get(&id).copied())))
             .collect();
         let container_rect = frame.and_then(|f| f.layout.get(&drop.container).copied());
-        self.edit("Move", cx, |w| {
+        self.edit("UiEditor.Edit.Move", cx, |w| {
             let first_origin = frame_rects.iter().find_map(|(_, r)| r.map(|r| r.origin()));
             let mut index = drop.index;
             for (id, rect) in &frame_rects {
@@ -481,9 +489,9 @@ impl Ctx {
     pub fn reorder_selected(&self, by: i32, to_end: bool, cx: &mut App) {
         let ids = self.top_level(&self.selected(cx), cx);
         let label = if by < 0 {
-            "Send backward"
+            "UiEditor.Edit.SendBackward"
         } else {
-            "Bring forward"
+            "UiEditor.Edit.BringForward"
         };
         let mut failure = None;
         self.edit(label, cx, |w| {
@@ -522,7 +530,7 @@ impl Ctx {
         let ids = self.top_level(&self.selected(cx), cx);
         let mut moved = false;
         self.doc.update(cx, |d, cx| {
-            d.edit("Nudge", Some("nudge"), cx, |w| {
+            d.edit("UiEditor.Edit.Nudge", Some("nudge"), cx, |w| {
                 for id in &ids {
                     moved |= nudge_canvas_child(w, *id, delta);
                 }
@@ -530,7 +538,7 @@ impl Ctx {
         });
         if !moved && !ids.is_empty() {
             self.say(
-                "Only widgets on a canvas can be nudged; use the hierarchy to reorder the others",
+                rust_i18n::t!("UiEditor.Command.NudgeCanvasOnly").to_string(),
                 cx,
             );
         }
@@ -541,7 +549,10 @@ impl Ctx {
         let Some(frame) = self.frame() else { return };
         let ids = self.canvas_selection(cx);
         let Some(primary) = self.primary(cx).filter(|p| ids.contains(p)) else {
-            self.say("Select widgets on a canvas to align them", cx);
+            self.say(
+                rust_i18n::t!("UiEditor.Command.AlignNeedsCanvas").to_string(),
+                cx,
+            );
             return;
         };
         let items: Vec<(NodeId, Rect)> = ids
@@ -549,7 +560,7 @@ impl Ctx {
             .filter_map(|&id| frame.layout.get(&id).map(|r| (id, *r)))
             .collect();
         let moves = geometry::align(&items, primary, kind);
-        self.apply_moves(&moves, "Align", cx);
+        self.apply_moves(&moves, "UiEditor.Edit.Align", cx);
     }
 
     pub fn distribute_selected(&self, horizontal: bool, cx: &mut App) {
@@ -561,13 +572,13 @@ impl Ctx {
             .collect();
         if items.len() < 3 {
             self.say(
-                "Select at least three widgets on a canvas to distribute them",
+                rust_i18n::t!("UiEditor.Command.DistributeNeedsThree").to_string(),
                 cx,
             );
             return;
         }
         let moves = geometry::distribute(&items, horizontal);
-        self.apply_moves(&moves, "Distribute", cx);
+        self.apply_moves(&moves, "UiEditor.Edit.Distribute", cx);
     }
 
     fn canvas_selection(&self, cx: &App) -> Vec<NodeId> {
@@ -591,7 +602,10 @@ impl Ctx {
         let Some(frame) = self.frame() else { return };
         let ids = self.canvas_selection(cx);
         if ids.is_empty() {
-            self.say("Anchors apply to widgets on a canvas", cx);
+            self.say(
+                rust_i18n::t!("UiEditor.Command.AnchorsNeedCanvas").to_string(),
+                cx,
+            );
             return;
         }
         let (amin, amax) = preset.anchors();
@@ -605,7 +619,7 @@ impl Ctx {
                 (id, frame.layout.get(&id).copied(), parent)
             })
             .collect();
-        self.edit("Set anchors", cx, |w| {
+        self.edit("UiEditor.Edit.SetAnchors", cx, |w| {
             for (id, rect, parent) in &rects {
                 let (Some(rect), Some(parent)) = (rect, parent) else {
                     continue;
@@ -631,7 +645,7 @@ impl Ctx {
     // ── Flags and names ────────────────────────────────────────────────────
 
     pub fn toggle_hidden(&self, id: NodeId, cx: &mut App) {
-        self.edit("Show or hide in designer", cx, |w| {
+        self.edit("UiEditor.Edit.ToggleHidden", cx, |w| {
             if let Some(n) = w.node_mut(id) {
                 n.editor.hidden = !n.editor.hidden;
             }
@@ -639,7 +653,7 @@ impl Ctx {
     }
 
     pub fn toggle_locked(&self, id: NodeId, cx: &mut App) {
-        self.edit("Lock or unlock", cx, |w| {
+        self.edit("UiEditor.Edit.ToggleLocked", cx, |w| {
             if let Some(n) = w.node_mut(id) {
                 n.editor.locked = !n.editor.locked;
             }
@@ -661,7 +675,7 @@ impl Ctx {
         let name = name.to_string();
         let mut failure = None;
         self.doc.update(cx, |d, cx| {
-            d.edit("Rename", Some("rename"), cx, |w| {
+            d.edit("UiEditor.Edit.Rename", Some("rename"), cx, |w| {
                 if let Err(e) = w.rename(id, &name) {
                     failure = Some(e);
                 }
@@ -676,7 +690,7 @@ impl Ctx {
     pub fn parameterize(&self, node: NodeId, prop: &str, cx: &mut App) -> Option<ParamId> {
         let prop = prop.to_string();
         let mut made = None;
-        self.edit("Create parameter", cx, |w| {
+        self.edit("UiEditor.Edit.CreateParameter", cx, |w| {
             let Some(n) = w.node(node) else { return };
             let Some(def) = n.info().def(&prop) else {
                 return;
@@ -696,7 +710,7 @@ impl Ctx {
     pub fn link_parameter(&self, param: ParamId, node: NodeId, prop: &str, cx: &mut App) {
         let prop = prop.to_string();
         let mut failure = None;
-        self.edit("Link parameter", cx, |w| {
+        self.edit("UiEditor.Edit.LinkParameter", cx, |w| {
             if let Err(e) = w.link_parameter(param, node, &prop) {
                 failure = Some(e);
             }
@@ -706,20 +720,24 @@ impl Ctx {
 
     pub fn unlink_property(&self, node: NodeId, prop: &str, cx: &mut App) {
         let prop = prop.to_string();
-        self.edit("Unlink parameter", cx, |w| w.unlink_property(node, &prop));
+        self.edit("UiEditor.Edit.UnlinkParameter", cx, |w| {
+            w.unlink_property(node, &prop)
+        });
     }
 
     pub fn add_parameter(&self, name: &str, class: ValueClass, cx: &mut App) -> Option<ParamId> {
         let mut made = None;
         let name = name.to_string();
-        self.edit("Add parameter", cx, |w| {
+        self.edit("UiEditor.Edit.AddParameter", cx, |w| {
             made = Some(w.add_parameter(&name, class))
         });
         made
     }
 
     pub fn remove_parameter(&self, id: ParamId, cx: &mut App) {
-        self.edit("Remove parameter", cx, |w| w.remove_parameter(id));
+        self.edit("UiEditor.Edit.RemoveParameter", cx, |w| {
+            w.remove_parameter(id)
+        });
     }
 
     pub fn select_all(&self, cx: &mut App) {
@@ -833,7 +851,7 @@ impl Ctx {
     pub fn set_prop(&self, key: &'static str, value: Json, cx: &mut App) {
         let ids = self.selected(cx);
         self.doc.update(cx, |d, cx| {
-            d.edit("Change property", Some(key), cx, |w| {
+            d.edit("UiEditor.Edit.ChangeProperty", Some(key), cx, |w| {
                 for id in &ids {
                     if w.driver_of(*id, key).is_some() {
                         continue;
@@ -856,7 +874,7 @@ impl Ctx {
     /// Put property `key` back to its default on every selected widget.
     pub fn reset_prop(&self, key: &'static str, cx: &mut App) {
         let ids = self.selected(cx);
-        self.edit("Reset property", cx, |w| {
+        self.edit("UiEditor.Edit.ResetProperty", cx, |w| {
             for id in &ids {
                 if w.driver_of(*id, key).is_some() {
                     continue;
@@ -872,7 +890,7 @@ impl Ctx {
     pub fn set_slot_prop(&self, key: &'static str, value: Json, cx: &mut App) {
         let ids = self.selected(cx);
         self.doc.update(cx, |d, cx| {
-            d.edit("Change layout", Some(key), cx, |w| {
+            d.edit("UiEditor.Edit.ChangeLayout", Some(key), cx, |w| {
                 for id in &ids {
                     let kind = w.slot_kind_of(*id);
                     if let Some(node) = w.node_mut(*id) {
@@ -885,7 +903,7 @@ impl Ctx {
 
     pub fn reset_slot_prop(&self, key: &'static str, cx: &mut App) {
         let ids = self.selected(cx);
-        self.edit("Reset layout", cx, |w| {
+        self.edit("UiEditor.Edit.ResetLayout", cx, |w| {
             for id in &ids {
                 if let Some(node) = w.node_mut(*id) {
                     node.slot.remove(key);
@@ -904,19 +922,24 @@ impl Ctx {
         cx: &mut App,
     ) {
         self.doc.update(cx, |d, cx| {
-            d.edit("Change widget value", Some("override"), cx, |w| {
-                let Some(instance) = w.node_mut(node).and_then(|n| n.instance.as_mut()) else {
-                    return;
-                };
-                match arg {
-                    Some(arg) => {
-                        instance.overrides.insert(param, arg);
+            d.edit(
+                "UiEditor.Edit.ChangeWidgetValue",
+                Some("override"),
+                cx,
+                |w| {
+                    let Some(instance) = w.node_mut(node).and_then(|n| n.instance.as_mut()) else {
+                        return;
+                    };
+                    match arg {
+                        Some(arg) => {
+                            instance.overrides.insert(param, arg);
+                        }
+                        None => {
+                            instance.overrides.remove(&param);
+                        }
                     }
-                    None => {
-                        instance.overrides.remove(&param);
-                    }
-                }
-            })
+                },
+            )
         });
     }
 
@@ -926,13 +949,13 @@ impl Ctx {
         let library = self.library_now(cx);
         if would_cycle(&library, &this, target) {
             self.say(
-                format!("{name} can't be used here: it contains this widget"),
+                rust_i18n::t!("UiEditor.Command.WouldContainReplace", name = name).to_string(),
                 cx,
             );
             return;
         }
         let (target, name) = (target.clone(), name.to_string());
-        self.edit("Replace widget", cx, |w| {
+        self.edit("UiEditor.Edit.ReplaceWidget", cx, |w| {
             if let Some(instance) = w.node_mut(node).and_then(|n| n.instance.as_mut()) {
                 instance.widget = target;
                 instance.name_hint = name;

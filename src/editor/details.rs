@@ -39,11 +39,18 @@ pub struct DetailsPanel {
     _subscriptions: Vec<Subscription>,
 }
 
-dock_panel!(DetailsPanel, "widget-details", "Details");
+dock_panel!(
+    DetailsPanel,
+    "widget-details",
+    rust_i18n::t!("UiEditor.Details.Title").to_string()
+);
 
 impl DetailsPanel {
     pub fn new(ctx: Ctx, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search properties"));
+        let filter = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(rust_i18n::t!("UiEditor.Details.Search").to_string())
+        });
         let subscriptions = vec![
             cx.observe(&ctx.doc, |_, _, cx| cx.notify()),
             cx.observe(&ctx.sel, |_, _, cx| cx.notify()),
@@ -255,9 +262,9 @@ impl DetailsPanel {
             compatible,
         );
         let tip = match &driver {
-            Some((_, name, _)) => format!(
-                "Driven by the parameter {name}. Change its default in the Parameters panel."
-            ),
+            Some((_, name, _)) => {
+                rust_i18n::t!("UiEditor.Details.DrivenBy", name = name).to_string()
+            }
             None => def.tip.to_string(),
         };
         self.labelled(
@@ -291,7 +298,7 @@ impl DetailsPanel {
                 let mut menu = menu;
                 let c = ctx.clone();
                 menu = menu.menu_handler_with_icon_and_disabled(
-                    "Reset to default",
+                    rust_i18n::t!("UiEditor.Details.ResetToDefault").to_string(),
                     IconName::Undo,
                     !set_here,
                     move |_, cx| c.reset_prop(key, cx),
@@ -300,19 +307,23 @@ impl DetailsPanel {
                 match &driver {
                     Some((_, name)) => {
                         let c = ctx.clone();
-                        menu = menu.menu_handler(format!("Unlink from {name}"), move |_, cx| {
-                            c.unlink_property(node, key, cx)
-                        });
+                        menu = menu.menu_handler(
+                            rust_i18n::t!("UiEditor.Details.UnlinkFrom", name = name).to_string(),
+                            move |_, cx| c.unlink_property(node, key, cx),
+                        );
                     }
                     None => {
                         let c = ctx.clone();
-                        menu = menu.menu_handler("Make a parameter from this", move |_, cx| {
-                            c.parameterize(node, key, cx);
-                        });
+                        menu = menu.menu_handler(
+                            rust_i18n::t!("UiEditor.Details.MakeParameter").to_string(),
+                            move |_, cx| {
+                                c.parameterize(node, key, cx);
+                            },
+                        );
                         if !compatible.is_empty() {
                             let (c, list) = (ctx.clone(), compatible.clone());
                             menu = menu.submenu(
-                                "Link to parameter",
+                                rust_i18n::t!("UiEditor.Details.LinkToParameter").to_string(),
                                 window,
                                 cx,
                                 move |mut m, _, _| {
@@ -342,7 +353,7 @@ impl DetailsPanel {
         let name = self.fields.text(
             "name".into(),
             false,
-            "Name",
+            &rust_i18n::t!("UiEditor.Details.Name"),
             &node.name,
             |this, cx| {
                 this.ctx
@@ -392,7 +403,7 @@ impl DetailsPanel {
                             .ghost()
                             .small()
                             .selected(node.editor.hidden)
-                            .tooltip("Hide in the designer")
+                            .tooltip(rust_i18n::t!("UiEditor.Details.HideInDesigner").to_string())
                             .on_click(move |_, _, cx| ctx.toggle_hidden(id, cx))
                     })
                     .child({
@@ -406,7 +417,7 @@ impl DetailsPanel {
                             .ghost()
                             .small()
                             .selected(node.editor.locked)
-                            .tooltip("Lock in the designer")
+                            .tooltip(rust_i18n::t!("UiEditor.Details.LockInDesigner").to_string())
                             .on_click(move |_, _, cx| ctx.toggle_locked(id, cx))
                     }),
             )
@@ -416,9 +427,10 @@ impl DetailsPanel {
                     .items_center()
                     .child(Tag::secondary().small().child(info.label))
                     .children((multiple > 1).then(|| {
-                        Tag::info()
-                            .small()
-                            .child(format!("{multiple} selected: edits apply to all"))
+                        Tag::info().small().child(
+                            rust_i18n::t!("UiEditor.Details.MultipleSelected", count = multiple)
+                                .to_string(),
+                        )
                     })),
             )
             .child(
@@ -533,7 +545,7 @@ impl DetailsPanel {
                 .ghost()
                 .xsmall()
                 .disabled(!is_set)
-                .tooltip("Reset to default")
+                .tooltip(rust_i18n::t!("UiEditor.Details.ResetToDefault").to_string())
                 .on_click(move |_, _, cx| ctx.reset_slot_prop(key, cx))
                 .into_any_element();
             rows.push(self.labelled(def.label, def.tip, editor, Some(reset), cx));
@@ -541,7 +553,12 @@ impl DetailsPanel {
         if rows.is_empty() {
             return None;
         }
-        Some(self.section("slot", "Layout", rows, cx))
+        Some(self.section(
+            "slot",
+            rust_i18n::t!("UiEditor.Details.Layout").to_string(),
+            rows,
+            cx,
+        ))
     }
 
     fn anchor_picker(&self, node: &Node, cx: &mut Context<Self>) -> AnyElement {
@@ -602,18 +619,19 @@ impl DetailsPanel {
                             .text_xs()
                             .font_semibold()
                             .text_color(theme.foreground)
-                            .child("Anchors"),
+                            .child(rust_i18n::t!("UiEditor.Details.Anchors").to_string()),
                     )
                     .child(div().text_xs().text_color(theme.muted_foreground).child(
                         match current {
                             Some(p) => p.label(),
-                            None => "Custom anchors".to_string(),
+                            None => rust_i18n::t!("UiEditor.Details.CustomAnchors").to_string(),
                         },
                     ))
                     .child(
-                        div().text_xs().text_color(theme.muted_foreground).child(
-                            "Click to pin the widget to the panel. Shift keeps its alignment.",
-                        ),
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(rust_i18n::t!("UiEditor.Details.AnchorHint").to_string()),
                     ),
             )
             .into_any_element()
@@ -635,16 +653,40 @@ impl DetailsPanel {
         );
         let auto = v.bool("auto_size");
         // Position and size, or margins, per axis.
-        let cells: [(&str, usize, bool); 4] = [
-            (if stretch_x { "Left" } else { "X" }, 0, false),
-            (if stretch_y { "Top" } else { "Y" }, 1, false),
+        let cells: [(String, usize, bool); 4] = [
             (
-                if stretch_x { "Right" } else { "Width" },
+                if stretch_x {
+                    rust_i18n::t!("UiEditor.Details.Left").to_string()
+                } else {
+                    "X".to_string()
+                },
+                0,
+                false,
+            ),
+            (
+                if stretch_y {
+                    rust_i18n::t!("UiEditor.Details.Top").to_string()
+                } else {
+                    "Y".to_string()
+                },
+                1,
+                false,
+            ),
+            (
+                if stretch_x {
+                    rust_i18n::t!("UiEditor.Details.Right").to_string()
+                } else {
+                    rust_i18n::t!("UiEditor.Details.Width").to_string()
+                },
                 2,
                 !stretch_x && auto,
             ),
             (
-                if stretch_y { "Bottom" } else { "Height" },
+                if stretch_y {
+                    rust_i18n::t!("UiEditor.Details.Bottom").to_string()
+                } else {
+                    rust_i18n::t!("UiEditor.Details.Height").to_string()
+                },
                 3,
                 !stretch_y && auto,
             ),
@@ -730,11 +772,17 @@ impl DetailsPanel {
 
         let mut rows: Vec<AnyElement> = Vec::new();
         let status = if ambiguous {
-            Tag::warning().small().child("Ambiguous id")
+            Tag::warning()
+                .small()
+                .child(rust_i18n::t!("UiEditor.Details.AmbiguousId").to_string())
         } else if target.is_none() {
-            Tag::danger().small().child("Missing")
+            Tag::danger()
+                .small()
+                .child(rust_i18n::t!("UiEditor.Details.Missing").to_string())
         } else {
-            Tag::success().small().child("Found")
+            Tag::success()
+                .small()
+                .child(rust_i18n::t!("UiEditor.Details.Found").to_string())
         };
 
         // Which widget, with Open and Replace.
@@ -751,7 +799,7 @@ impl DetailsPanel {
             .collect();
         let ctx = self.ctx.clone();
         let replace = Button::new("instance-replace")
-            .label("Replace")
+            .label(rust_i18n::t!("UiEditor.Details.Replace").to_string())
             .small()
             .outline()
             .popup_menu(move |menu, _, _| {
@@ -765,7 +813,7 @@ impl DetailsPanel {
                 menu
             });
         let open = Button::new("instance-open")
-            .label("Open")
+            .label(rust_i18n::t!("UiEditor.Details.Open").to_string())
             .small()
             .outline()
             .disabled(path.is_none())
@@ -795,7 +843,7 @@ impl DetailsPanel {
                                 .text_color(theme.foreground)
                                 .truncate()
                                 .child(if name.is_empty() {
-                                    "(unnamed)".to_string()
+                                    rust_i18n::t!("UiEditor.Details.Unnamed").to_string()
                                 } else {
                                     name
                                 }),
@@ -804,10 +852,10 @@ impl DetailsPanel {
                 )
                 .child(h_flex().gap_1().child(open).child(replace))
                 .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(format!("Refers to id {}", instance.widget.short())),
+                    div().text_xs().text_color(theme.muted_foreground).child(
+                        rust_i18n::t!("UiEditor.Details.RefersTo", id = instance.widget.short())
+                            .to_string(),
+                    ),
                 )
                 .into_any_element(),
         );
@@ -824,10 +872,10 @@ impl DetailsPanel {
                     _ => param.default.clone(),
                 };
                 let control = if let Some(Arg::Bind(outer)) = &arg {
-                    let outer_name = this_params
-                        .iter()
-                        .find(|(i, _, _)| i == outer)
-                        .map_or("(missing parameter)".to_string(), |(_, n, _)| n.clone());
+                    let outer_name = this_params.iter().find(|(i, _, _)| i == outer).map_or(
+                        rust_i18n::t!("UiEditor.Details.MissingParameter").to_string(),
+                        |(_, n, _)| n.clone(),
+                    );
                     h_flex()
                         .flex_1()
                         .min_w_0()
@@ -893,20 +941,21 @@ impl DetailsPanel {
                         let mut menu = menu;
                         let c = ctx.clone();
                         menu = menu.menu_handler_with_icon_and_disabled(
-                            "Use the default",
+                            rust_i18n::t!("UiEditor.Details.UseDefault").to_string(),
                             IconName::Undo,
                             !overridden,
                             move |_, cx| c.set_override(id, pid, None, cx),
                         );
                         if bound {
                             let c = ctx.clone();
-                            menu = menu.menu_handler("Stop passing a parameter", move |_, cx| {
-                                c.set_override(id, pid, None, cx)
-                            });
+                            menu = menu.menu_handler(
+                                rust_i18n::t!("UiEditor.Details.StopPassing").to_string(),
+                                move |_, cx| c.set_override(id, pid, None, cx),
+                            );
                         } else if !compatible.is_empty() {
                             let (c, list) = (ctx.clone(), compatible.clone());
                             menu = menu.submenu(
-                                "Pass one of this widget's parameters",
+                                rust_i18n::t!("UiEditor.Details.PassParameter").to_string(),
                                 window,
                                 cx,
                                 move |mut m, _, _| {
@@ -936,16 +985,30 @@ impl DetailsPanel {
                     div()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child("This widget has no parameters.")
+                        .child(rust_i18n::t!("UiEditor.Details.NoParameters").to_string())
                         .into_any_element(),
                 );
             }
             let slots = target.slot_names();
             if !slots.is_empty() {
-                rows.push(div().text_xs().text_color(theme.muted_foreground).child(format!("Slots you can fill: {}. Drop widgets onto it, then choose the slot in their details.", slots.join(", "))).into_any_element());
+                rows.push(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(
+                            rust_i18n::t!("UiEditor.Details.SlotsToFill", slots = slots.join(", "))
+                                .to_string(),
+                        )
+                        .into_any_element(),
+                );
             }
         }
-        Some(self.section("instance", "Widget", rows, cx))
+        Some(self.section(
+            "instance",
+            rust_i18n::t!("UiEditor.Details.Widget").to_string(),
+            rows,
+            cx,
+        ))
     }
 
     /// For a child of an instance: which of the instance's slots it fills.
@@ -963,7 +1026,7 @@ impl DetailsPanel {
         let current = node
             .for_slot
             .clone()
-            .unwrap_or_else(|| "(none)".to_string());
+            .unwrap_or_else(|| rust_i18n::t!("UiEditor.Details.NoSlot").to_string());
         let control = Button::new("fills-slot")
             .label(current)
             .small()
@@ -976,7 +1039,7 @@ impl DetailsPanel {
                     menu = menu.menu_handler(slot.clone(), move |_, cx| {
                         let slot = slot.clone();
                         c.doc.update(cx, |d, cx| {
-                            d.edit("Fill slot", None, cx, |w| {
+                            d.edit("UiEditor.Edit.FillSlot", None, cx, |w| {
                                 if let Some(n) = w.node_mut(id) {
                                     n.for_slot = Some(slot);
                                 }
@@ -988,13 +1051,18 @@ impl DetailsPanel {
             })
             .into_any_element();
         let row = self.labelled(
-            "Fills slot",
-            "Which of the parent widget's named slots this goes in",
+            rust_i18n::t!("UiEditor.Details.FillsSlot").to_string(),
+            &rust_i18n::t!("UiEditor.Details.FillsSlotTip"),
             control,
             None,
             cx,
         );
-        Some(self.section("fills", "Slot", vec![row], cx))
+        Some(self.section(
+            "fills",
+            rust_i18n::t!("UiEditor.Details.Slot").to_string(),
+            vec![row],
+            cx,
+        ))
     }
 
     // ── With nothing selected: the widget itself ───────────────────────────
@@ -1008,14 +1076,17 @@ impl DetailsPanel {
         let description = self.fields.text(
             "widget-description".into(),
             true,
-            "What is this widget for?",
+            &rust_i18n::t!("UiEditor.Details.DescriptionPlaceholder"),
             &widget.description,
             |this, cx| Some(this.ctx.widget(cx).description.clone()),
             |this, text, cx| {
                 this.ctx.doc.update(cx, |d, cx| {
-                    d.edit("Edit description", Some("description"), cx, |w| {
-                        w.description = text
-                    })
+                    d.edit(
+                        "UiEditor.Edit.EditDescription",
+                        Some("description"),
+                        cx,
+                        |w| w.description = text,
+                    )
                 });
             },
             window,
@@ -1044,13 +1115,18 @@ impl DetailsPanel {
                     },
                     move |this, v, cx| {
                         this.ctx.doc.update(cx, |d, cx| {
-                            d.edit("Change design size", Some("design-size"), cx, |w| {
-                                if axis == 0 {
-                                    w.design_size.x = v;
-                                } else {
-                                    w.design_size.y = v;
-                                }
-                            })
+                            d.edit(
+                                "UiEditor.Edit.ChangeDesignSize",
+                                Some("design-size"),
+                                cx,
+                                |w| {
+                                    if axis == 0 {
+                                        w.design_size.x = v;
+                                    } else {
+                                        w.design_size.y = v;
+                                    }
+                                },
+                            )
                         });
                     },
                     window,
@@ -1064,29 +1140,74 @@ impl DetailsPanel {
         let copy_ctx = id_text.clone();
         let identity = vec![
             self.labelled(
-                "Id",
-                "The stable id other widgets refer to this one by. It never changes when the widget is renamed or moved.",
+                rust_i18n::t!("UiEditor.Details.Id").to_string(),
+                &rust_i18n::t!("UiEditor.Details.IdTip"),
                 h_flex()
                     .flex_1()
                     .min_w_0()
                     .gap_1()
                     .items_center()
-                    .child(div().flex_1().min_w_0().text_xs().text_color(theme.foreground).truncate().child(id_text))
-                    .child(Button::new("copy-widget-id").icon(IconName::Copy).ghost().xsmall().tooltip("Copy the id").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_ctx.clone()))))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(theme.foreground)
+                            .truncate()
+                            .child(id_text),
+                    )
+                    .child(
+                        Button::new("copy-widget-id")
+                            .icon(IconName::Copy)
+                            .ghost()
+                            .xsmall()
+                            .tooltip(rust_i18n::t!("UiEditor.Details.CopyId").to_string())
+                            .on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy_ctx.clone()))
+                            }),
+                    )
                     .into_any_element(),
                 None,
                 cx,
             ),
-            self.labelled("Description", "", div().flex_1().min_w_0().child(TextInput::new(&description).small()).into_any_element(), None, cx),
             self.labelled(
-                "Design size",
-                "The screen size this widget is laid out for",
+                rust_i18n::t!("UiEditor.Details.Description").to_string(),
+                "",
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(TextInput::new(&description).small())
+                    .into_any_element(),
+                None,
+                cx,
+            ),
+            self.labelled(
+                rust_i18n::t!("UiEditor.Screen.DesignSize").to_string(),
+                &rust_i18n::t!("UiEditor.Details.DesignSizeTip"),
                 h_flex()
                     .flex_1()
                     .min_w_0()
                     .gap_1()
-                    .child(div().w(px(1.0)).flex_1().child(NumberInput::new(&width).small().prefix(div().text_xs().text_color(theme.muted_foreground).child("W"))))
-                    .child(div().w(px(1.0)).flex_1().child(NumberInput::new(&height).small().prefix(div().text_xs().text_color(theme.muted_foreground).child("H"))))
+                    .child(
+                        div().w(px(1.0)).flex_1().child(
+                            NumberInput::new(&width).small().prefix(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child("W"),
+                            ),
+                        ),
+                    )
+                    .child(
+                        div().w(px(1.0)).flex_1().child(
+                            NumberInput::new(&height).small().prefix(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child("H"),
+                            ),
+                        ),
+                    )
                     .into_any_element(),
                 None,
                 cx,
@@ -1151,7 +1272,7 @@ impl DetailsPanel {
             vec![div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child("No other widget uses this one yet.")
+                .child(rust_i18n::t!("UiEditor.Details.NoUsers").to_string())
                 .into_any_element()]
         } else {
             used_by
@@ -1164,7 +1285,7 @@ impl DetailsPanel {
             vec![div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child("This widget doesn't use other widgets.")
+                .child(rust_i18n::t!("UiEditor.Details.UsesNothing").to_string())
                 .into_any_element()]
         } else {
             uses.into_iter()
@@ -1175,13 +1296,25 @@ impl DetailsPanel {
 
         let slots = widget.slot_names();
         let stats = vec![
-            stat_row("Widgets", widget.root.count().to_string(), cx),
-            stat_row("Nesting depth", widget.root.depth().to_string(), cx),
-            stat_row("Parameters", widget.parameters.len().to_string(), cx),
             stat_row(
-                "Named slots",
+                &rust_i18n::t!("UiEditor.Details.WidgetsStat"),
+                widget.root.count().to_string(),
+                cx,
+            ),
+            stat_row(
+                &rust_i18n::t!("UiEditor.Details.NestingDepth"),
+                widget.root.depth().to_string(),
+                cx,
+            ),
+            stat_row(
+                &rust_i18n::t!("UiEditor.Details.ParametersStat"),
+                widget.parameters.len().to_string(),
+                cx,
+            ),
+            stat_row(
+                &rust_i18n::t!("UiEditor.Details.NamedSlots"),
                 if slots.is_empty() {
-                    "none".to_string()
+                    rust_i18n::t!("UiEditor.Details.NoneSlots").to_string()
                 } else {
                     slots.join(", ")
                 },
@@ -1191,10 +1324,30 @@ impl DetailsPanel {
 
         let _ = ctx;
         vec![
-            self.section("widget", "Widget", identity, cx),
-            self.section("used-by", "Used by", used_rows, cx),
-            self.section("uses", "Uses", uses_rows, cx),
-            self.section("stats", "Statistics", stats, cx),
+            self.section(
+                "widget",
+                rust_i18n::t!("UiEditor.Details.Widget").to_string(),
+                identity,
+                cx,
+            ),
+            self.section(
+                "used-by",
+                rust_i18n::t!("UiEditor.Details.UsedBy").to_string(),
+                used_rows,
+                cx,
+            ),
+            self.section(
+                "uses",
+                rust_i18n::t!("UiEditor.Details.Uses").to_string(),
+                uses_rows,
+                cx,
+            ),
+            self.section(
+                "stats",
+                rust_i18n::t!("UiEditor.Details.Statistics").to_string(),
+                stats,
+                cx,
+            ),
         ]
     }
 }
@@ -1204,7 +1357,9 @@ fn widget_hint(widget: &crate::model::WidgetAsset, id: &crate::model::WidgetId) 
     widget.root.walk(&mut |n| {
         if let Some(i) = &n.instance {
             if &i.widget == id && !i.name_hint.is_empty() && hint.is_none() {
-                hint = Some(format!("{} (missing)", i.name_hint));
+                hint = Some(
+                    rust_i18n::t!("UiEditor.Details.MissingWidget", name = i.name_hint).to_string(),
+                );
             }
         }
     });
@@ -1304,7 +1459,7 @@ impl Render for DetailsPanel {
                             .p_3()
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child("Nothing to edit.")
+                            .child(rust_i18n::t!("UiEditor.Details.NothingToEdit").to_string())
                             .into_any_element(),
                     );
                 }
@@ -1316,7 +1471,12 @@ impl Render for DetailsPanel {
             .size_full()
             .bg(theme.sidebar)
             .track_focus(&self.focus_handle)
-            .child(panel_header(IconName::Settings, "Details", None, cx))
+            .child(panel_header(
+                IconName::Settings,
+                rust_i18n::t!("UiEditor.Details.Title").to_string(),
+                None,
+                cx,
+            ))
             .children(header)
             .children(node.is_some().then(|| {
                 div()
@@ -1331,8 +1491,8 @@ impl Render for DetailsPanel {
                     .flex_1()
                     .child(empty_message(
                         IconName::Search,
-                        "No matching properties",
-                        "Try another search",
+                        rust_i18n::t!("UiEditor.Details.NoMatching").to_string(),
+                        rust_i18n::t!("UiEditor.Details.TryAnother").to_string(),
                         cx,
                     ))
                     .into_any_element()
