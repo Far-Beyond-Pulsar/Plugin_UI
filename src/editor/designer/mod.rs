@@ -16,10 +16,12 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::*;
 use plugin_editor_api::AssetPayload;
 use ui::menu::context_menu::ContextMenuExt;
 use ui::{ActiveTheme, IconName};
+use ui_common::in_task::InTask as _;
 
 use crate::display::DisplayOptions;
 use crate::model::{NodeId, Rect, Vec2, WidgetAsset};
@@ -103,6 +105,27 @@ pub struct DesignerPanel {
 
 dock_panel!(DesignerPanel, "widget-designer", "Designer");
 
+/// Painting only looks up an index that is already open, since opening one
+/// scans the project. Open it off the UI thread and paint again.
+fn open_file_index(root: PathBuf, cx: &mut Context<DesignerPanel>) {
+    cx.in_task(
+        TaskDescription::new("Open project index", "ui editor", TaskDuration::Short),
+        move |ctx| {
+            ctx.set_phase("Indexing");
+            engine_fs::open_project_file_index(&root)
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        },
+        |_, opened, cx| {
+            if let Err(error) = opened {
+                tracing::warn!("images by id cannot be shown: {error}");
+            }
+            cx.notify();
+        },
+    )
+    .detach();
+}
+
 impl DesignerPanel {
     pub fn new(ctx: Ctx, project_root: PathBuf, cx: &mut Context<Self>) -> Self {
         let subscriptions = vec![
@@ -111,6 +134,7 @@ impl DesignerPanel {
             cx.observe(&ctx.view, |_, _, cx| cx.notify()),
             cx.observe(&ctx.lib, |_, _, cx| cx.notify()),
         ];
+        open_file_index(project_root.clone(), cx);
         Self {
             ctx,
             bounds: Rc::new(Cell::new(Bounds::default())),
