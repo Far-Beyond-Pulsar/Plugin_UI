@@ -57,7 +57,7 @@ impl DesignerPanel {
         let ctx = self.ctx.clone();
         let toggle = |id: &'static str,
                       icon: IconName,
-                      tip: &'static str,
+                      tip: String,
                       on: bool,
                       f: fn(&mut super::super::state::View)| {
             let ctx = ctx.clone();
@@ -112,7 +112,7 @@ impl DesignerPanel {
                     .icon(IconName::ZoomOut)
                     .ghost()
                     .small()
-                    .tooltip("Zoom out")
+                    .tooltip(rust_i18n::t!("UiEditor.Designer.ZoomOut").to_string())
                     .on_click(move |_, _, cx| zo(1.0 / 1.25, cx)),
             )
             .child(
@@ -120,7 +120,7 @@ impl DesignerPanel {
                     .label(format!("{}%", (zoom * 100.0).round()))
                     .ghost()
                     .small()
-                    .tooltip("Zoom to 100% (Ctrl+0)")
+                    .tooltip(rust_i18n::t!("UiEditor.Designer.ZoomReset").to_string())
                     .on_click(move |_, _, cx| {
                         zr(1.0 / zoom.max(0.01), cx);
                     }),
@@ -130,7 +130,7 @@ impl DesignerPanel {
                     .icon(IconName::ZoomIn)
                     .ghost()
                     .small()
-                    .tooltip("Zoom in")
+                    .tooltip(rust_i18n::t!("UiEditor.Designer.ZoomIn").to_string())
                     .on_click(move |_, _, cx| zi(1.25, cx)),
             )
             .child(
@@ -138,7 +138,7 @@ impl DesignerPanel {
                     .icon(IconName::Maximize)
                     .ghost()
                     .small()
-                    .tooltip("Fit the screen to the window (Home)")
+                    .tooltip(rust_i18n::t!("UiEditor.Designer.ZoomFit").to_string())
                     .on_click(move |_, _, cx| {
                         fit_ctx.view.update(cx, |v, cx| {
                             v.auto_fit = true;
@@ -153,27 +153,33 @@ impl DesignerPanel {
                     .label(screen_label)
                     .ghost()
                     .small()
-                    .tooltip("The screen size to preview the widget at")
+                    .tooltip(rust_i18n::t!("UiEditor.Designer.ScreenSizeTip").to_string())
                     .popup_menu(move |menu, _, _| {
                         let mut menu = menu;
                         let c = screen_ctx.clone();
-                        menu = menu.menu_handler("Design size", move |_, cx| {
-                            c.view.update(cx, |v, cx| {
-                                v.screen = Screen::Design;
-                                v.auto_fit = true;
-                                cx.notify();
-                            })
-                        });
-                        menu = menu.separator();
-                        for (i, preset) in SCREEN_PRESETS.iter().enumerate() {
-                            let c = screen_ctx.clone();
-                            menu = menu.menu_handler(preset.name, move |_, cx| {
+                        menu = menu.menu_handler(
+                            rust_i18n::t!("UiEditor.Screen.DesignSize").to_string(),
+                            move |_, cx| {
                                 c.view.update(cx, |v, cx| {
-                                    v.screen = Screen::Preset(i);
+                                    v.screen = Screen::Design;
                                     v.auto_fit = true;
                                     cx.notify();
                                 })
-                            });
+                            },
+                        );
+                        menu = menu.separator();
+                        for (i, preset) in SCREEN_PRESETS.iter().enumerate() {
+                            let c = screen_ctx.clone();
+                            menu = menu.menu_handler(
+                                rust_i18n::t!(preset.name).to_string(),
+                                move |_, cx| {
+                                    c.view.update(cx, |v, cx| {
+                                        v.screen = Screen::Preset(i);
+                                        v.auto_fit = true;
+                                        cx.notify();
+                                    })
+                                },
+                            );
                         }
                         menu
                     }),
@@ -183,7 +189,7 @@ impl DesignerPanel {
                     .label(format!("{dpi}\u{d7}"))
                     .ghost()
                     .small()
-                    .tooltip("Preview with the interface scaled, as on a high-density screen")
+                    .tooltip(rust_i18n::t!("UiEditor.Designer.PreviewScaleTip").to_string())
                     .popup_menu(move |menu, _, _| {
                         let mut menu = menu;
                         for value in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0f32] {
@@ -201,20 +207,23 @@ impl DesignerPanel {
             )
             .child(
                 Button::new("preview-state")
-                    .label(state.label())
+                    .label(crate::editor::state::preview_state_label(state))
                     .ghost()
                     .small()
-                    .tooltip("Draw buttons in this state")
+                    .tooltip(rust_i18n::t!("UiEditor.Designer.StateTip").to_string())
                     .popup_menu(move |menu, _, _| {
                         let mut menu = menu;
                         for s in PreviewState::ALL {
                             let c = state_ctx.clone();
-                            menu = menu.menu_handler(s.label(), move |_, cx| {
-                                c.view.update(cx, |v, cx| {
-                                    v.state = s;
-                                    cx.notify();
-                                })
-                            });
+                            menu = menu.menu_handler(
+                                crate::editor::state::preview_state_label(s),
+                                move |_, cx| {
+                                    c.view.update(cx, |v, cx| {
+                                        v.state = s;
+                                        cx.notify();
+                                    })
+                                },
+                            );
                         }
                         menu
                     }),
@@ -223,35 +232,35 @@ impl DesignerPanel {
             .child(toggle(
                 "view-grid",
                 IconName::GridPlus,
-                "Show the grid",
+                rust_i18n::t!("UiEditor.Designer.ShowGrid").to_string(),
                 grid,
                 |v| v.show_grid = !v.show_grid,
             ))
             .child(toggle(
                 "view-snap",
                 IconName::Pin,
-                "Snap to the grid and to other widgets",
+                rust_i18n::t!("UiEditor.Designer.Snap").to_string(),
                 snap,
                 |v| v.snap = !v.snap,
             ))
             .child(toggle(
                 "view-outlines",
                 IconName::FrameSelect,
-                "Outline every widget",
+                rust_i18n::t!("UiEditor.Designer.Outlines").to_string(),
                 outlines,
                 |v| v.outlines = !v.outlines,
             ))
             .child(toggle(
                 "view-safe",
                 IconName::Frame,
-                "Show the title-safe and action-safe areas",
+                rust_i18n::t!("UiEditor.Designer.SafeAreas").to_string(),
                 safe,
                 |v| v.safe_zone = !v.safe_zone,
             ))
             .child(toggle(
                 "view-placeholders",
                 IconName::PlusSquareDashed,
-                "Show stand-ins for empty slots and missing widgets",
+                rust_i18n::t!("UiEditor.Designer.Placeholders").to_string(),
                 placeholders,
                 |v| v.placeholders = !v.placeholders,
             ))
@@ -275,7 +284,7 @@ impl DesignerPanel {
                         .ghost()
                         .small()
                         .disabled(canvas_selected < 3)
-                        .tooltip("Distribute horizontally")
+                        .tooltip(rust_i18n::t!("UiEditor.Designer.DistributeH").to_string())
                         .on_click(move |_, _, cx| h.distribute_selected(true, cx)),
                 )
                 .child(
@@ -284,13 +293,17 @@ impl DesignerPanel {
                         .ghost()
                         .small()
                         .disabled(canvas_selected < 3)
-                        .tooltip("Distribute vertically")
+                        .tooltip(rust_i18n::t!("UiEditor.Designer.DistributeV").to_string())
                         .on_click(move |_, _, cx| v.distribute_selected(false, cx)),
                 )
             })
             .child(div().flex_1())
             .when(self.gesture.is_some() && self.space_down, |bar| {
-                bar.child(Tag::info().small().child("Panning"))
+                bar.child(
+                    Tag::info()
+                        .small()
+                        .child(rust_i18n::t!("UiEditor.Designer.Panning").to_string()),
+                )
             })
     }
 
@@ -325,7 +338,12 @@ impl DesignerPanel {
                     .text_color(theme.muted_foreground)
                     .child(format!("{} \u{d7} {}", screen.x.round(), screen.y.round()))
                     .children(pointer.map(|p| format!("x {}  y {}", p.x.round(), p.y.round())))
-                    .when(selected > 0, |d| d.child(format!("{selected} selected"))),
+                    .when(selected > 0, |d| {
+                        d.child(
+                            rust_i18n::t!("UiEditor.Designer.SelectedCount", count = selected)
+                                .to_string(),
+                        )
+                    }),
             )
             .children(notice.map(|message| {
                 h_flex()

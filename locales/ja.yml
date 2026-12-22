@@ -1,0 +1,266 @@
+UiEditor.Edit.AddWidget: ウィジェットを追加
+UiEditor.Edit.SetImage: 画像を設定
+UiEditor.Edit.Delete: 削除
+UiEditor.Edit.Duplicate: 複製
+UiEditor.Edit.Paste: 貼り付け
+UiEditor.Edit.Wrap: ラップ
+UiEditor.Edit.Unwrap: ラップ解除
+UiEditor.Edit.Move: 移動
+UiEditor.Edit.Resize: サイズ変更
+UiEditor.Edit.SendBackward: 背面へ移動
+UiEditor.Edit.BringForward: 前面へ移動
+UiEditor.Edit.Nudge: 微移動
+UiEditor.Edit.Align: 整列
+UiEditor.Edit.Distribute: 分布
+UiEditor.Edit.SetAnchors: アンカーを設定
+UiEditor.Edit.ToggleHidden: デザイナーで表示/非表示
+UiEditor.Edit.ToggleLocked: ロック/ロック解除
+UiEditor.Edit.Rename: 名前を変更
+UiEditor.Edit.CreateParameter: パラメーターを作成
+UiEditor.Edit.LinkParameter: パラメーターをリンク
+UiEditor.Edit.UnlinkParameter: パラメーターのリンクを解除
+UiEditor.Edit.AddParameter: パラメーターを追加
+UiEditor.Edit.RemoveParameter: パラメーターを削除
+UiEditor.Edit.ChangeProperty: プロパティを変更
+UiEditor.Edit.ResetProperty: プロパティをリセット
+UiEditor.Edit.ChangeLayout: レイアウトを変更
+UiEditor.Edit.ResetLayout: レイアウトをリセット
+UiEditor.Edit.ChangeWidgetValue: ウィジェットの値を変更
+UiEditor.Edit.ReplaceWidget: ウィジェットを置き換え
+UiEditor.Edit.FillSlot: スロットを埋める
+UiEditor.Edit.EditDescription: 説明を編集
+UiEditor.Edit.ChangeDesignSize: デザインサイズを変更
+UiEditor.Edit.EditParameter: パラメーターを編集
+UiEditor.Edit.FixProblem: 問題を修正
+UiEditor.Edit.FixAllProblems: すべての問題を修正
+UiEditor.Edit.NewWidgetId: 新しいウィジェットID
+UiEditor.Edit.StartOver: 最初からやり直す
+UiEditor.Command.WouldContainAdd: "%{name} は追加できません: このウィジェットを含んでいるため、互いに含み合うことになります"
+UiEditor.Command.WouldContainReplace: "%{name} はここでは使えません: このウィジェットを含んでいます"
+UiEditor.Command.RootCantBeDeleted: ルートは削除できません
+UiEditor.Command.NudgeCanvasOnly: 微移動できるのはキャンバス上のウィジェットだけです。その他は階層で並べ替えてください
+UiEditor.Command.AlignNeedsCanvas: 整列するにはキャンバス上のウィジェットを選択してください
+UiEditor.Command.DistributeNeedsThree: 分布するにはキャンバス上のウィジェットを3つ以上選択してください
+UiEditor.Command.AnchorsNeedCanvas: アンカーはキャンバス上のウィジェットに適用されます
+UiEditor.Align.Left: 左揃え
+UiEditor.Align.CenterH: 左右中央揃え
+UiEditor.Align.Right: 右揃え
+UiEditor.Align.Top: 上揃え
+UiEditor.Align.CenterV: 上下中央揃え
+UiEditor.Align.Bottom: 下揃え
+UiEditor.Anchor.Fill: パネル全体に広げる
+UiEditor.Anchor.StretchAcrossTop: 横に伸縮、上に固定
+UiEditor.Anchor.StretchAcrossMiddle: 横に伸縮、中央に固定
+UiEditor.Anchor.StretchAcrossBottom: 横に伸縮、下に固定
+UiEditor.Anchor.StretchDownLeft: 縦に伸縮、左に固定
+UiEditor.Anchor.StretchDownCentre: 縦に伸縮、中央に固定
+UiEditor.Anchor.StretchDownRight: 縦に伸縮、右に固定
+UiEditor.Anchor.PinnedTopLeft: 左上に固定
+UiEditor.Anchor.PinnedTopCentre: 上中央に固定
+UiEditor.Anchor.PinnedTopRight: 右上に固定
+UiEditor.Anchor.PinnedMiddleLeft: 左中央に固定
+UiEditor.Anchor.PinnedMiddleCentre: 中央に固定
+UiEditor.Anchor.PinnedMiddleRight: 右中央に固定
+UiEditor.Anchor.PinnedBottomLeft: 左下に固定
+UiEditor.Anchor.PinnedBottomCentre: 下中央に固定
+UiEditor.Anchor.PinnedBottomRight: 右下に固定
+UiEditor.Document.NewWidget: 新規ウィジェット
+UiEditor.Toolbar.Undo: 元に戻す (Ctrl+Z)
+UiEditor.Toolbar.UndoNamed: "元に戻す: %{name} (Ctrl+Z)"
+UiEditor.Toolbar.Redo: やり直し (Ctrl+Shift+Z)
+UiEditor.Toolbar.RedoNamed: "やり直し: %{name} (Ctrl+Shift+Z)"
+UiEditor.Toolbar.Save: 保存
+UiEditor.Toolbar.SaveTip: 保存 (Ctrl+S)
+UiEditor.Toolbar.RevertTip: 未保存の変更を破棄してファイルを再読み込み
+UiEditor.Status.Unreadable: 読み取り不可
+UiEditor.Status.SaveFailed: 保存に失敗
+UiEditor.Status.Unsaved: 未保存の変更
+UiEditor.Status.NotOnDisk: ディスク上にありません
+UiEditor.Status.Reloaded: 再読み込み済み
+UiEditor.Status.Saved: 保存済み
+UiEditor.Banner.Unreadable: このファイルを読み込めませんでした (%{error})。最初からやり直さない限り上書きされません。
+UiEditor.Banner.StartOver: 最初からやり直す
+UiEditor.Banner.SaveFailed: "保存できませんでした: %{error}"
+UiEditor.Banner.Repaired: "読み込み時に修復しました: %{notes}"
+UiEditor.Banner.Dismiss: 閉じる
+UiEditor.Banner.SharedId: "%{names} はこのウィジェットと同じIDを持っています (コピー?)。どちらかに新しいIDを付けるまで、使用側のウィジェットは区別できません。"
+UiEditor.Banner.GiveNewId: このウィジェットに新しいIDを付ける
+UiEditor.Editor.IdButton: ID %{id}
+UiEditor.Editor.IdTip: "%{id}\n他のウィジェットがこのウィジェットを参照する固定IDです。クリックでコピーします。"
+UiEditor.Editor.IssueCount: 問題 %{count} 件
+UiEditor.Editor.NoteCount: メモ %{count} 件
+UiEditor.Designer.Title: デザイナー
+UiEditor.Designer.MoveHere: ここへ移動
+UiEditor.Designer.AddKind: "%{name} を追加"
+UiEditor.Designer.DragMove: 移動
+UiEditor.Designer.DragAdd: 追加
+UiEditor.Designer.NoIdYet: そのウィジェットにはまだIDがありません。一度ウィジェットエディターで開いてからドラッグしてください
+UiEditor.Designer.OnlyWidgetsAndImages: ここにドロップできるのはウィジェットと画像だけです
+UiEditor.Designer.ZoomOut: ズームアウト
+UiEditor.Designer.ZoomReset: 100%にズーム (Ctrl+0)
+UiEditor.Designer.ZoomIn: ズームイン
+UiEditor.Designer.ZoomFit: 画面をウィンドウに合わせる (Home)
+UiEditor.Designer.ScreenSizeTip: ウィジェットをプレビューする画面サイズ
+UiEditor.Designer.PreviewScaleTip: 高密度画面のようにUIを拡大縮小してプレビュー
+UiEditor.Designer.StateTip: この状態でボタンを描画
+UiEditor.Designer.ShowGrid: グリッドを表示
+UiEditor.Designer.Snap: グリッドと他のウィジェットにスナップ
+UiEditor.Designer.Outlines: すべてのウィジェットに枠を表示
+UiEditor.Designer.SafeAreas: タイトルセーフとアクションセーフの領域を表示
+UiEditor.Designer.Placeholders: 空のスロットと見つからないウィジェットの代替表示
+UiEditor.Designer.DistributeH: 水平方向に分布
+UiEditor.Designer.DistributeV: 垂直方向に分布
+UiEditor.Designer.Panning: パン中
+UiEditor.Designer.SelectedCount: "%{count} 個選択中"
+UiEditor.Screen.DesignSize: デザインサイズ
+UiEditor.Screen.Screen: 画面
+UiEditor.Screen.Laptop: 1366 × 768 (ノートPC)
+UiEditor.Screen.PhoneLandscape: 2436 × 1125 (スマートフォン、横向き)
+UiEditor.Screen.PhonePortrait: 1125 × 2436 (スマートフォン、縦向き)
+UiEditor.State.Normal: 通常
+UiEditor.State.Hovered: ホバー
+UiEditor.State.Pressed: 押下
+UiEditor.State.Disabled: 無効
+UiEditor.Class.Bool: ブール値
+UiEditor.Class.Float: 数値
+UiEditor.Class.Int: 整数
+UiEditor.Class.Text: テキスト
+UiEditor.Class.Color: 色
+UiEditor.Class.Vec2: 2次元ベクトル
+UiEditor.Class.Quad: 余白
+UiEditor.Class.Choice: 選択肢
+UiEditor.Class.Image: 画像
+UiEditor.Details.Title: 詳細
+UiEditor.Details.Search: プロパティを検索
+UiEditor.Details.DrivenBy: パラメーター %{name} で駆動されます。既定値はパラメーターパネルで変更してください。
+UiEditor.Details.ResetToDefault: 既定値にリセット
+UiEditor.Details.UnlinkFrom: "%{name} とのリンクを解除"
+UiEditor.Details.MakeParameter: これをパラメーター化
+UiEditor.Details.LinkToParameter: パラメーターにリンク
+UiEditor.Details.Name: 名前
+UiEditor.Details.HideInDesigner: デザイナーで非表示
+UiEditor.Details.LockInDesigner: デザイナーでロック
+UiEditor.Details.MultipleSelected: "%{count} 個選択中: 編集はすべてに適用されます"
+UiEditor.Details.Layout: レイアウト
+UiEditor.Details.Anchors: アンカー
+UiEditor.Details.CustomAnchors: カスタムアンカー
+UiEditor.Details.AnchorHint: クリックでウィジェットをパネルに固定します。Shiftで配置の基準を保持します。
+UiEditor.Details.Left: 左
+UiEditor.Details.Top: 上
+UiEditor.Details.Right: 右
+UiEditor.Details.Bottom: 下
+UiEditor.Details.Width: 幅
+UiEditor.Details.Height: 高さ
+UiEditor.Details.AmbiguousId: IDが重複
+UiEditor.Details.Missing: 見つかりません
+UiEditor.Details.Found: 検出
+UiEditor.Details.Replace: 置き換え
+UiEditor.Details.Open: 開く
+UiEditor.Details.Unnamed: (名前なし)
+UiEditor.Details.RefersTo: 参照先ID %{id}
+UiEditor.Details.MissingParameter: (パラメーターが見つかりません)
+UiEditor.Details.UseDefault: 既定値を使用
+UiEditor.Details.StopPassing: パラメーターの受け渡しをやめる
+UiEditor.Details.PassParameter: このウィジェットのパラメーターを渡す
+UiEditor.Details.NoParameters: このウィジェットにはパラメーターがありません。
+UiEditor.Details.SlotsToFill: "埋められるスロット: %{slots}。ウィジェットをドロップしてから、その詳細でスロットを選んでください。"
+UiEditor.Details.Widget: ウィジェット
+UiEditor.Details.NoSlot: (なし)
+UiEditor.Details.FillsSlot: 埋めるスロット
+UiEditor.Details.FillsSlotTip: 親ウィジェットのどの名前付きスロットに入れるか
+UiEditor.Details.Slot: スロット
+UiEditor.Details.DescriptionPlaceholder: このウィジェットの用途は?
+UiEditor.Details.Id: ID
+UiEditor.Details.IdTip: 他のウィジェットがこのウィジェットを参照する固定IDです。名前変更や移動でも変わりません。
+UiEditor.Details.CopyId: IDをコピー
+UiEditor.Details.Description: 説明
+UiEditor.Details.DesignSizeTip: このウィジェットをレイアウトする画面サイズ
+UiEditor.Details.NoUsers: このウィジェットを使うウィジェットはまだありません。
+UiEditor.Details.UsesNothing: このウィジェットは他のウィジェットを使っていません。
+UiEditor.Details.WidgetsStat: ウィジェット数
+UiEditor.Details.NestingDepth: ネストの深さ
+UiEditor.Details.ParametersStat: パラメーター数
+UiEditor.Details.NamedSlots: 名前付きスロット
+UiEditor.Details.NoneSlots: なし
+UiEditor.Details.UsedBy: 使用元
+UiEditor.Details.Uses: 使用先
+UiEditor.Details.Statistics: 統計
+UiEditor.Details.MissingWidget: "%{name} (見つかりません)"
+UiEditor.Details.NothingToEdit: 編集できる項目はありません。
+UiEditor.Details.NoMatching: 一致するプロパティがありません
+UiEditor.Details.TryAnother: 別の検索をお試しください
+UiEditor.Hierarchy.Title: 階層
+UiEditor.Hierarchy.Search: ウィジェットを検索
+UiEditor.Hierarchy.DuplicateId: 複数のファイルがこのウィジェットのIDを持っています
+UiEditor.Hierarchy.NotFound: このウィジェットが見つかりません
+UiEditor.Hierarchy.Hidden: デザイナーで非表示中
+UiEditor.Hierarchy.Hide: デザイナーで非表示
+UiEditor.Hierarchy.Locked: "ロック中: デザイナーで選択できません"
+UiEditor.Hierarchy.Lock: デザイナーでロック
+UiEditor.Hierarchy.NothingMatches: 一致するものがありません
+UiEditor.Hierarchy.NoSuchName: その名前のウィジェットはありません
+UiEditor.Hierarchy.Filtered: "%{total} 件中 %{count} 件"
+UiEditor.Hierarchy.Total: ウィジェット %{count} 個
+UiEditor.Issues.Title: 問題
+UiEditor.Issues.NoProblems: 問題は見つかりませんでした
+UiEditor.Issues.ErrorCount: エラー %{count} 件
+UiEditor.Issues.WarningCount: 警告 %{count} 件
+UiEditor.Issues.NoteCount: メモ %{count} 件
+UiEditor.Issues.FixAll: すべて修正
+UiEditor.Issues.FixAllTip: 提案された修復をすべて適用
+UiEditor.Menu.Cut: 切り取り
+UiEditor.Menu.Copy: コピー
+UiEditor.Menu.Paste: 貼り付け
+UiEditor.Menu.Duplicate: 複製
+UiEditor.Menu.Delete: 削除
+UiEditor.Menu.WrapWith: 次でラップ
+UiEditor.Menu.Unwrap: 中身に置き換え
+UiEditor.Menu.Arrange: 配置
+UiEditor.Menu.BringToFront: 最前面へ移動
+UiEditor.Menu.BringForward: 前面へ移動
+UiEditor.Menu.SendBackward: 背面へ移動
+UiEditor.Menu.SendToBack: 最背面へ移動
+UiEditor.Menu.Anchors: アンカー
+UiEditor.Menu.Align: 整列
+UiEditor.Menu.DistributeH: 水平方向に分布
+UiEditor.Menu.DistributeV: 垂直方向に分布
+UiEditor.Menu.OpenWidget: ウィジェットを開く
+UiEditor.Palette.Title: パレット
+UiEditor.Palette.Search: パレットを検索
+UiEditor.Palette.NothingMatches: 一致するものがありません
+UiEditor.Palette.NoSuchKind: その名前のウィジェット種類はありません
+UiEditor.Palette.Hint: キャンバスか階層にドラッグするか、ダブルクリックで追加します。
+UiEditor.Group.Common: 共通
+UiEditor.Group.Input: 入力
+UiEditor.Group.Display: 表示
+UiEditor.Group.Layout: レイアウト
+UiEditor.Group.Special: 特殊
+UiEditor.Library.Title: ウィジェット
+UiEditor.Library.Search: プロジェクトのウィジェットを検索
+UiEditor.Library.IsSelf: これは編集中のウィジェットです
+UiEditor.Library.Cycle: このウィジェットを含んでいるため、中に入れられません
+UiEditor.Library.DuplicateId: 複数のファイルがこのウィジェットのIDを持っています
+UiEditor.Library.ItemTip: "%{path}\nキャンバスにドラッグするか、ダブルクリックでインスタンスを追加します"
+UiEditor.Library.Open: 開く
+UiEditor.Library.CopyId: IDをコピー
+UiEditor.Library.Refresh: ウィジェットを再検索
+UiEditor.Library.NeedsId: IDのないウィジェットファイルが %{count} 個あり、参照できません。
+UiEditor.Library.GiveIds: IDを割り当てる
+UiEditor.Library.Scanning: スキャン中
+UiEditor.Library.Conflicts: IDの競合 %{count} 件
+UiEditor.Library.NoOthers: 他のウィジェットはまだありません
+UiEditor.Library.CreateMore: .widgetファイルを作成すると、ここに表示されてネストできます
+UiEditor.Parameters.Title: パラメーター
+UiEditor.Parameters.Deleted: (削除済み)
+UiEditor.Parameters.Name: 名前
+UiEditor.Parameters.DescriptionPlaceholder: 説明 (このウィジェットを使う人に表示されます)
+UiEditor.Parameters.StopDriving: このプロパティの駆動をやめる
+UiEditor.Parameters.DefaultValue: 既定値
+UiEditor.Parameters.DrivesNothing: "まだ何も駆動していません: 詳細のプロパティ横の ⋯ でリンクします"
+UiEditor.Parameters.Drives: 駆動対象
+UiEditor.Parameters.DeleteTip: このパラメーターを削除
+UiEditor.Parameters.Add: 追加
+UiEditor.Parameters.None: パラメーターはありません
+UiEditor.Parameters.NoneHint: パラメーターは、このウィジェットの利用者が設定できる値です (タイトル、色、アイコンなど)。追加してプロパティにリンクしてください。
+UiEditor.Value.NoImage: 画像なし
+UiEditor.Value.ClearImage: 画像をクリア

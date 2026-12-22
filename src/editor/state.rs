@@ -8,6 +8,7 @@ use gpui::*;
 
 use crate::display::PreviewState;
 use crate::library::Library;
+use crate::model::ValueClass;
 use crate::model::{NodeId, Vec2, WidgetAsset};
 
 use super::common::document::{Document, SaveBus};
@@ -73,9 +74,37 @@ impl Selection {
 
 // ── View ───────────────────────────────────────────────────────────────────
 
+/// The shown name of a preview state.
+pub fn preview_state_label(state: PreviewState) -> String {
+    let key = match state {
+        PreviewState::Normal => "UiEditor.State.Normal",
+        PreviewState::Hovered => "UiEditor.State.Hovered",
+        PreviewState::Pressed => "UiEditor.State.Pressed",
+        PreviewState::Disabled => "UiEditor.State.Disabled",
+    };
+    rust_i18n::t!(key).to_string()
+}
+
+/// The shown name of a parameter's value class.
+pub fn value_class_label(class: ValueClass) -> String {
+    let key = match class {
+        ValueClass::Bool => "UiEditor.Class.Bool",
+        ValueClass::Float => "UiEditor.Class.Float",
+        ValueClass::Int => "UiEditor.Class.Int",
+        ValueClass::Text => "UiEditor.Class.Text",
+        ValueClass::Color => "UiEditor.Class.Color",
+        ValueClass::Vec2 => "UiEditor.Class.Vec2",
+        ValueClass::Quad => "UiEditor.Class.Quad",
+        ValueClass::Choice => "UiEditor.Class.Choice",
+        ValueClass::Image => "UiEditor.Class.Image",
+    };
+    rust_i18n::t!(key).to_string()
+}
+
 /// A screen size to preview the widget at.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScreenPreset {
+    /// Shown as is, or a translation key.
     pub name: &'static str,
     pub size: Vec2,
 }
@@ -98,7 +127,7 @@ pub const SCREEN_PRESETS: [ScreenPreset; 9] = [
         size: Vec2::new(1280.0, 720.0),
     },
     ScreenPreset {
-        name: "1366 \u{d7} 768 (Laptop)",
+        name: "UiEditor.Screen.Laptop",
         size: Vec2::new(1366.0, 768.0),
     },
     ScreenPreset {
@@ -106,11 +135,11 @@ pub const SCREEN_PRESETS: [ScreenPreset; 9] = [
         size: Vec2::new(1024.0, 768.0),
     },
     ScreenPreset {
-        name: "2436 \u{d7} 1125 (Phone, landscape)",
+        name: "UiEditor.Screen.PhoneLandscape",
         size: Vec2::new(2436.0, 1125.0),
     },
     ScreenPreset {
-        name: "1125 \u{d7} 2436 (Phone, portrait)",
+        name: "UiEditor.Screen.PhonePortrait",
         size: Vec2::new(1125.0, 2436.0),
     },
     ScreenPreset {
@@ -194,10 +223,12 @@ impl View {
     pub fn screen_label(&self, widget: &WidgetAsset) -> String {
         let s = self.screen_size(widget);
         let name = match self.screen {
-            Screen::Design => "Design size".to_string(),
+            Screen::Design => rust_i18n::t!("UiEditor.Screen.DesignSize").to_string(),
             Screen::Preset(i) => SCREEN_PRESETS
                 .get(i)
-                .map_or("Screen".to_string(), |p| p.name.to_string()),
+                .map_or(rust_i18n::t!("UiEditor.Screen.Screen").to_string(), |p| {
+                    rust_i18n::t!(p.name).to_string()
+                }),
         };
         if matches!(self.screen, Screen::Preset(_)) {
             name

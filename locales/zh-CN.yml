@@ -1,0 +1,266 @@
+UiEditor.Edit.AddWidget: 添加控件
+UiEditor.Edit.SetImage: 设置图像
+UiEditor.Edit.Delete: 删除
+UiEditor.Edit.Duplicate: 复制副本
+UiEditor.Edit.Paste: 粘贴
+UiEditor.Edit.Wrap: 包裹
+UiEditor.Edit.Unwrap: 解除包裹
+UiEditor.Edit.Move: 移动
+UiEditor.Edit.Resize: 调整大小
+UiEditor.Edit.SendBackward: 下移一层
+UiEditor.Edit.BringForward: 上移一层
+UiEditor.Edit.Nudge: 微移
+UiEditor.Edit.Align: 对齐
+UiEditor.Edit.Distribute: 分布
+UiEditor.Edit.SetAnchors: 设置锚点
+UiEditor.Edit.ToggleHidden: 在设计器中显示或隐藏
+UiEditor.Edit.ToggleLocked: 锁定或解锁
+UiEditor.Edit.Rename: 重命名
+UiEditor.Edit.CreateParameter: 创建参数
+UiEditor.Edit.LinkParameter: 链接参数
+UiEditor.Edit.UnlinkParameter: 取消链接参数
+UiEditor.Edit.AddParameter: 添加参数
+UiEditor.Edit.RemoveParameter: 移除参数
+UiEditor.Edit.ChangeProperty: 更改属性
+UiEditor.Edit.ResetProperty: 重置属性
+UiEditor.Edit.ChangeLayout: 更改布局
+UiEditor.Edit.ResetLayout: 重置布局
+UiEditor.Edit.ChangeWidgetValue: 更改控件值
+UiEditor.Edit.ReplaceWidget: 替换控件
+UiEditor.Edit.FillSlot: 填充插槽
+UiEditor.Edit.EditDescription: 编辑描述
+UiEditor.Edit.ChangeDesignSize: 更改设计尺寸
+UiEditor.Edit.EditParameter: 编辑参数
+UiEditor.Edit.FixProblem: 修复问题
+UiEditor.Edit.FixAllProblems: 修复所有问题
+UiEditor.Edit.NewWidgetId: 新控件 ID
+UiEditor.Edit.StartOver: 重新开始
+UiEditor.Command.WouldContainAdd: 无法添加 %{name}：它包含此控件，会造成相互包含
+UiEditor.Command.WouldContainReplace: 此处无法使用 %{name}：它包含此控件
+UiEditor.Command.RootCantBeDeleted: 无法删除根节点
+UiEditor.Command.NudgeCanvasOnly: 只能微移画布上的控件；其他控件请在层级中重新排序
+UiEditor.Command.AlignNeedsCanvas: 选择画布上的控件以进行对齐
+UiEditor.Command.DistributeNeedsThree: 选择画布上至少三个控件以进行分布
+UiEditor.Command.AnchorsNeedCanvas: 锚点适用于画布上的控件
+UiEditor.Align.Left: 左对齐
+UiEditor.Align.CenterH: 水平居中对齐
+UiEditor.Align.Right: 右对齐
+UiEditor.Align.Top: 顶部对齐
+UiEditor.Align.CenterV: 垂直居中对齐
+UiEditor.Align.Bottom: 底部对齐
+UiEditor.Anchor.Fill: 填满面板
+UiEditor.Anchor.StretchAcrossTop: 横向拉伸，固定在顶部
+UiEditor.Anchor.StretchAcrossMiddle: 横向拉伸，固定在中部
+UiEditor.Anchor.StretchAcrossBottom: 横向拉伸，固定在底部
+UiEditor.Anchor.StretchDownLeft: 纵向拉伸，固定在左侧
+UiEditor.Anchor.StretchDownCentre: 纵向拉伸，固定在中央
+UiEditor.Anchor.StretchDownRight: 纵向拉伸，固定在右侧
+UiEditor.Anchor.PinnedTopLeft: 固定在左上
+UiEditor.Anchor.PinnedTopCentre: 固定在顶部居中
+UiEditor.Anchor.PinnedTopRight: 固定在右上
+UiEditor.Anchor.PinnedMiddleLeft: 固定在左侧居中
+UiEditor.Anchor.PinnedMiddleCentre: 固定在正中
+UiEditor.Anchor.PinnedMiddleRight: 固定在右侧居中
+UiEditor.Anchor.PinnedBottomLeft: 固定在左下
+UiEditor.Anchor.PinnedBottomCentre: 固定在底部居中
+UiEditor.Anchor.PinnedBottomRight: 固定在右下
+UiEditor.Document.NewWidget: 新建控件
+UiEditor.Toolbar.Undo: 撤销 (Ctrl+Z)
+UiEditor.Toolbar.UndoNamed: 撤销%{name} (Ctrl+Z)
+UiEditor.Toolbar.Redo: 重做 (Ctrl+Shift+Z)
+UiEditor.Toolbar.RedoNamed: 重做%{name} (Ctrl+Shift+Z)
+UiEditor.Toolbar.Save: 保存
+UiEditor.Toolbar.SaveTip: 保存 (Ctrl+S)
+UiEditor.Toolbar.RevertTip: 放弃未保存的更改并重新加载文件
+UiEditor.Status.Unreadable: 无法读取
+UiEditor.Status.SaveFailed: 保存失败
+UiEditor.Status.Unsaved: 有未保存的更改
+UiEditor.Status.NotOnDisk: 未写入磁盘
+UiEditor.Status.Reloaded: 已重新加载
+UiEditor.Status.Saved: 已保存
+UiEditor.Banner.Unreadable: 无法读取此文件（%{error}）。除非重新开始，否则不会覆盖它。
+UiEditor.Banner.StartOver: 重新开始
+UiEditor.Banner.SaveFailed: 无法保存：%{error}
+UiEditor.Banner.Repaired: 加载时已修复：%{notes}
+UiEditor.Banner.Dismiss: 忽略
+UiEditor.Banner.SharedId: "%{names} 与此控件的 ID 相同（是副本吗？）。在其中一个获得新 ID 之前，使用它们的控件无法区分。"
+UiEditor.Banner.GiveNewId: 为此控件分配新 ID
+UiEditor.Editor.IdButton: ID %{id}
+UiEditor.Editor.IdTip: "%{id}\n其他控件用来引用此控件的固定 ID。点击复制。"
+UiEditor.Editor.IssueCount: "%{count} 个问题"
+UiEditor.Editor.NoteCount: "%{count} 条提示"
+UiEditor.Designer.Title: 设计器
+UiEditor.Designer.MoveHere: 移动到此处
+UiEditor.Designer.AddKind: 添加 %{name}
+UiEditor.Designer.DragMove: 移动
+UiEditor.Designer.DragAdd: 添加
+UiEditor.Designer.NoIdYet: 该控件还没有 ID。请先在控件编辑器中打开一次，再拖入
+UiEditor.Designer.OnlyWidgetsAndImages: 此处只能放入控件和图像
+UiEditor.Designer.ZoomOut: 缩小
+UiEditor.Designer.ZoomReset: 缩放到 100% (Ctrl+0)
+UiEditor.Designer.ZoomIn: 放大
+UiEditor.Designer.ZoomFit: 使屏幕适合窗口 (Home)
+UiEditor.Designer.ScreenSizeTip: 预览控件所用的屏幕尺寸
+UiEditor.Designer.PreviewScaleTip: 按缩放后的界面预览，模拟高密度屏幕
+UiEditor.Designer.StateTip: 以此状态绘制按钮
+UiEditor.Designer.ShowGrid: 显示网格
+UiEditor.Designer.Snap: 吸附到网格和其他控件
+UiEditor.Designer.Outlines: 显示所有控件轮廓
+UiEditor.Designer.SafeAreas: 显示标题安全区和动作安全区
+UiEditor.Designer.Placeholders: 显示空插槽和缺失控件的占位符
+UiEditor.Designer.DistributeH: 水平分布
+UiEditor.Designer.DistributeV: 垂直分布
+UiEditor.Designer.Panning: 平移中
+UiEditor.Designer.SelectedCount: 已选择 %{count} 个
+UiEditor.Screen.DesignSize: 设计尺寸
+UiEditor.Screen.Screen: 屏幕
+UiEditor.Screen.Laptop: 1366 × 768（笔记本）
+UiEditor.Screen.PhoneLandscape: 2436 × 1125（手机，横向）
+UiEditor.Screen.PhonePortrait: 1125 × 2436（手机，纵向）
+UiEditor.State.Normal: 正常
+UiEditor.State.Hovered: 悬停
+UiEditor.State.Pressed: 按下
+UiEditor.State.Disabled: 禁用
+UiEditor.Class.Bool: 布尔值
+UiEditor.Class.Float: 数字
+UiEditor.Class.Int: 整数
+UiEditor.Class.Text: 文本
+UiEditor.Class.Color: 颜色
+UiEditor.Class.Vec2: 二维向量
+UiEditor.Class.Quad: 边距
+UiEditor.Class.Choice: 选项
+UiEditor.Class.Image: 图像
+UiEditor.Details.Title: 详细信息
+UiEditor.Details.Search: 搜索属性
+UiEditor.Details.DrivenBy: 由参数 %{name} 驱动。请在参数面板中更改其默认值。
+UiEditor.Details.ResetToDefault: 重置为默认值
+UiEditor.Details.UnlinkFrom: 取消与 %{name} 的链接
+UiEditor.Details.MakeParameter: 将其设为参数
+UiEditor.Details.LinkToParameter: 链接到参数
+UiEditor.Details.Name: 名称
+UiEditor.Details.HideInDesigner: 在设计器中隐藏
+UiEditor.Details.LockInDesigner: 在设计器中锁定
+UiEditor.Details.MultipleSelected: 已选择 %{count} 个：编辑将应用于全部
+UiEditor.Details.Layout: 布局
+UiEditor.Details.Anchors: 锚点
+UiEditor.Details.CustomAnchors: 自定义锚点
+UiEditor.Details.AnchorHint: 点击将控件固定到面板。按住 Shift 保持其对齐方式。
+UiEditor.Details.Left: 左
+UiEditor.Details.Top: 上
+UiEditor.Details.Right: 右
+UiEditor.Details.Bottom: 下
+UiEditor.Details.Width: 宽度
+UiEditor.Details.Height: 高度
+UiEditor.Details.AmbiguousId: ID 不唯一
+UiEditor.Details.Missing: 缺失
+UiEditor.Details.Found: 已找到
+UiEditor.Details.Replace: 替换
+UiEditor.Details.Open: 打开
+UiEditor.Details.Unnamed: （未命名）
+UiEditor.Details.RefersTo: 引用 ID %{id}
+UiEditor.Details.MissingParameter: （缺少参数）
+UiEditor.Details.UseDefault: 使用默认值
+UiEditor.Details.StopPassing: 停止传递参数
+UiEditor.Details.PassParameter: 传递此控件的参数
+UiEditor.Details.NoParameters: 此控件没有参数。
+UiEditor.Details.SlotsToFill: 可填充的插槽：%{slots}。将控件拖到其上，然后在其详细信息中选择插槽。
+UiEditor.Details.Widget: 控件
+UiEditor.Details.NoSlot: （无）
+UiEditor.Details.FillsSlot: 填充插槽
+UiEditor.Details.FillsSlotTip: 放入父控件的哪个命名插槽
+UiEditor.Details.Slot: 插槽
+UiEditor.Details.DescriptionPlaceholder: 此控件用于什么？
+UiEditor.Details.Id: ID
+UiEditor.Details.IdTip: 其他控件用来引用此控件的固定 ID。重命名或移动控件时它不会改变。
+UiEditor.Details.CopyId: 复制 ID
+UiEditor.Details.Description: 描述
+UiEditor.Details.DesignSizeTip: 此控件布局所针对的屏幕尺寸
+UiEditor.Details.NoUsers: 还没有其他控件使用它。
+UiEditor.Details.UsesNothing: 此控件未使用其他控件。
+UiEditor.Details.WidgetsStat: 控件数
+UiEditor.Details.NestingDepth: 嵌套深度
+UiEditor.Details.ParametersStat: 参数数
+UiEditor.Details.NamedSlots: 命名插槽
+UiEditor.Details.NoneSlots: 无
+UiEditor.Details.UsedBy: 被使用
+UiEditor.Details.Uses: 使用
+UiEditor.Details.Statistics: 统计
+UiEditor.Details.MissingWidget: "%{name}（缺失）"
+UiEditor.Details.NothingToEdit: 没有可编辑的内容。
+UiEditor.Details.NoMatching: 没有匹配的属性
+UiEditor.Details.TryAnother: 请尝试其他搜索
+UiEditor.Hierarchy.Title: 层级
+UiEditor.Hierarchy.Search: 搜索控件
+UiEditor.Hierarchy.DuplicateId: 多个文件使用此控件的 ID
+UiEditor.Hierarchy.NotFound: 找不到此控件
+UiEditor.Hierarchy.Hidden: 已在设计器中隐藏
+UiEditor.Hierarchy.Hide: 在设计器中隐藏
+UiEditor.Hierarchy.Locked: 已锁定：无法在设计器中选取
+UiEditor.Hierarchy.Lock: 在设计器中锁定
+UiEditor.Hierarchy.NothingMatches: 没有匹配项
+UiEditor.Hierarchy.NoSuchName: 没有该名称的控件
+UiEditor.Hierarchy.Filtered: "%{count} / %{total}"
+UiEditor.Hierarchy.Total: "%{count} 个控件"
+UiEditor.Issues.Title: 问题
+UiEditor.Issues.NoProblems: 未发现问题
+UiEditor.Issues.ErrorCount: "%{count} 个错误"
+UiEditor.Issues.WarningCount: "%{count} 个警告"
+UiEditor.Issues.NoteCount: "%{count} 条提示"
+UiEditor.Issues.FixAll: 全部修复
+UiEditor.Issues.FixAllTip: 应用所有建议的修复
+UiEditor.Menu.Cut: 剪切
+UiEditor.Menu.Copy: 复制
+UiEditor.Menu.Paste: 粘贴
+UiEditor.Menu.Duplicate: 复制副本
+UiEditor.Menu.Delete: 删除
+UiEditor.Menu.WrapWith: 用以下控件包裹
+UiEditor.Menu.Unwrap: 替换为其内容
+UiEditor.Menu.Arrange: 排列
+UiEditor.Menu.BringToFront: 置于顶层
+UiEditor.Menu.BringForward: 上移一层
+UiEditor.Menu.SendBackward: 下移一层
+UiEditor.Menu.SendToBack: 置于底层
+UiEditor.Menu.Anchors: 锚点
+UiEditor.Menu.Align: 对齐
+UiEditor.Menu.DistributeH: 水平分布
+UiEditor.Menu.DistributeV: 垂直分布
+UiEditor.Menu.OpenWidget: 打开控件
+UiEditor.Palette.Title: 组件面板
+UiEditor.Palette.Search: 搜索组件面板
+UiEditor.Palette.NothingMatches: 没有匹配项
+UiEditor.Palette.NoSuchKind: 没有该名称的控件类型
+UiEditor.Palette.Hint: 拖到画布或层级中，或双击添加。
+UiEditor.Group.Common: 常用
+UiEditor.Group.Input: 输入
+UiEditor.Group.Display: 显示
+UiEditor.Group.Layout: 布局
+UiEditor.Group.Special: 特殊
+UiEditor.Library.Title: 控件
+UiEditor.Library.Search: 搜索项目中的控件
+UiEditor.Library.IsSelf: 这是您正在编辑的控件
+UiEditor.Library.Cycle: 它包含此控件，因此不能放入其中
+UiEditor.Library.DuplicateId: 多个文件使用此控件的 ID
+UiEditor.Library.ItemTip: "%{path}\n拖到画布上，或双击添加实例"
+UiEditor.Library.Open: 打开
+UiEditor.Library.CopyId: 复制 ID
+UiEditor.Library.Refresh: 重新查找控件
+UiEditor.Library.NeedsId: 有 %{count} 个控件文件还没有 ID，因此无法被引用。
+UiEditor.Library.GiveIds: 分配 ID
+UiEditor.Library.Scanning: 扫描中
+UiEditor.Library.Conflicts: "%{count} 个 ID 冲突"
+UiEditor.Library.NoOthers: 还没有其他控件
+UiEditor.Library.CreateMore: 创建更多 .widget 文件后，它们会显示在这里，可直接嵌套
+UiEditor.Parameters.Title: 参数
+UiEditor.Parameters.Deleted: （已删除）
+UiEditor.Parameters.Name: 名称
+UiEditor.Parameters.DescriptionPlaceholder: 描述（显示给使用此控件的人）
+UiEditor.Parameters.StopDriving: 停止驱动此属性
+UiEditor.Parameters.DefaultValue: 默认值
+UiEditor.Parameters.DrivesNothing: 尚未驱动任何属性：使用详细信息中属性旁的 ⋯ 进行链接
+UiEditor.Parameters.Drives: 驱动
+UiEditor.Parameters.DeleteTip: 删除此参数
+UiEditor.Parameters.Add: 添加
+UiEditor.Parameters.None: 没有参数
+UiEditor.Parameters.NoneHint: 参数是此控件允许使用者设置的值：标题、颜色、图标等。添加一个，然后将其链接到属性。
+UiEditor.Value.NoImage: 无图像
+UiEditor.Value.ClearImage: 清除图像

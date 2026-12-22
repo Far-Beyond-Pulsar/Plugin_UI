@@ -19,7 +19,11 @@ pub struct IssuesPanel {
     _subscriptions: Vec<Subscription>,
 }
 
-dock_panel!(IssuesPanel, "widget-issues", "Issues");
+dock_panel!(
+    IssuesPanel,
+    "widget-issues",
+    rust_i18n::t!("UiEditor.Issues.Title").to_string()
+);
 
 impl IssuesPanel {
     pub fn new(ctx: Ctx, cx: &mut Context<Self>) -> Self {
@@ -39,7 +43,7 @@ impl IssuesPanel {
 fn apply(ctx: &Ctx, fix: &WidgetFix, cx: &mut App) {
     let fix = fix.clone();
     ctx.doc.update(cx, |d, cx| {
-        d.edit("Fix problem", None, cx, |w| w.apply_fix(&fix));
+        d.edit("UiEditor.Edit.FixProblem", None, cx, |w| w.apply_fix(&fix));
         if matches!(fix, WidgetFix::NewWidgetId) {
             d.save(cx);
         }
@@ -91,7 +95,10 @@ impl Render for IssuesPanel {
             div()
                 .w_full()
                 .p_3()
-                .child(all_clear("No problems found", cx))
+                .child(all_clear(
+                    rust_i18n::t!("UiEditor.Issues.NoProblems").to_string(),
+                    cx,
+                ))
                 .into_any_element()
         } else {
             v_flex()
@@ -104,12 +111,21 @@ impl Render for IssuesPanel {
 
         let tags = h_flex()
             .gap_1()
-            .children((errors > 0).then(|| Tag::danger().small().child(format!("{errors} errors"))))
-            .children(
-                (warnings > 0)
-                    .then(|| Tag::warning().small().child(format!("{warnings} warnings"))),
-            )
-            .children((notes > 0).then(|| Tag::info().small().child(format!("{notes} notes"))));
+            .children((errors > 0).then(|| {
+                Tag::danger()
+                    .small()
+                    .child(rust_i18n::t!("UiEditor.Issues.ErrorCount", count = errors).to_string())
+            }))
+            .children((warnings > 0).then(|| {
+                Tag::warning().small().child(
+                    rust_i18n::t!("UiEditor.Issues.WarningCount", count = warnings).to_string(),
+                )
+            }))
+            .children((notes > 0).then(|| {
+                Tag::info()
+                    .small()
+                    .child(rust_i18n::t!("UiEditor.Issues.NoteCount", count = notes).to_string())
+            }));
 
         let ctx = self.ctx.clone();
         v_flex()
@@ -118,7 +134,7 @@ impl Render for IssuesPanel {
             .track_focus(&self.focus_handle)
             .child(panel_header(
                 IconName::TriangleAlert,
-                "Issues",
+                rust_i18n::t!("UiEditor.Issues.Title").to_string(),
                 Some(
                     h_flex()
                         .gap_2()
@@ -126,14 +142,14 @@ impl Render for IssuesPanel {
                         .child(tags)
                         .child(
                             Button::new("widget-fix-all")
-                                .label("Fix all")
+                                .label(rust_i18n::t!("UiEditor.Issues.FixAll").to_string())
                                 .small()
                                 .disabled(!fixable)
-                                .tooltip("Apply every suggested repair")
+                                .tooltip(rust_i18n::t!("UiEditor.Issues.FixAllTip").to_string())
                                 .on_click(move |_, _, cx| {
                                     let library = ctx.library_now(cx);
                                     ctx.doc.update(cx, |d, cx| {
-                                        d.edit("Fix all problems", None, cx, |w| {
+                                        d.edit("UiEditor.Edit.FixAllProblems", None, cx, |w| {
                                             for _ in 0..8 {
                                                 let fixes: Vec<WidgetFix> = w
                                                     .validate(&library)

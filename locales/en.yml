@@ -1,0 +1,266 @@
+UiEditor.Edit.AddWidget: Add widget
+UiEditor.Edit.SetImage: Set image
+UiEditor.Edit.Delete: Delete
+UiEditor.Edit.Duplicate: Duplicate
+UiEditor.Edit.Paste: Paste
+UiEditor.Edit.Wrap: Wrap
+UiEditor.Edit.Unwrap: Unwrap
+UiEditor.Edit.Move: Move
+UiEditor.Edit.Resize: Resize
+UiEditor.Edit.SendBackward: Send backward
+UiEditor.Edit.BringForward: Bring forward
+UiEditor.Edit.Nudge: Nudge
+UiEditor.Edit.Align: Align
+UiEditor.Edit.Distribute: Distribute
+UiEditor.Edit.SetAnchors: Set anchors
+UiEditor.Edit.ToggleHidden: Show or hide in designer
+UiEditor.Edit.ToggleLocked: Lock or unlock
+UiEditor.Edit.Rename: Rename
+UiEditor.Edit.CreateParameter: Create parameter
+UiEditor.Edit.LinkParameter: Link parameter
+UiEditor.Edit.UnlinkParameter: Unlink parameter
+UiEditor.Edit.AddParameter: Add parameter
+UiEditor.Edit.RemoveParameter: Remove parameter
+UiEditor.Edit.ChangeProperty: Change property
+UiEditor.Edit.ResetProperty: Reset property
+UiEditor.Edit.ChangeLayout: Change layout
+UiEditor.Edit.ResetLayout: Reset layout
+UiEditor.Edit.ChangeWidgetValue: Change widget value
+UiEditor.Edit.ReplaceWidget: Replace widget
+UiEditor.Edit.FillSlot: Fill slot
+UiEditor.Edit.EditDescription: Edit description
+UiEditor.Edit.ChangeDesignSize: Change design size
+UiEditor.Edit.EditParameter: Edit parameter
+UiEditor.Edit.FixProblem: Fix problem
+UiEditor.Edit.FixAllProblems: Fix all problems
+UiEditor.Edit.NewWidgetId: New widget id
+UiEditor.Edit.StartOver: Start over
+UiEditor.Command.WouldContainAdd: "%{name} can't be added: it contains this widget, so each would contain the other"
+UiEditor.Command.WouldContainReplace: "%{name} can't be used here: it contains this widget"
+UiEditor.Command.RootCantBeDeleted: The root can't be deleted
+UiEditor.Command.NudgeCanvasOnly: Only widgets on a canvas can be nudged; use the hierarchy to reorder the others
+UiEditor.Command.AlignNeedsCanvas: Select widgets on a canvas to align them
+UiEditor.Command.DistributeNeedsThree: Select at least three widgets on a canvas to distribute them
+UiEditor.Command.AnchorsNeedCanvas: Anchors apply to widgets on a canvas
+UiEditor.Align.Left: Align left
+UiEditor.Align.CenterH: Align horizontal centres
+UiEditor.Align.Right: Align right
+UiEditor.Align.Top: Align top
+UiEditor.Align.CenterV: Align vertical centres
+UiEditor.Align.Bottom: Align bottom
+UiEditor.Anchor.Fill: Fill the panel
+UiEditor.Anchor.StretchAcrossTop: Stretch across, pinned top
+UiEditor.Anchor.StretchAcrossMiddle: Stretch across, pinned middle
+UiEditor.Anchor.StretchAcrossBottom: Stretch across, pinned bottom
+UiEditor.Anchor.StretchDownLeft: Stretch down, pinned left
+UiEditor.Anchor.StretchDownCentre: Stretch down, pinned centre
+UiEditor.Anchor.StretchDownRight: Stretch down, pinned right
+UiEditor.Anchor.PinnedTopLeft: Pinned top left
+UiEditor.Anchor.PinnedTopCentre: Pinned top centre
+UiEditor.Anchor.PinnedTopRight: Pinned top right
+UiEditor.Anchor.PinnedMiddleLeft: Pinned middle left
+UiEditor.Anchor.PinnedMiddleCentre: Pinned middle centre
+UiEditor.Anchor.PinnedMiddleRight: Pinned middle right
+UiEditor.Anchor.PinnedBottomLeft: Pinned bottom left
+UiEditor.Anchor.PinnedBottomCentre: Pinned bottom centre
+UiEditor.Anchor.PinnedBottomRight: Pinned bottom right
+UiEditor.Document.NewWidget: New widget
+UiEditor.Toolbar.Undo: Undo (Ctrl+Z)
+UiEditor.Toolbar.UndoNamed: Undo %{name} (Ctrl+Z)
+UiEditor.Toolbar.Redo: Redo (Ctrl+Shift+Z)
+UiEditor.Toolbar.RedoNamed: Redo %{name} (Ctrl+Shift+Z)
+UiEditor.Toolbar.Save: Save
+UiEditor.Toolbar.SaveTip: Save (Ctrl+S)
+UiEditor.Toolbar.RevertTip: Discard unsaved changes and reload the file
+UiEditor.Status.Unreadable: Unreadable
+UiEditor.Status.SaveFailed: Save failed
+UiEditor.Status.Unsaved: Unsaved changes
+UiEditor.Status.NotOnDisk: Not on disk
+UiEditor.Status.Reloaded: Reloaded
+UiEditor.Status.Saved: Saved
+UiEditor.Banner.Unreadable: This file couldn't be read (%{error}). It won't be overwritten unless you start over.
+UiEditor.Banner.StartOver: Start over
+UiEditor.Banner.SaveFailed: "Couldn't save: %{error}"
+UiEditor.Banner.Repaired: "Repaired while loading: %{notes}"
+UiEditor.Banner.Dismiss: Dismiss
+UiEditor.Banner.SharedId: "%{names} has the same id as this widget (a copy?). Widgets that use either can't tell them apart until one gets a new id."
+UiEditor.Banner.GiveNewId: Give this widget a new id
+UiEditor.Editor.IdButton: ID %{id}
+UiEditor.Editor.IdTip: "%{id}\nThe stable id other widgets refer to this one by. Click to copy it."
+UiEditor.Editor.IssueCount: "%{count} issues"
+UiEditor.Editor.NoteCount: "%{count} notes"
+UiEditor.Designer.Title: Designer
+UiEditor.Designer.MoveHere: Move here
+UiEditor.Designer.AddKind: Add %{name}
+UiEditor.Designer.DragMove: Move
+UiEditor.Designer.DragAdd: Add
+UiEditor.Designer.NoIdYet: That widget has no id yet. Open it once in the widget editor, then drag it in
+UiEditor.Designer.OnlyWidgetsAndImages: Only widgets and images can be dropped here
+UiEditor.Designer.ZoomOut: Zoom out
+UiEditor.Designer.ZoomReset: Zoom to 100% (Ctrl+0)
+UiEditor.Designer.ZoomIn: Zoom in
+UiEditor.Designer.ZoomFit: Fit the screen to the window (Home)
+UiEditor.Designer.ScreenSizeTip: The screen size to preview the widget at
+UiEditor.Designer.PreviewScaleTip: Preview with the interface scaled, as on a high-density screen
+UiEditor.Designer.StateTip: Draw buttons in this state
+UiEditor.Designer.ShowGrid: Show the grid
+UiEditor.Designer.Snap: Snap to the grid and to other widgets
+UiEditor.Designer.Outlines: Outline every widget
+UiEditor.Designer.SafeAreas: Show the title-safe and action-safe areas
+UiEditor.Designer.Placeholders: Show stand-ins for empty slots and missing widgets
+UiEditor.Designer.DistributeH: Distribute horizontally
+UiEditor.Designer.DistributeV: Distribute vertically
+UiEditor.Designer.Panning: Panning
+UiEditor.Designer.SelectedCount: "%{count} selected"
+UiEditor.Screen.DesignSize: Design size
+UiEditor.Screen.Screen: Screen
+UiEditor.Screen.Laptop: 1366 × 768 (Laptop)
+UiEditor.Screen.PhoneLandscape: 2436 × 1125 (Phone, landscape)
+UiEditor.Screen.PhonePortrait: 1125 × 2436 (Phone, portrait)
+UiEditor.State.Normal: Normal
+UiEditor.State.Hovered: Hovered
+UiEditor.State.Pressed: Pressed
+UiEditor.State.Disabled: Disabled
+UiEditor.Class.Bool: Boolean
+UiEditor.Class.Float: Number
+UiEditor.Class.Int: Integer
+UiEditor.Class.Text: Text
+UiEditor.Class.Color: Color
+UiEditor.Class.Vec2: Vector 2
+UiEditor.Class.Quad: Margins
+UiEditor.Class.Choice: Choice
+UiEditor.Class.Image: Image
+UiEditor.Details.Title: Details
+UiEditor.Details.Search: Search properties
+UiEditor.Details.DrivenBy: Driven by the parameter %{name}. Change its default in the Parameters panel.
+UiEditor.Details.ResetToDefault: Reset to default
+UiEditor.Details.UnlinkFrom: Unlink from %{name}
+UiEditor.Details.MakeParameter: Make a parameter from this
+UiEditor.Details.LinkToParameter: Link to parameter
+UiEditor.Details.Name: Name
+UiEditor.Details.HideInDesigner: Hide in the designer
+UiEditor.Details.LockInDesigner: Lock in the designer
+UiEditor.Details.MultipleSelected: "%{count} selected: edits apply to all"
+UiEditor.Details.Layout: Layout
+UiEditor.Details.Anchors: Anchors
+UiEditor.Details.CustomAnchors: Custom anchors
+UiEditor.Details.AnchorHint: Click to pin the widget to the panel. Shift keeps its alignment.
+UiEditor.Details.Left: Left
+UiEditor.Details.Top: Top
+UiEditor.Details.Right: Right
+UiEditor.Details.Bottom: Bottom
+UiEditor.Details.Width: Width
+UiEditor.Details.Height: Height
+UiEditor.Details.AmbiguousId: Ambiguous id
+UiEditor.Details.Missing: Missing
+UiEditor.Details.Found: Found
+UiEditor.Details.Replace: Replace
+UiEditor.Details.Open: Open
+UiEditor.Details.Unnamed: (unnamed)
+UiEditor.Details.RefersTo: Refers to id %{id}
+UiEditor.Details.MissingParameter: (missing parameter)
+UiEditor.Details.UseDefault: Use the default
+UiEditor.Details.StopPassing: Stop passing a parameter
+UiEditor.Details.PassParameter: Pass one of this widget's parameters
+UiEditor.Details.NoParameters: This widget has no parameters.
+UiEditor.Details.SlotsToFill: "Slots you can fill: %{slots}. Drop widgets onto it, then choose the slot in their details."
+UiEditor.Details.Widget: Widget
+UiEditor.Details.NoSlot: (none)
+UiEditor.Details.FillsSlot: Fills slot
+UiEditor.Details.FillsSlotTip: Which of the parent widget's named slots this goes in
+UiEditor.Details.Slot: Slot
+UiEditor.Details.DescriptionPlaceholder: What is this widget for?
+UiEditor.Details.Id: Id
+UiEditor.Details.IdTip: The stable id other widgets refer to this one by. It never changes when the widget is renamed or moved.
+UiEditor.Details.CopyId: Copy the id
+UiEditor.Details.Description: Description
+UiEditor.Details.DesignSizeTip: The screen size this widget is laid out for
+UiEditor.Details.NoUsers: No other widget uses this one yet.
+UiEditor.Details.UsesNothing: This widget doesn't use other widgets.
+UiEditor.Details.WidgetsStat: Widgets
+UiEditor.Details.NestingDepth: Nesting depth
+UiEditor.Details.ParametersStat: Parameters
+UiEditor.Details.NamedSlots: Named slots
+UiEditor.Details.NoneSlots: none
+UiEditor.Details.UsedBy: Used by
+UiEditor.Details.Uses: Uses
+UiEditor.Details.Statistics: Statistics
+UiEditor.Details.MissingWidget: "%{name} (missing)"
+UiEditor.Details.NothingToEdit: Nothing to edit.
+UiEditor.Details.NoMatching: No matching properties
+UiEditor.Details.TryAnother: Try another search
+UiEditor.Hierarchy.Title: Hierarchy
+UiEditor.Hierarchy.Search: Search widgets
+UiEditor.Hierarchy.DuplicateId: More than one file has this widget's id
+UiEditor.Hierarchy.NotFound: This widget can't be found
+UiEditor.Hierarchy.Hidden: Hidden in the designer
+UiEditor.Hierarchy.Hide: Hide in the designer
+UiEditor.Hierarchy.Locked: "Locked: can't be picked in the designer"
+UiEditor.Hierarchy.Lock: Lock in the designer
+UiEditor.Hierarchy.NothingMatches: Nothing matches
+UiEditor.Hierarchy.NoSuchName: No widget has that name
+UiEditor.Hierarchy.Filtered: "%{count} of %{total}"
+UiEditor.Hierarchy.Total: "%{count} widgets"
+UiEditor.Issues.Title: Issues
+UiEditor.Issues.NoProblems: No problems found
+UiEditor.Issues.ErrorCount: "%{count} errors"
+UiEditor.Issues.WarningCount: "%{count} warnings"
+UiEditor.Issues.NoteCount: "%{count} notes"
+UiEditor.Issues.FixAll: Fix all
+UiEditor.Issues.FixAllTip: Apply every suggested repair
+UiEditor.Menu.Cut: Cut
+UiEditor.Menu.Copy: Copy
+UiEditor.Menu.Paste: Paste
+UiEditor.Menu.Duplicate: Duplicate
+UiEditor.Menu.Delete: Delete
+UiEditor.Menu.WrapWith: Wrap with
+UiEditor.Menu.Unwrap: Replace with its contents
+UiEditor.Menu.Arrange: Arrange
+UiEditor.Menu.BringToFront: Bring to front
+UiEditor.Menu.BringForward: Bring forward
+UiEditor.Menu.SendBackward: Send backward
+UiEditor.Menu.SendToBack: Send to back
+UiEditor.Menu.Anchors: Anchors
+UiEditor.Menu.Align: Align
+UiEditor.Menu.DistributeH: Distribute horizontally
+UiEditor.Menu.DistributeV: Distribute vertically
+UiEditor.Menu.OpenWidget: Open widget
+UiEditor.Palette.Title: Palette
+UiEditor.Palette.Search: Search the palette
+UiEditor.Palette.NothingMatches: Nothing matches
+UiEditor.Palette.NoSuchKind: No kind of widget has that name
+UiEditor.Palette.Hint: Drag onto the canvas or the hierarchy, or double-click to add.
+UiEditor.Group.Common: Common
+UiEditor.Group.Input: Input
+UiEditor.Group.Display: Display
+UiEditor.Group.Layout: Layout
+UiEditor.Group.Special: Special
+UiEditor.Library.Title: Widgets
+UiEditor.Library.Search: Search the project's widgets
+UiEditor.Library.IsSelf: This is the widget you are editing
+UiEditor.Library.Cycle: It contains this widget, so it can't go inside it
+UiEditor.Library.DuplicateId: More than one file has this widget's id
+UiEditor.Library.ItemTip: "%{path}\nDrag onto the canvas, or double-click to add an instance"
+UiEditor.Library.Open: Open
+UiEditor.Library.CopyId: Copy id
+UiEditor.Library.Refresh: Look for widgets again
+UiEditor.Library.NeedsId: "%{count} widget file(s) have no id yet, so nothing can refer to them."
+UiEditor.Library.GiveIds: Give them ids
+UiEditor.Library.Scanning: Scanning
+UiEditor.Library.Conflicts: "%{count} id conflict(s)"
+UiEditor.Library.NoOthers: No other widgets yet
+UiEditor.Library.CreateMore: Create more .widget files and they appear here, ready to nest
+UiEditor.Parameters.Title: Parameters
+UiEditor.Parameters.Deleted: (deleted)
+UiEditor.Parameters.Name: Name
+UiEditor.Parameters.DescriptionPlaceholder: Description (shown to whoever uses this widget)
+UiEditor.Parameters.StopDriving: Stop driving this property
+UiEditor.Parameters.DefaultValue: Default value
+UiEditor.Parameters.DrivesNothing: "Drives nothing yet: use ⋯ next to a property in Details to link it"
+UiEditor.Parameters.Drives: Drives
+UiEditor.Parameters.DeleteTip: Delete this parameter
+UiEditor.Parameters.Add: Add
+UiEditor.Parameters.None: No parameters
+UiEditor.Parameters.NoneHint: "A parameter is a value this widget lets its users set: a title, a colour, an icon. Add one, then link it to a property."
+UiEditor.Value.NoImage: No image
+UiEditor.Value.ClearImage: Clear the image

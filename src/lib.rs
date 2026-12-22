@@ -20,12 +20,16 @@
 // the plugin; a project enables it or not (`pulsar_plugins`).
 pulsar_plugins::installed!("pulsar-plugin.toml", build);
 
+// The editor's text, in the Interface Language (`locales/`).
+#[cfg(feature = "editor")]
+rust_i18n::i18n!("locales", fallback = "en");
+
 pub use widget_asset::{display, layout, library, model, resolve};
 pub use widget_component;
 
+mod event_source;
 /// The plugin's example widgets, served as `examples/` in its folder.
 mod examples;
-mod event_source;
 pub mod runtime;
 
 #[cfg(feature = "editor")]
