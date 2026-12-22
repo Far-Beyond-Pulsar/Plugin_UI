@@ -509,6 +509,13 @@ impl WidgetScene {
         }
     }
 
+    /// An image the widgets show changed size: they paint again.
+    pub fn repaint_images(&mut self) {
+        for entity in self.instances.keys().copied().collect::<Vec<_>>() {
+            self.touch(entity);
+        }
+    }
+
     /// Mark a widget's looks as changed (hover and press).
     pub fn touch(&mut self, entity: Entity) {
         let next = self.next();

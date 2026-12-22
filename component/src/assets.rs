@@ -200,6 +200,10 @@ pub fn cook(
         let Some(text) = value.as_str().filter(|t| !t.trim().is_empty()) else {
             return;
         };
+        // A live texture is no file: the packer has nothing to ship.
+        if helio_component::live_textures::name_of(text).is_some() {
+            return;
+        }
         match image_file(root, text) {
             Some(file) => {
                 *value = json!(shipped_path(&file));
