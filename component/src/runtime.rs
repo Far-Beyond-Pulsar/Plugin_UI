@@ -23,6 +23,7 @@ use helio_ui_api::{UiBatch, UiFrame, UiLayer, UiPlacement, UiPlacements};
 use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::owner_of;
 use pulsar_world_registry::pulsar_scene_model::hierarchy_transform::world_matrix_of;
+use pulsar_world_registry::pulsar_scene_model::shown::is_shown;
 use pulsar_world_registry::pulsar_scene_model::{Parent, Transform, Visibility};
 use serde_json::Value as Json;
 use widget_asset::display::{self, DisplayOptions, PreviewState};
@@ -233,6 +234,7 @@ pub struct PointerCamera {
 struct Cursors {
     widgets: ChangeCursor,
     visibility: ChangeCursor,
+    parents: ChangeCursor,
     /// Opened while there are world widgets.
     placed: Option<(ChangeCursor, ChangeCursor)>,
     scratch: Vec<ComponentChange>,
@@ -260,20 +262,6 @@ pub struct WidgetScene {
     /// in.
     pub pointer_view: Option<([u32; 2], PointerCamera)>,
     pub stats: Stats,
-}
-
-fn owner_shown(world: &World, instance: Entity) -> bool {
-    let mut at = Some(owner_of(world, instance).unwrap_or(instance));
-    for _ in 0..64 {
-        let Some(entity) = at else {
-            break;
-        };
-        if world.get::<Visibility>(entity).is_some_and(|v| !v.visible) {
-            return false;
-        }
-        at = world.get::<Parent>(entity).map(|p| p.0);
-    }
-    true
 }
 
 fn pose_of(world: &World, instance: Entity) -> Option<Pose> {
@@ -320,6 +308,7 @@ impl WidgetScene {
         let mut cursors = self.cursors.take().unwrap_or_else(|| Cursors {
             widgets: world.open_change_cursor::<WidgetComponent>(),
             visibility: world.open_change_cursor::<Visibility>(),
+            parents: world.open_change_cursor::<Parent>(),
             placed: None,
             scratch: Vec::new(),
         });
@@ -338,8 +327,12 @@ impl WidgetScene {
         }
 
         if !self.instances.is_empty() {
-            let hidden = changes(world, &mut cursors.visibility, &mut cursors.scratch);
-            if hidden.is_none_or(|c| !c.is_empty()) {
+            // What an owner is shown by: its flag and its place in the tree.
+            let hidden = changes(world, &mut cursors.visibility, &mut cursors.scratch)
+                .is_none_or(|c| !c.is_empty());
+            let reparented = changes(world, &mut cursors.parents, &mut cursors.scratch)
+                .is_none_or(|c| !c.is_empty());
+            if hidden || reparented {
                 self.refresh_visibility(world);
             }
         }
@@ -390,7 +383,7 @@ impl WidgetScene {
     fn refresh_visibility(&mut self, world: &World) {
         let mut changed = false;
         for (entity, instance) in &mut self.instances {
-            let shown = owner_shown(world, *entity);
+            let shown = is_shown(world, *entity);
             if shown != instance.owner_visible {
                 instance.owner_visible = shown;
                 self.next += 1;
@@ -445,7 +438,7 @@ impl WidgetScene {
                 key,
                 slot,
                 placing,
-                owner_visible: owner_shown(world, entity),
+                owner_visible: is_shown(world, entity),
                 asset_path: path.to_string(),
                 widget,
                 parameters: component.parameters.clone(),

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use common::*;
 use glam::{DVec3, Mat4, Vec3};
 use pulsar_scenedb::{Entity, World};
-use pulsar_world_registry::pulsar_scene_model::Visibility;
+use pulsar_world_registry::pulsar_scene_model::{Parent, Visibility};
 use serde_json::json;
 use widget_asset::display::PreviewState;
 use widget_asset::model::schema::{Kind, ValueClass};
@@ -102,6 +102,15 @@ fn an_unchanged_widget_costs_nothing_and_a_change_costs_what_it_changes() {
     let hidden = frame(&runtime, &world).expect("a frame");
     assert_eq!(hidden.screen.batches.len(), 19);
     assert_eq!(runtime.lock().stats.paints, 22);
+
+    // A child of the hidden object is hidden with it, and shown again when it
+    // is moved out from under it.
+    world.insert(widgets[1], Parent(widgets[0]));
+    let under = frame(&runtime, &world).expect("a frame");
+    assert_eq!(under.screen.batches.len(), 18);
+    world.remove::<Parent>(widgets[1]);
+    let out = frame(&runtime, &world).expect("a frame");
+    assert_eq!(out.screen.batches.len(), 19);
 
     // Despawned widgets leave.
     for entity in widgets {

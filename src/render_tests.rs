@@ -390,3 +390,23 @@ fn several_widgets_can_be_added_to_a_horizontal_box(cx: &mut TestAppContext) {
     });
     assert_eq!(n, 8, "every addition lands in the box");
 }
+
+#[gpui::test]
+fn reverting_unsaved_edits_asks_first(cx: &mut TestAppContext) {
+    cx.update(ui::init);
+    let (path, _, _) = sample_file("revert_asks.widget");
+    let (editor, cx) =
+        cx.add_window_view(|window, cx| WidgetEditor::new(path.clone(), None, window, cx));
+    draw(cx);
+    let (doc, confirm) = editor.read_with(cx, |e, _| (e.ctx.doc.clone(), e.confirm.clone()));
+    // An unreadable or unchanged file asks nothing; starting over is a change.
+    doc.update(cx, |d, cx| d.start_fresh(cx));
+    cx.update(|window, cx| doc.update(cx, |d, cx| d.request_revert(&confirm, window, cx)));
+    draw(cx);
+    assert!(cx.update(|_, cx| confirm.is_open(cx)));
+    assert!(doc.read_with(cx, |d, _| d.is_dirty()));
+
+    cx.simulate_keystrokes("enter");
+    draw(cx);
+    assert!(!doc.read_with(cx, |d, _| d.is_dirty()));
+}
