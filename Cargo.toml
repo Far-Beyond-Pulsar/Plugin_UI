@@ -17,7 +17,11 @@ dll = ["editor", "plugin_editor_api/shared-dylibs"]
 builtin = []
 # The widget editor (GPUI): the .widget file type and its editor. A game links
 # the crate without it.
-editor = ["dep:gpui-ce", "dep:ui", "dep:ui_common", "dep:editor_task_queue", "dep:plugin_manager", "plugin_editor_api/editor", "widget_component/editor"]
+<<<<<<< HEAD
+editor = ["dep:gpui-ce", "dep:image", "dep:ui", "dep:ui_common", "dep:editor_task_queue", "dep:plugin_manager", "plugin_editor_api/editor", "widget_component/editor"]
+=======
+editor = ["dep:gpui-ce", "dep:image", "dep:ui", "dep:ui_common", "dep:plugin_manager", "plugin_editor_api/editor", "widget_component/editor"]
+>>>>>>> origin/main
 
 [dependencies]
 widget_asset = { workspace = true }
@@ -34,6 +38,7 @@ ui_types_common = { workspace = true }
 plugin_editor_api = { workspace = true }
 plugin_manager = { workspace = true, optional = true }
 gpui-ce = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
 ui = { workspace = true, optional = true }
 ui_common = { workspace = true, optional = true }
 editor_task_queue = { workspace = true, optional = true }
@@ -44,6 +49,7 @@ uuid = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+anyhow = { workspace = true }
 # Headless rendering of the editor (`gpui::TestAppContext`, `#[gpui::test]`).
 gpui-ce = { workspace = true, features = ["test-support"] }
 
