@@ -19,6 +19,7 @@ use gpui::*;
 use plugin_editor_api::undo::lock;
 use plugin_editor_api::{DocumentId, SharedHistory, UndoEntry, UndoService};
 use ui::collab::{share_model, Change, ModelShare, SharedModel};
+use ui::confirm::{ConfirmHost, Confirmation};
 use ui::input::InputState;
 
 use crate::model::Asset;
@@ -472,6 +473,21 @@ impl<A: Asset> Document<A> {
             }
         }
         cx.notify();
+    }
+
+    /// [`Self::revert`], asking first when there are unsaved changes to lose.
+    pub fn request_revert(
+        &mut self,
+        confirm: &ConfirmHost,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_dirty() {
+            self.revert(cx);
+            return;
+        }
+        let what = Confirmation::discard_unsaved(&[self.file_name().into()]);
+        confirm.ask(what, window, cx, |doc, _, cx| doc.revert(cx));
     }
 
     /// Throw away unsaved changes and read the file again.
