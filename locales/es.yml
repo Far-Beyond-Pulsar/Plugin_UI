@@ -1,0 +1,266 @@
+UiEditor.Edit.AddWidget: Añadir widget
+UiEditor.Edit.SetImage: Establecer imagen
+UiEditor.Edit.Delete: Eliminar
+UiEditor.Edit.Duplicate: Duplicar
+UiEditor.Edit.Paste: Pegar
+UiEditor.Edit.Wrap: Envolver
+UiEditor.Edit.Unwrap: Desenvolver
+UiEditor.Edit.Move: Mover
+UiEditor.Edit.Resize: Redimensionar
+UiEditor.Edit.SendBackward: Enviar atrás
+UiEditor.Edit.BringForward: Traer adelante
+UiEditor.Edit.Nudge: Desplazar
+UiEditor.Edit.Align: Alinear
+UiEditor.Edit.Distribute: Distribuir
+UiEditor.Edit.SetAnchors: Establecer anclajes
+UiEditor.Edit.ToggleHidden: Mostrar u ocultar en el diseñador
+UiEditor.Edit.ToggleLocked: Bloquear o desbloquear
+UiEditor.Edit.Rename: Cambiar nombre
+UiEditor.Edit.CreateParameter: Crear parámetro
+UiEditor.Edit.LinkParameter: Vincular parámetro
+UiEditor.Edit.UnlinkParameter: Desvincular parámetro
+UiEditor.Edit.AddParameter: Añadir parámetro
+UiEditor.Edit.RemoveParameter: Quitar parámetro
+UiEditor.Edit.ChangeProperty: Cambiar propiedad
+UiEditor.Edit.ResetProperty: Restablecer propiedad
+UiEditor.Edit.ChangeLayout: Cambiar diseño
+UiEditor.Edit.ResetLayout: Restablecer diseño
+UiEditor.Edit.ChangeWidgetValue: Cambiar valor del widget
+UiEditor.Edit.ReplaceWidget: Reemplazar widget
+UiEditor.Edit.FillSlot: Rellenar ranura
+UiEditor.Edit.EditDescription: Editar descripción
+UiEditor.Edit.ChangeDesignSize: Cambiar tamaño de diseño
+UiEditor.Edit.EditParameter: Editar parámetro
+UiEditor.Edit.FixProblem: Corregir problema
+UiEditor.Edit.FixAllProblems: Corregir todos los problemas
+UiEditor.Edit.NewWidgetId: Nuevo id de widget
+UiEditor.Edit.StartOver: Empezar de nuevo
+UiEditor.Command.WouldContainAdd: "No se puede añadir %{name}: contiene este widget, así que cada uno contendría al otro"
+UiEditor.Command.WouldContainReplace: "No se puede usar %{name} aquí: contiene este widget"
+UiEditor.Command.RootCantBeDeleted: No se puede eliminar la raíz
+UiEditor.Command.NudgeCanvasOnly: Solo los widgets de un lienzo se pueden desplazar; usa la jerarquía para reordenar los demás
+UiEditor.Command.AlignNeedsCanvas: Selecciona widgets de un lienzo para alinearlos
+UiEditor.Command.DistributeNeedsThree: Selecciona al menos tres widgets de un lienzo para distribuirlos
+UiEditor.Command.AnchorsNeedCanvas: Los anclajes se aplican a los widgets de un lienzo
+UiEditor.Align.Left: Alinear a la izquierda
+UiEditor.Align.CenterH: Alinear centros horizontales
+UiEditor.Align.Right: Alinear a la derecha
+UiEditor.Align.Top: Alinear arriba
+UiEditor.Align.CenterV: Alinear centros verticales
+UiEditor.Align.Bottom: Alinear abajo
+UiEditor.Anchor.Fill: Rellenar el panel
+UiEditor.Anchor.StretchAcrossTop: Estirar a lo ancho, fijado arriba
+UiEditor.Anchor.StretchAcrossMiddle: Estirar a lo ancho, fijado en el medio
+UiEditor.Anchor.StretchAcrossBottom: Estirar a lo ancho, fijado abajo
+UiEditor.Anchor.StretchDownLeft: Estirar a lo alto, fijado a la izquierda
+UiEditor.Anchor.StretchDownCentre: Estirar a lo alto, fijado al centro
+UiEditor.Anchor.StretchDownRight: Estirar a lo alto, fijado a la derecha
+UiEditor.Anchor.PinnedTopLeft: Fijado arriba a la izquierda
+UiEditor.Anchor.PinnedTopCentre: Fijado arriba al centro
+UiEditor.Anchor.PinnedTopRight: Fijado arriba a la derecha
+UiEditor.Anchor.PinnedMiddleLeft: Fijado en el medio a la izquierda
+UiEditor.Anchor.PinnedMiddleCentre: Fijado en el medio al centro
+UiEditor.Anchor.PinnedMiddleRight: Fijado en el medio a la derecha
+UiEditor.Anchor.PinnedBottomLeft: Fijado abajo a la izquierda
+UiEditor.Anchor.PinnedBottomCentre: Fijado abajo al centro
+UiEditor.Anchor.PinnedBottomRight: Fijado abajo a la derecha
+UiEditor.Document.NewWidget: Nuevo widget
+UiEditor.Toolbar.Undo: Deshacer (Ctrl+Z)
+UiEditor.Toolbar.UndoNamed: Deshacer %{name} (Ctrl+Z)
+UiEditor.Toolbar.Redo: Rehacer (Ctrl+Shift+Z)
+UiEditor.Toolbar.RedoNamed: Rehacer %{name} (Ctrl+Shift+Z)
+UiEditor.Toolbar.Save: Guardar
+UiEditor.Toolbar.SaveTip: Guardar (Ctrl+S)
+UiEditor.Toolbar.RevertTip: Descartar los cambios sin guardar y recargar el archivo
+UiEditor.Status.Unreadable: Ilegible
+UiEditor.Status.SaveFailed: Error al guardar
+UiEditor.Status.Unsaved: Cambios sin guardar
+UiEditor.Status.NotOnDisk: No está en disco
+UiEditor.Status.Reloaded: Recargado
+UiEditor.Status.Saved: Guardado
+UiEditor.Banner.Unreadable: No se pudo leer este archivo (%{error}). No se sobrescribirá a menos que empieces de nuevo.
+UiEditor.Banner.StartOver: Empezar de nuevo
+UiEditor.Banner.SaveFailed: "No se pudo guardar: %{error}"
+UiEditor.Banner.Repaired: "Reparado al cargar: %{notes}"
+UiEditor.Banner.Dismiss: Descartar
+UiEditor.Banner.SharedId: "%{names} tiene el mismo id que este widget (¿una copia?). Los widgets que usan cualquiera de los dos no pueden distinguirlos hasta que uno reciba un id nuevo."
+UiEditor.Banner.GiveNewId: Dar un id nuevo a este widget
+UiEditor.Editor.IdButton: ID %{id}
+UiEditor.Editor.IdTip: "%{id}\nEl id estable con el que otros widgets se refieren a este. Haz clic para copiarlo."
+UiEditor.Editor.IssueCount: "%{count} problemas"
+UiEditor.Editor.NoteCount: "%{count} notas"
+UiEditor.Designer.Title: Diseñador
+UiEditor.Designer.MoveHere: Mover aquí
+UiEditor.Designer.AddKind: Añadir %{name}
+UiEditor.Designer.DragMove: Mover
+UiEditor.Designer.DragAdd: Añadir
+UiEditor.Designer.NoIdYet: Ese widget aún no tiene id. Ábrelo una vez en el editor de widgets y luego arrástralo
+UiEditor.Designer.OnlyWidgetsAndImages: Aquí solo se pueden soltar widgets e imágenes
+UiEditor.Designer.ZoomOut: Alejar
+UiEditor.Designer.ZoomReset: Zoom al 100% (Ctrl+0)
+UiEditor.Designer.ZoomIn: Acercar
+UiEditor.Designer.ZoomFit: Ajustar la pantalla a la ventana (Inicio)
+UiEditor.Designer.ScreenSizeTip: Tamaño de pantalla para la vista previa del widget
+UiEditor.Designer.PreviewScaleTip: Vista previa con la interfaz escalada, como en una pantalla de alta densidad
+UiEditor.Designer.StateTip: Dibujar los botones en este estado
+UiEditor.Designer.ShowGrid: Mostrar la cuadrícula
+UiEditor.Designer.Snap: Ajustar a la cuadrícula y a otros widgets
+UiEditor.Designer.Outlines: Contornear todos los widgets
+UiEditor.Designer.SafeAreas: Mostrar las zonas seguras de título y acción
+UiEditor.Designer.Placeholders: Mostrar marcadores para ranuras vacías y widgets ausentes
+UiEditor.Designer.DistributeH: Distribuir horizontalmente
+UiEditor.Designer.DistributeV: Distribuir verticalmente
+UiEditor.Designer.Panning: Desplazando vista
+UiEditor.Designer.SelectedCount: "%{count} seleccionados"
+UiEditor.Screen.DesignSize: Tamaño de diseño
+UiEditor.Screen.Screen: Pantalla
+UiEditor.Screen.Laptop: 1366 × 768 (Portátil)
+UiEditor.Screen.PhoneLandscape: 2436 × 1125 (Teléfono, horizontal)
+UiEditor.Screen.PhonePortrait: 1125 × 2436 (Teléfono, vertical)
+UiEditor.State.Normal: Normal
+UiEditor.State.Hovered: Al pasar el cursor
+UiEditor.State.Pressed: Presionado
+UiEditor.State.Disabled: Deshabilitado
+UiEditor.Class.Bool: Booleano
+UiEditor.Class.Float: Número
+UiEditor.Class.Int: Entero
+UiEditor.Class.Text: Texto
+UiEditor.Class.Color: Color
+UiEditor.Class.Vec2: Vector 2
+UiEditor.Class.Quad: Márgenes
+UiEditor.Class.Choice: Opción
+UiEditor.Class.Image: Imagen
+UiEditor.Details.Title: Detalles
+UiEditor.Details.Search: Buscar propiedades
+UiEditor.Details.DrivenBy: Controlado por el parámetro %{name}. Cambia su valor predeterminado en el panel de parámetros.
+UiEditor.Details.ResetToDefault: Restablecer valor predeterminado
+UiEditor.Details.UnlinkFrom: Desvincular de %{name}
+UiEditor.Details.MakeParameter: Crear un parámetro a partir de esto
+UiEditor.Details.LinkToParameter: Vincular a parámetro
+UiEditor.Details.Name: Nombre
+UiEditor.Details.HideInDesigner: Ocultar en el diseñador
+UiEditor.Details.LockInDesigner: Bloquear en el diseñador
+UiEditor.Details.MultipleSelected: "%{count} seleccionados: los cambios se aplican a todos"
+UiEditor.Details.Layout: Diseño
+UiEditor.Details.Anchors: Anclajes
+UiEditor.Details.CustomAnchors: Anclajes personalizados
+UiEditor.Details.AnchorHint: Haz clic para fijar el widget al panel. Mayús conserva su alineación.
+UiEditor.Details.Left: Izquierda
+UiEditor.Details.Top: Arriba
+UiEditor.Details.Right: Derecha
+UiEditor.Details.Bottom: Abajo
+UiEditor.Details.Width: Ancho
+UiEditor.Details.Height: Alto
+UiEditor.Details.AmbiguousId: Id ambiguo
+UiEditor.Details.Missing: Falta
+UiEditor.Details.Found: Encontrado
+UiEditor.Details.Replace: Reemplazar
+UiEditor.Details.Open: Abrir
+UiEditor.Details.Unnamed: (sin nombre)
+UiEditor.Details.RefersTo: Hace referencia al id %{id}
+UiEditor.Details.MissingParameter: (parámetro ausente)
+UiEditor.Details.UseDefault: Usar el valor predeterminado
+UiEditor.Details.StopPassing: Dejar de pasar un parámetro
+UiEditor.Details.PassParameter: Pasar un parámetro de este widget
+UiEditor.Details.NoParameters: Este widget no tiene parámetros.
+UiEditor.Details.SlotsToFill: "Ranuras que puedes rellenar: %{slots}. Suelta widgets encima y elige la ranura en sus detalles."
+UiEditor.Details.Widget: Widget
+UiEditor.Details.NoSlot: (ninguna)
+UiEditor.Details.FillsSlot: Rellena la ranura
+UiEditor.Details.FillsSlotTip: En qué ranura con nombre del widget padre va esto
+UiEditor.Details.Slot: Ranura
+UiEditor.Details.DescriptionPlaceholder: ¿Para qué es este widget?
+UiEditor.Details.Id: Id
+UiEditor.Details.IdTip: El id estable con el que otros widgets se refieren a este. No cambia al renombrar o mover el widget.
+UiEditor.Details.CopyId: Copiar el id
+UiEditor.Details.Description: Descripción
+UiEditor.Details.DesignSizeTip: El tamaño de pantalla para el que está diseñado este widget
+UiEditor.Details.NoUsers: Ningún otro widget usa este todavía.
+UiEditor.Details.UsesNothing: Este widget no usa otros widgets.
+UiEditor.Details.WidgetsStat: Widgets
+UiEditor.Details.NestingDepth: Profundidad de anidamiento
+UiEditor.Details.ParametersStat: Parámetros
+UiEditor.Details.NamedSlots: Ranuras con nombre
+UiEditor.Details.NoneSlots: ninguna
+UiEditor.Details.UsedBy: Usado por
+UiEditor.Details.Uses: Usa
+UiEditor.Details.Statistics: Estadísticas
+UiEditor.Details.MissingWidget: "%{name} (falta)"
+UiEditor.Details.NothingToEdit: Nada que editar.
+UiEditor.Details.NoMatching: Ninguna propiedad coincide
+UiEditor.Details.TryAnother: Prueba otra búsqueda
+UiEditor.Hierarchy.Title: Jerarquía
+UiEditor.Hierarchy.Search: Buscar widgets
+UiEditor.Hierarchy.DuplicateId: Más de un archivo tiene el id de este widget
+UiEditor.Hierarchy.NotFound: No se encuentra este widget
+UiEditor.Hierarchy.Hidden: Oculto en el diseñador
+UiEditor.Hierarchy.Hide: Ocultar en el diseñador
+UiEditor.Hierarchy.Locked: "Bloqueado: no se puede seleccionar en el diseñador"
+UiEditor.Hierarchy.Lock: Bloquear en el diseñador
+UiEditor.Hierarchy.NothingMatches: No hay coincidencias
+UiEditor.Hierarchy.NoSuchName: Ningún widget tiene ese nombre
+UiEditor.Hierarchy.Filtered: "%{count} de %{total}"
+UiEditor.Hierarchy.Total: "%{count} widgets"
+UiEditor.Issues.Title: Problemas
+UiEditor.Issues.NoProblems: No se encontraron problemas
+UiEditor.Issues.ErrorCount: "%{count} errores"
+UiEditor.Issues.WarningCount: "%{count} advertencias"
+UiEditor.Issues.NoteCount: "%{count} notas"
+UiEditor.Issues.FixAll: Corregir todo
+UiEditor.Issues.FixAllTip: Aplicar todas las reparaciones sugeridas
+UiEditor.Menu.Cut: Cortar
+UiEditor.Menu.Copy: Copiar
+UiEditor.Menu.Paste: Pegar
+UiEditor.Menu.Duplicate: Duplicar
+UiEditor.Menu.Delete: Eliminar
+UiEditor.Menu.WrapWith: Envolver con
+UiEditor.Menu.Unwrap: Reemplazar por su contenido
+UiEditor.Menu.Arrange: Organizar
+UiEditor.Menu.BringToFront: Traer al frente
+UiEditor.Menu.BringForward: Traer adelante
+UiEditor.Menu.SendBackward: Enviar atrás
+UiEditor.Menu.SendToBack: Enviar al fondo
+UiEditor.Menu.Anchors: Anclajes
+UiEditor.Menu.Align: Alinear
+UiEditor.Menu.DistributeH: Distribuir horizontalmente
+UiEditor.Menu.DistributeV: Distribuir verticalmente
+UiEditor.Menu.OpenWidget: Abrir widget
+UiEditor.Palette.Title: Paleta
+UiEditor.Palette.Search: Buscar en la paleta
+UiEditor.Palette.NothingMatches: No hay coincidencias
+UiEditor.Palette.NoSuchKind: Ningún tipo de widget tiene ese nombre
+UiEditor.Palette.Hint: Arrastra al lienzo o a la jerarquía, o haz doble clic para añadir.
+UiEditor.Group.Common: Comunes
+UiEditor.Group.Input: Entrada
+UiEditor.Group.Display: Visualización
+UiEditor.Group.Layout: Diseño
+UiEditor.Group.Special: Especiales
+UiEditor.Library.Title: Widgets
+UiEditor.Library.Search: Buscar widgets del proyecto
+UiEditor.Library.IsSelf: Este es el widget que estás editando
+UiEditor.Library.Cycle: Contiene este widget, así que no puede ir dentro de él
+UiEditor.Library.DuplicateId: Más de un archivo tiene el id de este widget
+UiEditor.Library.ItemTip: "%{path}\nArrastra al lienzo o haz doble clic para añadir una instancia"
+UiEditor.Library.Open: Abrir
+UiEditor.Library.CopyId: Copiar id
+UiEditor.Library.Refresh: Buscar widgets de nuevo
+UiEditor.Library.NeedsId: "%{count} archivo(s) de widget aún no tienen id, así que nada puede hacer referencia a ellos."
+UiEditor.Library.GiveIds: Asignarles id
+UiEditor.Library.Scanning: Explorando
+UiEditor.Library.Conflicts: "%{count} conflicto(s) de id"
+UiEditor.Library.NoOthers: Aún no hay otros widgets
+UiEditor.Library.CreateMore: Crea más archivos .widget y aparecerán aquí, listos para anidar
+UiEditor.Parameters.Title: Parámetros
+UiEditor.Parameters.Deleted: (eliminado)
+UiEditor.Parameters.Name: Nombre
+UiEditor.Parameters.DescriptionPlaceholder: Descripción (visible para quien use este widget)
+UiEditor.Parameters.StopDriving: Dejar de controlar esta propiedad
+UiEditor.Parameters.DefaultValue: Valor predeterminado
+UiEditor.Parameters.DrivesNothing: "Aún no controla nada: usa ⋯ junto a una propiedad en Detalles para vincularla"
+UiEditor.Parameters.Drives: Controla
+UiEditor.Parameters.DeleteTip: Eliminar este parámetro
+UiEditor.Parameters.Add: Añadir
+UiEditor.Parameters.None: Sin parámetros
+UiEditor.Parameters.NoneHint: "Un parámetro es un valor que este widget deja definir a quien lo usa: un título, un color, un icono. Añade uno y vincúlalo a una propiedad."
+UiEditor.Value.NoImage: Sin imagen
+UiEditor.Value.ClearImage: Quitar la imagen

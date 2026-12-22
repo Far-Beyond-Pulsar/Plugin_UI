@@ -376,7 +376,13 @@ impl DesignerPanel {
                 if *active {
                     let p = self.layout_point(canvas_px, cx);
                     self.drop_preview = self
-                        .drop_target(p, &frame, ids, "Move here", cx)
+                        .drop_target(
+                            p,
+                            &frame,
+                            ids,
+                            &rust_i18n::t!("UiEditor.Designer.MoveHere"),
+                            cx,
+                        )
                         .map(|(_, preview)| preview);
                 }
             }
@@ -500,7 +506,7 @@ impl DesignerPanel {
                     self.ctx.doc.update(cx, |d, cx| {
                         let mut before = d.snapshot();
                         restore_slots(&mut before, &g.before, &ids);
-                        d.commit_gesture(before, "Move", cx)
+                        d.commit_gesture(before, "UiEditor.Edit.Move", cx)
                     });
                 } else if let Some(id) = g.narrow_to {
                     self.ctx.select(vec![id], cx);
@@ -510,7 +516,7 @@ impl DesignerPanel {
                 self.ctx.doc.update(cx, |d, cx| {
                     let mut before = d.snapshot();
                     restore_slots(&mut before, &g.before, &[g.id]);
-                    d.commit_gesture(before, "Resize", cx)
+                    d.commit_gesture(before, "UiEditor.Edit.Resize", cx)
                 });
             }
             Gesture::Reorder { ids, active, .. } => {
@@ -786,7 +792,11 @@ impl DesignerPanel {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let label = format!("Add {}", event.drag(cx).kind.info().label);
+        let label = rust_i18n::t!(
+            "UiEditor.Designer.AddKind",
+            name = event.drag(cx).kind.info().label
+        )
+        .to_string();
         self.preview_for(
             event.event.position,
             event.bounds.contains(&event.event.position),
@@ -802,7 +812,8 @@ impl DesignerPanel {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let label = format!("Add {}", event.drag(cx).name);
+        let label =
+            rust_i18n::t!("UiEditor.Designer.AddKind", name = event.drag(cx).name).to_string();
         self.preview_for(
             event.event.position,
             event.bounds.contains(&event.event.position),
@@ -823,7 +834,7 @@ impl DesignerPanel {
             event.event.position,
             event.bounds.contains(&event.event.position),
             &ids,
-            "Move",
+            &rust_i18n::t!("UiEditor.Designer.DragMove"),
             cx,
         );
     }
@@ -842,7 +853,7 @@ impl DesignerPanel {
             event.event.position,
             wanted && event.bounds.contains(&event.event.position),
             &[],
-            "Add",
+            &rust_i18n::t!("UiEditor.Designer.DragAdd"),
             cx,
         );
     }
@@ -918,10 +929,15 @@ impl DesignerPanel {
                 });
                 match id {
                     Some(id) => {
-                        let name = absolute.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                        let name = absolute
+                            .file_stem()
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_default();
                         self.ctx.add_instance(&id, &name, spot, cx);
                     }
-                    None => self.ctx.say("That widget has no id yet. Open it once in the widget editor, then drag it in", cx),
+                    None => self
+                        .ctx
+                        .say(rust_i18n::t!("UiEditor.Designer.NoIdYet").to_string(), cx),
                 }
             }
             "png" | "jpg" | "jpeg" | "webp" | "bmp" | "tga" | "gif" => {
@@ -931,9 +947,10 @@ impl DesignerPanel {
                     .unwrap_or_else(|_| drag.engine_path.clone());
                 self.ctx.add_image(&relative, spot, cx);
             }
-            _ => self
-                .ctx
-                .say("Only widgets and images can be dropped here", cx),
+            _ => self.ctx.say(
+                rust_i18n::t!("UiEditor.Designer.OnlyWidgetsAndImages").to_string(),
+                cx,
+            ),
         }
         cx.notify();
     }

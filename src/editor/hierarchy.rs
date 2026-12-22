@@ -53,11 +53,18 @@ pub struct HierarchyPanel {
     _subscriptions: Vec<Subscription>,
 }
 
-dock_panel!(HierarchyPanel, "widget-hierarchy", "Hierarchy");
+dock_panel!(
+    HierarchyPanel,
+    "widget-hierarchy",
+    rust_i18n::t!("UiEditor.Hierarchy.Title").to_string()
+);
 
 impl HierarchyPanel {
     pub fn new(ctx: Ctx, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search widgets"));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(rust_i18n::t!("UiEditor.Hierarchy.Search").to_string())
+        });
         let subscriptions = vec![
             cx.observe(&ctx.doc, |_, _, cx| cx.notify()),
             cx.observe(&ctx.sel, |_, _, cx| cx.notify()),
@@ -118,9 +125,9 @@ impl HierarchyPanel {
                     (!instance.name_hint.is_empty()).then(|| instance.name_hint.clone())
                 });
                 if library.is_ambiguous(&instance.widget) {
-                    problem = Some("More than one file has this widget's id".to_string());
+                    problem = Some(rust_i18n::t!("UiEditor.Hierarchy.DuplicateId").to_string());
                 } else if library.widget(&instance.widget).is_none() {
-                    problem = Some("This widget can't be found".to_string());
+                    problem = Some(rust_i18n::t!("UiEditor.Hierarchy.NotFound").to_string());
                 }
             }
             let expanded = keep.is_some() || node.editor.expanded;
@@ -459,9 +466,9 @@ impl HierarchyPanel {
             )
             .tooltip(move |window, cx| {
                 ui::tooltip::Tooltip::new(if hidden {
-                    "Hidden in the designer"
+                    rust_i18n::t!("UiEditor.Hierarchy.Hidden").to_string()
                 } else {
-                    "Hide in the designer"
+                    rust_i18n::t!("UiEditor.Hierarchy.Hide").to_string()
                 })
                 .build(window, cx)
             })
@@ -498,9 +505,9 @@ impl HierarchyPanel {
             )
             .tooltip(move |window, cx| {
                 ui::tooltip::Tooltip::new(if locked {
-                    "Locked: can't be picked in the designer"
+                    rust_i18n::t!("UiEditor.Hierarchy.Locked").to_string()
                 } else {
-                    "Lock in the designer"
+                    rust_i18n::t!("UiEditor.Hierarchy.Lock").to_string()
                 })
                 .build(window, cx)
             })
@@ -554,8 +561,8 @@ impl Render for HierarchyPanel {
                 .size_full()
                 .child(empty_message(
                     IconName::Search,
-                    "Nothing matches",
-                    "No widget has that name",
+                    rust_i18n::t!("UiEditor.Hierarchy.NothingMatches").to_string(),
+                    rust_i18n::t!("UiEditor.Hierarchy.NoSuchName").to_string(),
                     cx,
                 ))
                 .into_any_element()
@@ -595,15 +602,20 @@ impl Render for HierarchyPanel {
             }))
             .child(panel_header(
                 IconName::ListSelect,
-                "Hierarchy",
+                rust_i18n::t!("UiEditor.Hierarchy.Title").to_string(),
                 Some(
                     div()
                         .text_xs()
                         .text_color(theme.muted_foreground)
                         .child(if searching {
-                            format!("{count} of {total}")
+                            rust_i18n::t!(
+                                "UiEditor.Hierarchy.Filtered",
+                                count = count,
+                                total = total
+                            )
+                            .to_string()
                         } else {
-                            format!("{total} widgets")
+                            rust_i18n::t!("UiEditor.Hierarchy.Total", count = total).to_string()
                         })
                         .into_any_element(),
                 ),

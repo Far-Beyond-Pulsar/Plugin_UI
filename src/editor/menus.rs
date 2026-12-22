@@ -60,11 +60,14 @@ pub fn node_menu(
         ctx.clone(),
     );
     let mut menu = menu
-        .menu_handler_with_icon_and_disabled("Cut", IconName::Cut, !has_selection, move |_, cx| {
-            cut.cut_selected(cx)
-        })
         .menu_handler_with_icon_and_disabled(
-            "Copy",
+            rust_i18n::t!("UiEditor.Menu.Cut").to_string(),
+            IconName::Cut,
+            !has_selection,
+            move |_, cx| cut.cut_selected(cx),
+        )
+        .menu_handler_with_icon_and_disabled(
+            rust_i18n::t!("UiEditor.Menu.Copy").to_string(),
             IconName::Copy,
             !has_selection,
             move |_, cx| {
@@ -72,19 +75,19 @@ pub fn node_menu(
             },
         )
         .menu_handler_with_icon_and_disabled(
-            "Paste",
+            rust_i18n::t!("UiEditor.Menu.Paste").to_string(),
             IconName::PasteClipboard,
             !can_paste,
             move |_, cx| paste.paste(cx),
         )
         .menu_handler_with_icon_and_disabled(
-            "Duplicate",
+            rust_i18n::t!("UiEditor.Menu.Duplicate").to_string(),
             IconName::Copy,
             !has_selection,
             move |_, cx| dup.duplicate_selected(cx),
         )
         .menu_handler_with_icon_and_disabled(
-            "Delete",
+            rust_i18n::t!("UiEditor.Menu.Delete").to_string(),
             IconName::Trash,
             !has_selection,
             move |_, cx| del.delete_selected(cx),
@@ -92,43 +95,59 @@ pub fn node_menu(
         .separator();
 
     let wrap_ctx = ctx.clone();
-    menu = menu.submenu("Wrap with", window, cx, move |mut m, _, _| {
-        for kind in WRAPPERS {
-            let c = wrap_ctx.clone();
-            m = m.menu_handler(kind.info().label, move |_, cx| c.wrap_selected(kind, cx));
-        }
-        m
-    });
+    menu = menu.submenu(
+        rust_i18n::t!("UiEditor.Menu.WrapWith").to_string(),
+        window,
+        cx,
+        move |mut m, _, _| {
+            for kind in WRAPPERS {
+                let c = wrap_ctx.clone();
+                m = m.menu_handler(kind.info().label, move |_, cx| c.wrap_selected(kind, cx));
+            }
+            m
+        },
+    );
     let unwrap = ctx.clone();
     menu = menu.menu_handler_with_icon_and_disabled(
-        "Replace with its contents",
+        rust_i18n::t!("UiEditor.Menu.Unwrap").to_string(),
         IconName::Expand,
         !can_unwrap,
         move |_, cx| unwrap.unwrap_selected(cx),
     );
 
     let order = ctx.clone();
-    menu = menu.submenu("Arrange", window, cx, move |m, _, _| {
-        let (a, b, c, d) = (order.clone(), order.clone(), order.clone(), order.clone());
-        m.menu_handler("Bring to front", move |_, cx| {
-            a.reorder_selected(1, true, cx)
-        })
-        .menu_handler("Bring forward", move |_, cx| {
-            b.reorder_selected(1, false, cx)
-        })
-        .menu_handler("Send backward", move |_, cx| {
-            c.reorder_selected(-1, false, cx)
-        })
-        .menu_handler("Send to back", move |_, cx| {
-            d.reorder_selected(-1, true, cx)
-        })
-    });
+    menu = menu.submenu(
+        rust_i18n::t!("UiEditor.Menu.Arrange").to_string(),
+        window,
+        cx,
+        move |m, _, _| {
+            let (a, b, c, d) = (order.clone(), order.clone(), order.clone(), order.clone());
+            m.menu_handler(
+                rust_i18n::t!("UiEditor.Menu.BringToFront").to_string(),
+                move |_, cx| a.reorder_selected(1, true, cx),
+            )
+            .menu_handler(
+                rust_i18n::t!("UiEditor.Menu.BringForward").to_string(),
+                move |_, cx| b.reorder_selected(1, false, cx),
+            )
+            .menu_handler(
+                rust_i18n::t!("UiEditor.Menu.SendBackward").to_string(),
+                move |_, cx| c.reorder_selected(-1, false, cx),
+            )
+            .menu_handler(
+                rust_i18n::t!("UiEditor.Menu.SendToBack").to_string(),
+                move |_, cx| d.reorder_selected(-1, true, cx),
+            )
+        },
+    );
 
     if canvas_children > 0 {
         let anchors = ctx.clone();
-        menu = menu
-            .separator()
-            .submenu("Anchors", window, cx, move |mut m, _, _| {
+        menu = menu.separator().submenu(
+            rust_i18n::t!("UiEditor.Menu.Anchors").to_string(),
+            window,
+            cx,
+            move |mut m, _, _| {
                 for row in 0..4 {
                     for col in 0..4 {
                         let preset = AnchorPreset::at(row, col);
@@ -142,27 +161,35 @@ pub fn node_menu(
                     }
                 }
                 m
-            });
+            },
+        );
         let align = ctx.clone();
-        menu = menu.submenu("Align", window, cx, move |mut m, _, _| {
-            for kind in AlignKind::ALL {
-                let c = align.clone();
-                m = m.menu_handler(kind.label(), move |_, cx| c.align_selected(kind, cx));
-            }
-            let (h, v) = (align.clone(), align.clone());
-            m.separator()
-                .menu_handler("Distribute horizontally", move |_, cx| {
-                    h.distribute_selected(true, cx)
-                })
-                .menu_handler("Distribute vertically", move |_, cx| {
-                    v.distribute_selected(false, cx)
-                })
-        });
+        menu = menu.submenu(
+            rust_i18n::t!("UiEditor.Menu.Align").to_string(),
+            window,
+            cx,
+            move |mut m, _, _| {
+                for kind in AlignKind::ALL {
+                    let c = align.clone();
+                    m = m.menu_handler(kind.label(), move |_, cx| c.align_selected(kind, cx));
+                }
+                let (h, v) = (align.clone(), align.clone());
+                m.separator()
+                    .menu_handler(
+                        rust_i18n::t!("UiEditor.Menu.DistributeH").to_string(),
+                        move |_, cx| h.distribute_selected(true, cx),
+                    )
+                    .menu_handler(
+                        rust_i18n::t!("UiEditor.Menu.DistributeV").to_string(),
+                        move |_, cx| v.distribute_selected(false, cx),
+                    )
+            },
+        );
     }
 
     if let Some(path) = instance_path {
         menu = menu.separator().menu_handler_with_icon(
-            "Open widget",
+            rust_i18n::t!("UiEditor.Menu.OpenWidget").to_string(),
             IconName::ExternalLink,
             move |window, cx| {
                 window.dispatch_action(Box::new(OpenAsset { path: path.clone() }), cx);

@@ -162,7 +162,9 @@ pub fn value_editor<V: 'static>(
             );
             let resolved_path = picker.read(cx).selected_path().to_string();
             let label = if resolved_path.is_empty() {
-                "No image".to_string()
+                rust_i18n::t!("UiEditor.Value.NoImage")
+                    .to_string()
+                    .to_string()
             } else {
                 resolved_path
                     .rsplit(['/', '\\'])
@@ -176,7 +178,7 @@ pub fn value_editor<V: 'static>(
                 .ghost()
                 .xsmall()
                 .disabled(disabled || path.is_empty())
-                .tooltip("Clear the image")
+                .tooltip(rust_i18n::t!("UiEditor.Value.ClearImage").to_string())
                 .on_click(cx.listener(move |this, _, _, cx| clear(this, json!(""), cx)));
             h_flex()
                 .flex_1()

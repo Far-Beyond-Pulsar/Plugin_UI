@@ -384,15 +384,16 @@ impl AlignKind {
         AlignKind::Bottom,
     ];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            AlignKind::Left => "Align left",
-            AlignKind::CenterH => "Align horizontal centres",
-            AlignKind::Right => "Align right",
-            AlignKind::Top => "Align top",
-            AlignKind::CenterV => "Align vertical centres",
-            AlignKind::Bottom => "Align bottom",
-        }
+    pub fn label(self) -> String {
+        let key = match self {
+            AlignKind::Left => "UiEditor.Align.Left",
+            AlignKind::CenterH => "UiEditor.Align.CenterH",
+            AlignKind::Right => "UiEditor.Align.Right",
+            AlignKind::Top => "UiEditor.Align.Top",
+            AlignKind::CenterV => "UiEditor.Align.CenterV",
+            AlignKind::Bottom => "UiEditor.Align.Bottom",
+        };
+        rust_i18n::t!(key).to_string()
     }
 }
 
@@ -509,24 +510,25 @@ impl AnchorPreset {
     }
 
     pub fn label(self) -> String {
-        let h = match self.h {
-            Pin::Start => "left",
-            Pin::Center => "centre",
-            Pin::End => "right",
-            Pin::Stretch => "stretch",
+        let key = match (self.h, self.v) {
+            (Pin::Stretch, Pin::Stretch) => "UiEditor.Anchor.Fill",
+            (Pin::Stretch, Pin::Start) => "UiEditor.Anchor.StretchAcrossTop",
+            (Pin::Stretch, Pin::Center) => "UiEditor.Anchor.StretchAcrossMiddle",
+            (Pin::Stretch, Pin::End) => "UiEditor.Anchor.StretchAcrossBottom",
+            (Pin::Start, Pin::Stretch) => "UiEditor.Anchor.StretchDownLeft",
+            (Pin::Center, Pin::Stretch) => "UiEditor.Anchor.StretchDownCentre",
+            (Pin::End, Pin::Stretch) => "UiEditor.Anchor.StretchDownRight",
+            (Pin::Start, Pin::Start) => "UiEditor.Anchor.PinnedTopLeft",
+            (Pin::Center, Pin::Start) => "UiEditor.Anchor.PinnedTopCentre",
+            (Pin::End, Pin::Start) => "UiEditor.Anchor.PinnedTopRight",
+            (Pin::Start, Pin::Center) => "UiEditor.Anchor.PinnedMiddleLeft",
+            (Pin::Center, Pin::Center) => "UiEditor.Anchor.PinnedMiddleCentre",
+            (Pin::End, Pin::Center) => "UiEditor.Anchor.PinnedMiddleRight",
+            (Pin::Start, Pin::End) => "UiEditor.Anchor.PinnedBottomLeft",
+            (Pin::Center, Pin::End) => "UiEditor.Anchor.PinnedBottomCentre",
+            (Pin::End, Pin::End) => "UiEditor.Anchor.PinnedBottomRight",
         };
-        let v = match self.v {
-            Pin::Start => "top",
-            Pin::Center => "middle",
-            Pin::End => "bottom",
-            Pin::Stretch => "stretch",
-        };
-        match (self.h, self.v) {
-            (Pin::Stretch, Pin::Stretch) => "Fill the panel".to_string(),
-            (Pin::Stretch, _) => format!("Stretch across, pinned {v}"),
-            (_, Pin::Stretch) => format!("Stretch down, pinned {h}"),
-            _ => format!("Pinned {v} {h}"),
-        }
+        rust_i18n::t!(key).to_string()
     }
 
     /// The preset in a row-major 4 x 4 picker: rows top, middle, bottom,

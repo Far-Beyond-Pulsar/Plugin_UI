@@ -36,7 +36,11 @@ pub struct ParametersPanel {
     _subscriptions: Vec<Subscription>,
 }
 
-dock_panel!(ParametersPanel, "widget-parameters", "Parameters");
+dock_panel!(
+    ParametersPanel,
+    "widget-parameters",
+    rust_i18n::t!("UiEditor.Parameters.Title").to_string()
+);
 
 impl ParametersPanel {
     pub fn new(ctx: Ctx, _window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -57,7 +61,7 @@ impl ParametersPanel {
         change: impl FnOnce(&mut crate::model::Parameter),
     ) {
         self.ctx.doc.update(cx, |d, cx| {
-            d.edit("Edit parameter", Some("parameter"), cx, |w| {
+            d.edit("UiEditor.Edit.EditParameter", Some("parameter"), cx, |w| {
                 if let Some(p) = w.parameters.iter_mut().find(|p| p.id == id) {
                     change(p);
                 }
@@ -86,7 +90,12 @@ impl ParametersPanel {
                         .map_or(t.prop.clone(), |d| d.label.to_string()),
                     true,
                 ),
-                None => (t.node, "(deleted)".to_string(), t.prop.clone(), false),
+                None => (
+                    t.node,
+                    rust_i18n::t!("UiEditor.Parameters.Deleted").to_string(),
+                    t.prop.clone(),
+                    false,
+                ),
             })
             .collect();
         let class = param.class;
@@ -94,7 +103,7 @@ impl ParametersPanel {
         let name = self.fields.text(
             format!("pn:{}", id.0),
             false,
-            "Name",
+            &rust_i18n::t!("UiEditor.Parameters.Name"),
             &param.name,
             move |this, cx| this.ctx.widget(cx).parameter(id).map(|p| p.name.clone()),
             move |this, text, cx| {
@@ -109,7 +118,7 @@ impl ParametersPanel {
         let description = self.fields.text(
             format!("pd:{}", id.0),
             false,
-            "Description (shown to whoever uses this widget)",
+            &rust_i18n::t!("UiEditor.Parameters.DescriptionPlaceholder"),
             &param.description,
             move |this, cx| {
                 this.ctx
@@ -191,7 +200,7 @@ impl ParametersPanel {
                         .icon(IconName::Close)
                         .ghost()
                         .xsmall()
-                        .tooltip("Stop driving this property")
+                        .tooltip(rust_i18n::t!("UiEditor.Parameters.StopDriving").to_string())
                         .on_click(move |_, _, cx| ctx2.unlink_property(node, &prop_key, cx)),
                     )
                     .into_any_element()
@@ -213,19 +222,53 @@ impl ParametersPanel {
                         .w(px(220.0))
                         .flex_shrink_0()
                         .gap_1()
-                        .child(h_flex().gap_1p5().items_center().child(div().flex_1().child(TextInput::new(&name).small())).child(Tag::secondary().small().child(class.label())))
+                        .child(
+                            h_flex()
+                                .gap_1p5()
+                                .items_center()
+                                .child(div().flex_1().child(TextInput::new(&name).small()))
+                                .child(
+                                    Tag::secondary()
+                                        .small()
+                                        .child(crate::editor::state::value_class_label(class)),
+                                ),
+                        )
                         .child(TextInput::new(&description).xsmall()),
                 )
-                .child(v_flex().w(px(260.0)).flex_shrink_0().gap_1().child(div().text_xs().text_color(theme.muted_foreground).child("Default value")).child(editor))
+                .child(
+                    v_flex()
+                        .w(px(260.0))
+                        .flex_shrink_0()
+                        .gap_1()
+                        .child(
+                            div().text_xs().text_color(theme.muted_foreground).child(
+                                rust_i18n::t!("UiEditor.Parameters.DefaultValue").to_string(),
+                            ),
+                        )
+                        .child(editor),
+                )
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
                         .gap_1()
-                        .child(div().text_xs().text_color(theme.muted_foreground).child(if chips.is_empty() { "Drives nothing yet: use \u{22ef} next to a property in Details to link it".to_string() } else { "Drives".to_string() }))
+                        .child(div().text_xs().text_color(theme.muted_foreground).child(
+                            if chips.is_empty() {
+                                rust_i18n::t!("UiEditor.Parameters.DrivesNothing").to_string()
+                            } else {
+                                rust_i18n::t!("UiEditor.Parameters.Drives").to_string()
+                            },
+                        ))
                         .child(h_flex().flex_wrap().gap_1().children(chips)),
                 )
-                .child(Button::new(SharedString::from(format!("delete-param-{}", id.0))).icon(IconName::Trash).ghost().small().tooltip("Delete this parameter").on_click(move |_, _, cx| ctx.remove_parameter(id, cx)))
+                .child(
+                    Button::new(SharedString::from(format!("delete-param-{}", id.0)))
+                        .icon(IconName::Trash)
+                        .ghost()
+                        .small()
+                        .tooltip(rust_i18n::t!("UiEditor.Parameters.DeleteTip").to_string())
+                        .on_click(move |_, _, cx| ctx.remove_parameter(id, cx)),
+                )
                 .into_any_element(),
         )
     }
@@ -251,15 +294,18 @@ impl Render for ParametersPanel {
         let ctx = self.ctx.clone();
         let add = Button::new("add-parameter")
             .icon(IconName::Plus)
-            .label("Add")
+            .label(rust_i18n::t!("UiEditor.Parameters.Add").to_string())
             .small()
             .popup_menu(move |menu, _, _| {
                 let mut menu = menu;
                 for class in CLASSES {
                     let c = ctx.clone();
-                    menu = menu.menu_handler(class.label(), move |_, cx| {
-                        c.add_parameter("Parameter", class, cx);
-                    });
+                    menu = menu.menu_handler(
+                        crate::editor::state::value_class_label(class),
+                        move |_, cx| {
+                            c.add_parameter("Parameter", class, cx);
+                        },
+                    );
                 }
                 menu
             });
@@ -268,19 +314,30 @@ impl Render for ParametersPanel {
             .size_full()
             .bg(theme.sidebar)
             .track_focus(&self.focus_handle)
-            .child(panel_header(IconName::ControlSlider, "Parameters", Some(add.into_any_element()), cx))
+            .child(panel_header(
+                IconName::ControlSlider,
+                rust_i18n::t!("UiEditor.Parameters.Title").to_string(),
+                Some(add.into_any_element()),
+                cx,
+            ))
             .child(if empty {
                 div()
                     .flex_1()
                     .child(empty_message(
                         IconName::ControlSlider,
-                        "No parameters",
-                        "A parameter is a value this widget lets its users set: a title, a colour, an icon. Add one, then link it to a property.",
+                        rust_i18n::t!("UiEditor.Parameters.None").to_string(),
+                        rust_i18n::t!("UiEditor.Parameters.NoneHint").to_string(),
                         cx,
                     ))
                     .into_any_element()
             } else {
-                v_flex().id("parameters-scroll").flex_1().min_h_0().scrollable(ScrollbarAxis::Vertical).children(rows).into_any_element()
+                v_flex()
+                    .id("parameters-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .scrollable(ScrollbarAxis::Vertical)
+                    .children(rows)
+                    .into_any_element()
             })
     }
 }

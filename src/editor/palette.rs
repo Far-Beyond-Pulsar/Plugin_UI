@@ -31,11 +31,18 @@ pub struct PalettePanel {
     _subscriptions: Vec<Subscription>,
 }
 
-dock_panel!(PalettePanel, "widget-palette", "Palette");
+dock_panel!(
+    PalettePanel,
+    "widget-palette",
+    rust_i18n::t!("UiEditor.Palette.Title").to_string()
+);
 
 impl PalettePanel {
     pub fn new(ctx: Ctx, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search the palette"));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(rust_i18n::t!("UiEditor.Palette.Search").to_string())
+        });
         let subscriptions = vec![cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
@@ -123,7 +130,7 @@ impl Render for PalettePanel {
                             .text_xs()
                             .font_semibold()
                             .text_color(theme.muted_foreground)
-                            .child(group.to_uppercase()),
+                            .child(group_label(group).to_uppercase()),
                     )
                     .children(
                         kinds
@@ -138,7 +145,12 @@ impl Render for PalettePanel {
             .size_full()
             .bg(theme.sidebar)
             .track_focus(&self.focus_handle)
-            .child(panel_header(IconName::Component, "Palette", None, cx))
+            .child(panel_header(
+                IconName::Component,
+                rust_i18n::t!("UiEditor.Palette.Title").to_string(),
+                None,
+                cx,
+            ))
             .child(
                 div()
                     .px_2()
@@ -152,8 +164,8 @@ impl Render for PalettePanel {
                     .flex_1()
                     .child(empty_message(
                         IconName::Search,
-                        "Nothing matches",
-                        "No kind of widget has that name",
+                        rust_i18n::t!("UiEditor.Palette.NothingMatches").to_string(),
+                        rust_i18n::t!("UiEditor.Palette.NoSuchKind").to_string(),
                         cx,
                     ))
                     .into_any_element()
@@ -175,9 +187,22 @@ impl Render for PalettePanel {
                     .border_color(theme.border.opacity(0.6))
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child("Drag onto the canvas or the hierarchy, or double-click to add."),
+                    .child(rust_i18n::t!("UiEditor.Palette.Hint").to_string()),
             )
     }
+}
+
+/// The shown name of a palette group (the group itself matches a kind's category).
+fn group_label(group: &str) -> String {
+    let key = match group {
+        "Common" => "UiEditor.Group.Common",
+        "Input" => "UiEditor.Group.Input",
+        "Display" => "UiEditor.Group.Display",
+        "Layout" => "UiEditor.Group.Layout",
+        "Special" => "UiEditor.Group.Special",
+        other => return other.to_string(),
+    };
+    rust_i18n::t!(key).to_string()
 }
 
 // ── Library ────────────────────────────────────────────────────────────────
@@ -189,12 +214,18 @@ pub struct LibraryPanel {
     _subscriptions: Vec<Subscription>,
 }
 
-dock_panel!(LibraryPanel, "widget-library", "Widgets");
+dock_panel!(
+    LibraryPanel,
+    "widget-library",
+    rust_i18n::t!("UiEditor.Library.Title").to_string()
+);
 
 impl LibraryPanel {
     pub fn new(ctx: Ctx, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search the project's widgets"));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(rust_i18n::t!("UiEditor.Library.Search").to_string())
+        });
         let subscriptions = vec![
             cx.observe(&ctx.lib, |_, _, cx| cx.notify()),
             cx.observe(&ctx.doc, |_, _, cx| cx.notify()),
@@ -257,13 +288,13 @@ impl Render for LibraryPanel {
                 let ctx = self.ctx.clone();
                 let (open_path, copy_id) = (entry.path.clone(), entry.id.to_string());
                 let tip = if is_self {
-                    "This is the widget you are editing".to_string()
+                    rust_i18n::t!("UiEditor.Library.IsSelf").to_string()
                 } else if cycles {
-                    "It contains this widget, so it can't go inside it".to_string()
+                    rust_i18n::t!("UiEditor.Library.Cycle").to_string()
                 } else if ambiguous {
-                    "More than one file has this widget's id".to_string()
+                    rust_i18n::t!("UiEditor.Library.DuplicateId").to_string()
                 } else {
-                    format!("{relative}\nDrag onto the canvas, or double-click to add an instance")
+                    rust_i18n::t!("UiEditor.Library.ItemTip", path = relative).to_string()
                 };
 
                 h_flex()
@@ -333,12 +364,18 @@ impl Render for LibraryPanel {
                     .context_menu(move |menu, _, _| {
                         let (p, id_text) = (open_path.clone(), copy_id.clone());
                         let _ = &path;
-                        menu.menu_handler("Open", move |window, cx| {
-                            window.dispatch_action(Box::new(OpenAsset { path: p.clone() }), cx)
-                        })
-                        .menu_handler("Copy id", move |_, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(id_text.clone()))
-                        })
+                        menu.menu_handler(
+                            rust_i18n::t!("UiEditor.Library.Open").to_string(),
+                            move |window, cx| {
+                                window.dispatch_action(Box::new(OpenAsset { path: p.clone() }), cx)
+                            },
+                        )
+                        .menu_handler(
+                            rust_i18n::t!("UiEditor.Library.CopyId").to_string(),
+                            move |_, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(id_text.clone()))
+                            },
+                        )
                     })
                     .into_any_element()
             })
@@ -350,7 +387,7 @@ impl Render for LibraryPanel {
                 .icon(IconName::Refresh)
                 .ghost()
                 .small()
-                .tooltip("Look for widgets again")
+                .tooltip(rust_i18n::t!("UiEditor.Library.Refresh").to_string())
                 .on_click(move |_, _, cx| lib.update(cx, |l, cx| l.refresh(cx)))
         };
 
@@ -368,14 +405,14 @@ impl Render for LibraryPanel {
                     div()
                         .text_xs()
                         .text_color(theme.foreground.opacity(0.9))
-                        .child(format!(
-                            "{} widget file(s) have no id yet, so nothing can refer to them.",
-                            paths.len()
-                        )),
+                        .child(
+                            rust_i18n::t!("UiEditor.Library.NeedsId", count = paths.len())
+                                .to_string(),
+                        ),
                 )
                 .child(
                     Button::new("library-assign-ids")
-                        .label("Give them ids")
+                        .label(rust_i18n::t!("UiEditor.Library.GiveIds").to_string())
                         .small()
                         .on_click(move |_, _, cx| {
                             for p in &paths {
@@ -394,16 +431,21 @@ impl Render for LibraryPanel {
             .track_focus(&self.focus_handle)
             .child(panel_header(
                 IconName::Component,
-                "Widgets",
+                rust_i18n::t!("UiEditor.Library.Title").to_string(),
                 Some(
                     h_flex()
                         .gap_1()
                         .items_center()
-                        .children(scanning.then(|| Tag::info().small().child("Scanning")))
-                        .children((conflicts > 0).then(|| {
-                            Tag::warning()
+                        .children(scanning.then(|| {
+                            Tag::info()
                                 .small()
-                                .child(format!("{conflicts} id conflict(s)"))
+                                .child(rust_i18n::t!("UiEditor.Library.Scanning").to_string())
+                        }))
+                        .children((conflicts > 0).then(|| {
+                            Tag::warning().small().child(
+                                rust_i18n::t!("UiEditor.Library.Conflicts", count = conflicts)
+                                    .to_string(),
+                            )
                         }))
                         .child(refresh)
                         .into_any_element(),
@@ -424,14 +466,14 @@ impl Render for LibraryPanel {
                     .child(empty_message(
                         IconName::Component,
                         if query.is_empty() {
-                            "No other widgets yet"
+                            rust_i18n::t!("UiEditor.Library.NoOthers").to_string()
                         } else {
-                            "Nothing matches"
+                            rust_i18n::t!("UiEditor.Hierarchy.NothingMatches").to_string()
                         },
                         if query.is_empty() {
-                            "Create more .widget files and they appear here, ready to nest"
+                            rust_i18n::t!("UiEditor.Library.CreateMore").to_string()
                         } else {
-                            "No widget has that name"
+                            rust_i18n::t!("UiEditor.Hierarchy.NoSuchName").to_string()
                         },
                         cx,
                     ))
