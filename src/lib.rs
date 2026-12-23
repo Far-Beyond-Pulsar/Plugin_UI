@@ -30,6 +30,8 @@ pub use widget_component;
 mod event_source;
 /// The plugin's example widgets, served as `examples/` in its folder.
 mod examples;
+#[cfg(feature = "gpu")]
+mod rendering;
 pub mod runtime;
 
 #[cfg(feature = "editor")]
@@ -57,6 +59,14 @@ pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
         origin: p.origin(),
         format: pulsar_plugins::IconFormat::Png,
         bytes: include_bytes!("../icon.png"),
+    });
+    // What the running widgets report (`widget_component::report`), translated.
+    #[cfg(feature = "editor")]
+    p.add(pulsar_findings::FindingTranslator {
+        origin: p.origin(),
+        id: "widgets",
+        prefix: "UiEditor.Problem.",
+        template: |key| rust_i18n::t!(key).into_owned(),
     });
     examples::build(p);
     runtime::build(p);

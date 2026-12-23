@@ -16,6 +16,7 @@ pub mod widget;
 pub use geom::{Affine, Color, Insets, Rect, Vec2};
 pub use id::{AssetPath, NodeId, ParamId, WidgetId};
 pub use node::{Arg, Instance, Node, Props};
+use pulsar_findings::Message;
 pub use schema::{Kind, SlotKind, ValueClass};
 pub use widget::{Parameter, Target, WidgetAsset};
 
@@ -40,20 +41,33 @@ pub struct Issue<F> {
     pub node: Option<NodeId>,
     /// What it concerns, for grouping and display.
     pub subject: String,
+    /// The subject, when it is a sentence an editor translates.
+    pub subject_text: Option<Message>,
+    /// In English; an editor translates [`Self::text`].
     pub message: String,
+    pub text: Message,
     /// A one-click repair, when there is an obvious one.
     pub fix: Option<F>,
 }
 
 impl<F> Issue<F> {
-    pub fn new(severity: Severity, subject: impl Into<String>, message: impl Into<String>) -> Self {
+    pub fn new(severity: Severity, subject: impl Into<String>, text: Message) -> Self {
         Self {
             severity,
             node: None,
             subject: subject.into(),
-            message: message.into(),
+            subject_text: None,
+            message: text.english(),
+            text,
             fix: None,
         }
+    }
+
+    /// Name the subject with a sentence an editor translates.
+    pub fn named(mut self, subject: Message) -> Self {
+        self.subject = subject.english();
+        self.subject_text = Some(subject);
+        self
     }
 
     pub fn on(mut self, node: NodeId) -> Self {

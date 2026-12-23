@@ -176,13 +176,16 @@ pub fn issue_row<F: Clone + 'static>(
                         .text_xs()
                         .font_semibold()
                         .text_color(theme.foreground)
-                        .child(issue.subject.clone()),
+                        .child(match &issue.subject_text {
+                            Some(text) => crate::editor::state::said(text),
+                            None => issue.subject.clone(),
+                        }),
                 )
                 .child(
                     div()
                         .text_xs()
                         .text_color(theme.foreground.opacity(0.85))
-                        .child(issue.message.clone()),
+                        .child(crate::editor::state::said(&issue.text)),
                 ),
         )
         .children(fixes.into_iter().enumerate().map(|(n, (label, fix))| {

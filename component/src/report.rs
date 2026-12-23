@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
 
-use pulsar_findings::{Category, Finding, Severity};
+use pulsar_findings::{Category, Finding, Message, Severity};
 
 const SOURCE: &str = "Widgets";
 
@@ -17,16 +17,16 @@ fn reported() -> &'static Mutex<BTreeMap<String, Finding>> {
 
 /// Report `title` about `subject` once per `key`. Returns whether this was the
 /// first time.
-pub fn once(key: String, subject: &str, title: String, detail: &str) -> bool {
+pub fn once(key: String, subject: &str, title: Message, detail: Message) -> bool {
     let mut reported = reported()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if reported.contains_key(&key) {
         return false;
     }
-    tracing::warn!("widget {subject}: {title}");
-    let finding = Finding::new(key.clone(), Category::Project, Severity::Warning, title)
-        .detail(detail)
+    tracing::warn!("widget {subject}: {}", title.english());
+    let finding = Finding::said(key.clone(), Category::Project, Severity::Warning, title)
+        .detail_said(detail)
         .subject(subject);
     reported.insert(key, finding);
     pulsar_findings::publish(SOURCE, reported.values().cloned().collect());

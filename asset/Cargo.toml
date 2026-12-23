@@ -9,6 +9,8 @@ name = "widget_asset"
 
 [dependencies]
 engine_fs = { workspace = true }
+# The text of an issue: its translation key, English and values.
+pulsar_findings = { workspace = true }
 pulsar_reflection = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

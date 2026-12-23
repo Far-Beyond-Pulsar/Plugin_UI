@@ -9,21 +9,34 @@ description = "UI (pulsar.ui): the widget component (its parameters, script meth
 name = "widget_component"
 
 [features]
-# `#[derive(SceneStore)]` checks the deriving crate's own `gpu` feature.
 default = ["gpu"]
-gpu = []
+# The rendering half: the rows, the passes and their settings. A dedicated
+# server builds the components without it.
+gpu = [
+    "dep:widget_text",
+    "dep:helio-ui-api",
+    "dep:helio-pass-ui",
+    "dep:helio-feature-api",
+    "dep:helio-core",
+    "dep:helio",
+    "dep:wgpu",
+    "helio_component/gpu",
+    "pulsar_scenedb/gpu",
+    "engine_backend/render",
+]
+# `#[derive(SceneStore)]` checks the deriving crate's own `gpu` feature.
 # The property editors (the asset picker; the parameter list).
-editor = ["dep:gpui-ce", "dep:ui_common", "dep:ui"]
+editor = ["gpu", "dep:gpui-ce", "dep:ui_common", "dep:ui"]
 
 [dependencies]
 widget_asset = { workspace = true }
-widget_text = { workspace = true }
-helio-ui-api = { workspace = true }
-helio-pass-ui = { workspace = true }
-helio-feature-api = { workspace = true }
-helio-core = { workspace = true }
-helio = { workspace = true }
-engine_backend = { path = "../../../../crates/core/engine_backend", default-features = false, features = ["render"] }
+widget_text = { workspace = true, optional = true }
+helio-ui-api = { workspace = true, optional = true }
+helio-pass-ui = { workspace = true, optional = true }
+helio-feature-api = { workspace = true, optional = true }
+helio-core = { workspace = true, optional = true }
+helio = { workspace = true, optional = true }
+engine_backend = { path = "../../../../crates/core/engine_backend", default-features = false }
 engine_class_derive = { workspace = true }
 engine_fs = { workspace = true }
 engine_state = { workspace = true }
@@ -44,7 +57,7 @@ tracing = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 glam = { workspace = true }
-wgpu = { workspace = true }
+wgpu = { workspace = true, optional = true }
 gpui-ce = { workspace = true, optional = true }
 ui_common = { workspace = true, optional = true }
 ui = { workspace = true, optional = true }

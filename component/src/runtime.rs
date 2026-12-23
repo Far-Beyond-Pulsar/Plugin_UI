@@ -14,6 +14,7 @@
 //! size moved) and cache the rest; Unity's uGUI rebuilds a whole canvas when
 //! one element changes, which is the shape to avoid.
 
+use pulsar_findings::Message;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -709,17 +710,32 @@ fn check_parameters(instance: &Instance) {
     let path = &instance.asset_path;
     for (name, value) in instance.parameters.iter() {
         let problem = match widget.asset.parameter_named(name) {
-            None => "the widget has no such parameter".to_string(),
-            Some(p) if p.class.coerce(value).is_none() => {
-                format!("{value} is not a {} value", p.class.label())
-            }
+            None => Message::new(
+                "UiEditor.Problem.NoSuchParameter",
+                "the widget has no such parameter",
+            ),
+            Some(p) if p.class.coerce(value).is_none() => Message::new(
+                "UiEditor.Problem.NotAValue",
+                "%{value} is not a %{class} value",
+            )
+            .with("value", value)
+            .with_part("class", p.class.message()),
             Some(_) => continue,
         };
         crate::report::once(
-            format!("parameter|{path}|{name}|{problem}"),
+            format!("parameter|{path}|{name}|{}", problem.english()),
             path,
-            format!("Widget {path}, parameter `{name}`: {problem}"),
-            "A level or a script sets a parameter the widget cannot take; the asset's default is shown.",
+            Message::new(
+                "UiEditor.Problem.ParameterTitle",
+                "Widget %{path}, parameter `%{name}`: %{problem}",
+            )
+            .with("path", path)
+            .with("name", name)
+            .with_part("problem", problem),
+            Message::new(
+                "UiEditor.Problem.DefaultShown",
+                "A level or a script sets a parameter the widget cannot take; the asset's default is shown.",
+            ),
         );
     }
 }
