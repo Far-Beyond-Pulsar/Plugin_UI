@@ -1,8 +1,8 @@
 //! What the UI plugin registers for a game (and the editor), grouped by the
 //! engine seam it plugs into.
 
-use engine_backend::scene::{ClassSpec, ComponentsBuilder};
 use engine_backend::scene::game_hooks::GameSessionRegistration;
+use engine_backend::scene::{ClassSpec, ComponentsBuilder};
 use helio_component::asset_component::{AssetLoaderRegistration, AssetReloadRegistration};
 #[cfg(feature = "gpu")]
 use pulsar_world_registry::systems::COMPONENTS;
