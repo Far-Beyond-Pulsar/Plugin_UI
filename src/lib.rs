@@ -60,6 +60,14 @@ pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
         format: pulsar_plugins::IconFormat::Png,
         bytes: include_bytes!("../icon.png"),
     });
+    // What the running widgets report (`widget_component::report`), translated.
+    #[cfg(feature = "editor")]
+    p.add(pulsar_findings::FindingTranslator {
+        origin: p.origin(),
+        id: "widgets",
+        prefix: "UiEditor.Problem.",
+        template: |key| rust_i18n::t!(key).into_owned(),
+    });
     examples::build(p);
     runtime::build(p);
     #[cfg(all(feature = "editor", feature = "builtin"))]

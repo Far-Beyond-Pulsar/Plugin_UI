@@ -1,6 +1,7 @@
 //! State the editor's panels share: what is selected, how the designer is
 //! looking at the widget, and the project's widget library.
 
+use crate::model::validate::WidgetFix;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -83,6 +84,33 @@ pub fn preview_state_label(state: PreviewState) -> String {
         PreviewState::Disabled => "UiEditor.State.Disabled",
     };
     rust_i18n::t!(key).to_string()
+}
+
+/// A sentence of the widget asset (an issue's), in the current language.
+pub fn said(message: &pulsar_findings::Message) -> String {
+    message.shown(&|key| rust_i18n::t!(key).into_owned())
+}
+
+/// The text of a repair button.
+pub fn fix_label(fix: &WidgetFix) -> String {
+    match fix {
+        WidgetFix::RenameNode { name, .. } | WidgetFix::RenameParameter { name, .. } => {
+            rust_i18n::t!("UiEditor.Fix.RenameTo", name = name).to_string()
+        }
+        WidgetFix::RemoveTarget { .. } => rust_i18n::t!("UiEditor.Fix.Unlink").to_string(),
+        WidgetFix::RemoveOverride { .. } => rust_i18n::t!("UiEditor.Fix.RemoveValue").to_string(),
+        WidgetFix::ResetParameterDefault { .. } => {
+            rust_i18n::t!("UiEditor.Fix.ResetDefault").to_string()
+        }
+        WidgetFix::AssignSlot { slot: Some(s), .. } => {
+            rust_i18n::t!("UiEditor.Fix.FillSlot", name = s).to_string()
+        }
+        WidgetFix::AssignSlot { slot: None, .. } => {
+            rust_i18n::t!("UiEditor.Fix.Unassign").to_string()
+        }
+        WidgetFix::UpdateNameHint { .. } => rust_i18n::t!("UiEditor.Fix.UpdateName").to_string(),
+        WidgetFix::NewWidgetId => rust_i18n::t!("UiEditor.Fix.NewId").to_string(),
+    }
 }
 
 /// The shown name of a parameter's value class.
@@ -410,5 +438,45 @@ mod tests {
         assert_eq!(view.screen_size(&widget), Vec2::new(1280.0, 720.0));
         view.dpi = 2.0;
         assert_eq!(view.layout_size(&widget), Vec2::new(640.0, 360.0));
+    }
+}
+
+#[cfg(test)]
+mod said_tests {
+    use crate::model::schema::ValueClass;
+    use crate::model::validate::NoWidgets;
+    use crate::model::{Kind, WidgetAsset};
+    use pulsar_findings::{Message, Value};
+
+    /// The English file holds the text the code has.
+    fn check(message: &Message) {
+        assert_eq!(rust_i18n::t!(message.key, locale = "en"), message.template);
+        for (_, value) in &message.values {
+            if let Value::Message(part) = value {
+                check(part);
+            }
+        }
+    }
+
+    #[test]
+    fn the_issues_of_a_broken_widget_are_translated() {
+        let mut widget = WidgetAsset::new();
+        let text = widget.new_node(Kind::Text);
+        let root = widget.root.id;
+        widget.add(root, None, text).unwrap();
+        widget.add_parameter("Label", ValueClass::Text);
+        widget.parameters[0].name.clear();
+        let issues = widget.validate(&NoWidgets);
+        assert!(!issues.is_empty());
+        for issue in &issues {
+            check(&issue.text);
+            if let Some(subject) = &issue.subject_text {
+                check(subject);
+            }
+        }
+        use ValueClass::*;
+        for class in [Bool, Float, Int, Text, Color, Vec2, Quad, Choice, Image] {
+            check(&class.message());
+        }
     }
 }
