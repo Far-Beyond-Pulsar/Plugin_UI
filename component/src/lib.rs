@@ -19,10 +19,14 @@
 pub mod assets;
 pub mod component;
 pub mod events;
+#[cfg(feature = "gpu")]
 pub mod host;
+#[cfg(feature = "gpu")]
 pub mod interaction;
+#[cfg(feature = "gpu")]
 pub mod paint;
 pub mod report;
+#[cfg(feature = "gpu")]
 pub mod runtime;
 pub mod scaling;
 
@@ -31,18 +35,21 @@ pub use component::{
     WidgetParams, WIDGET_CLASS_NAME,
 };
 
+#[cfg(feature = "gpu")]
 use std::sync::{Arc, OnceLock};
 
 /// The process's runtime text system: fonts, shaping and the glyph atlas.
 /// Static: one atlas serves every world and renderer of the process, and the
 /// loaders, scripts and render threads that reach it have no context to carry
 /// it in.
+#[cfg(feature = "gpu")]
 pub fn text_system() -> &'static Arc<widget_text::TextSystem> {
     static TEXT: OnceLock<Arc<widget_text::TextSystem>> = OnceLock::new();
     TEXT.get_or_init(|| Arc::new(widget_text::TextSystem::new()))
 }
 
 /// The UI feature: the screen and world passes.
+#[cfg(feature = "gpu")]
 pub fn render_features() -> helio_feature_api::FeatureSet {
     helio_feature_api::FeatureSet::new().with(helio_pass_ui::UiFeature)
 }

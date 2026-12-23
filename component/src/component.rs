@@ -610,6 +610,7 @@ fn bind_widget(component: &mut WidgetComponent, view: &AssetView) {
     }
 }
 
+#[cfg(feature = "gpu")]
 fn bind_image(component: &mut WidgetComponent, view: &AssetView) {
     for path in image_paths(component) {
         if helio_component::texture_assets::texture_asset_id_of(&path) != view.id {
@@ -625,6 +626,7 @@ fn bind_image(component: &mut WidgetComponent, view: &AssetView) {
 /// Registers how a widget component takes in its loaded widget and images.
 pub(crate) fn register_bindings() {
     pulsar_scenedb::register_binding::<WidgetComponent>(WIDGET_ASSET_KIND, bind_widget);
+    #[cfg(feature = "gpu")]
     pulsar_scenedb::register_binding::<WidgetComponent>(
         helio_component::texture_assets::TEXTURE_ASSET_KIND,
         bind_image,

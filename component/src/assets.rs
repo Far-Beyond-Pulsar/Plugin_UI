@@ -201,6 +201,7 @@ pub fn cook(
             return;
         };
         // A live texture is no file: the packer has nothing to ship.
+        #[cfg(feature = "gpu")]
         if helio_component::live_textures::name_of(text).is_some() {
             return;
         }
