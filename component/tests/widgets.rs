@@ -14,7 +14,7 @@ use pulsar_world_registry::pulsar_scene_model::{Parent, Visibility};
 use serde_json::json;
 use widget_asset::display::PreviewState;
 use widget_asset::model::schema::{Kind, ValueClass};
-use widget_asset::model::{Asset, Vec2, WidgetAsset};
+use widget_asset::model::{Asset, ParameterId, Vec2, WidgetAsset};
 use widget_component::events::ButtonPhase;
 use widget_component::interaction::{self, Pointer};
 use widget_component::runtime::{ensure_runtime, PointerCamera, WidgetRuntime};
@@ -491,4 +491,132 @@ fn a_widget_that_instances_another_loads_it_and_cooks_with_its_files() {
     assert_eq!(cooked.dependencies, vec!["ui/coin.png".to_string()]);
     let text = String::from_utf8(cooked.files[0].bytes.clone()).expect("utf-8");
     assert!(text.contains("\"assets/ui/coin.png\""), "{text}");
+}
+
+/// What a generated script node holds for a parameter: its permanent id, and
+/// the widget it belongs to.
+fn reference(widget: &WidgetAsset, name: &str) -> String {
+    let parameter = widget.parameter_named(name).expect("parameter");
+    ParameterId {
+        id: parameter.id,
+        widget: Some(widget.id.as_str()),
+    }
+    .to_string()
+}
+
+fn value(world: &World, entity: Entity, name: &str, class: ValueClass) -> serde_json::Value {
+    world
+        .get::<WidgetComponent>(entity)
+        .expect("component")
+        .parameter_value(name, class)
+}
+
+#[test]
+fn a_parameter_is_set_and_read_by_its_id_across_a_rename() {
+    let mut world = World::new();
+    let widget = hud();
+    let path = write("hud_ids.widget", &widget);
+    let entity = spawn(&mut world, &path, [0.0; 3]);
+    let score = reference(&widget, "score");
+    set_text(&mut world, entity, &score, "7");
+    assert_eq!(value(&world, entity, &score, ValueClass::Text), json!("7"));
+    assert_eq!(value(&world, entity, "score", ValueClass::Text), json!("7"));
+    let stored = world
+        .get::<WidgetComponent>(entity)
+        .expect("component")
+        .parameters
+        .clone();
+    assert_eq!(stored.keys().collect::<Vec<_>>(), ["score"], "by name");
+
+    // The parameter is renamed: the same reference still drives it.
+    let mut renamed = widget.clone();
+    for parameter in &mut renamed.parameters {
+        if parameter.name == "score" {
+            parameter.name = "points".into();
+        }
+    }
+    let path = write("hud_ids_renamed.widget", &renamed);
+    let entity = spawn(&mut world, &path, [0.0; 3]);
+    set_text(&mut world, entity, &score, "9");
+    assert_eq!(value(&world, entity, "points", ValueClass::Text), json!("9"));
+
+    // A value the parameter already has writes nothing.
+    let runtime = ensure_runtime(&mut world).expect("widgets");
+    let before = frame(&runtime, &world).expect("a frame");
+    set_text(&mut world, entity, &score, "9");
+    let after = frame(&runtime, &world).expect("a frame");
+    assert!(Arc::ptr_eq(&before, &after));
+}
+
+#[test]
+fn a_value_set_by_id_before_the_widget_loads_is_resolved_when_it_does() {
+    let mut world = World::new();
+    let widget = hud();
+    let path = write("hud_early.widget", &widget);
+    let score = reference(&widget, "score");
+    let entity = world.spawn();
+    world.insert(
+        entity,
+        pulsar_world_registry::pulsar_scene_model::Transform::new(TransformValue::default()),
+    );
+    world.insert(
+        entity,
+        WidgetComponent {
+            enabled: true,
+            widget_asset: path.as_str().into(),
+            ..Default::default()
+        },
+    );
+    set_text(&mut world, entity, &score, "31");
+    assert_eq!(value(&world, entity, &score, ValueClass::Text), json!("31"));
+    load(&mut world, entity);
+    assert_eq!(value(&world, entity, "score", ValueClass::Text), json!("31"));
+    // The next set writes it under the name and drops what was held by id.
+    set_text(&mut world, entity, &score, "32");
+    let stored = world
+        .get::<WidgetComponent>(entity)
+        .expect("component")
+        .parameters
+        .clone();
+    assert_eq!(stored.keys().collect::<Vec<_>>(), ["score"]);
+    assert_eq!(value(&world, entity, "score", ValueClass::Text), json!("32"));
+}
+
+#[test]
+fn an_id_the_widget_no_longer_has_is_reported_once_and_changes_nothing() {
+    let mut world = World::new();
+    let widget = hud();
+    let score = reference(&widget, "score");
+    let other = reference(&hud(), "health");
+    let mut removed = widget.clone();
+    let id = removed.parameter_named("score").expect("parameter").id;
+    removed.remove_parameter(id);
+    let path = write("hud_removed.widget", &removed);
+    let entity = spawn(&mut world, &path, [0.0; 3]);
+    for _ in 0..3 {
+        set_text(&mut world, entity, &score, "1");
+        // A parameter of another widget is not this one's, whatever its id.
+        WidgetComponent::set_parameter(
+            &mut world,
+            entity,
+            &other,
+            ValueClass::Float,
+            json!(1.0),
+        )
+        .expect("set");
+    }
+    let titles = report::titles();
+    let about = |needle: &str| {
+        titles
+            .iter()
+            .filter(|t| t.contains("hud_removed.widget") && t.contains(needle))
+            .count()
+    };
+    assert_eq!(about(&score), 1, "{titles:?}");
+    assert_eq!(about(&other), 1, "{titles:?}");
+    assert!(world
+        .get::<WidgetComponent>(entity)
+        .expect("component")
+        .parameters
+        .is_empty());
 }
