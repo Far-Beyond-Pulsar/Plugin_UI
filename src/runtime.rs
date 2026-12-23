@@ -4,8 +4,9 @@
 use engine_backend::scene::{ClassSpec, ComponentsBuilder};
 use engine_backend::scene::game_hooks::GameSessionRegistration;
 use helio_component::asset_component::{AssetLoaderRegistration, AssetReloadRegistration};
-use pulsar_world_registry::System;
+#[cfg(feature = "gpu")]
 use pulsar_world_registry::systems::COMPONENTS;
+use pulsar_world_registry::System;
 use widget_component::WidgetComponent;
 
 /// The `.widget` files' kind for hot reload.
