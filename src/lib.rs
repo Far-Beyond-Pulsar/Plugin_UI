@@ -30,6 +30,8 @@ pub use widget_component;
 mod event_source;
 /// The plugin's example widgets, served as `examples/` in its folder.
 mod examples;
+#[cfg(feature = "gpu")]
+mod rendering;
 pub mod runtime;
 
 #[cfg(feature = "editor")]

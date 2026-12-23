@@ -9,6 +9,15 @@ crate-type = ["cdylib", "rlib"]
 name = "ui_editor_plugin"
 
 [features]
+default = ["gpu"]
+# What draws the plugin's components. A dedicated server builds the plugin
+# without it: the components are there, with nothing to show them.
+gpu = [
+    "widget_component/gpu",
+    "helio_component/gpu",
+    "pulsar_scenedb/gpu",
+    "engine_backend/render",
+]
 # The plugin as a library of its own, loaded by the editor from plugins/editor:
 # cargo build -p <this package> --release --features dll
 dll = ["editor", "plugin_editor_api/shared-dylibs"]
@@ -17,16 +26,16 @@ dll = ["editor", "plugin_editor_api/shared-dylibs"]
 builtin = []
 # The widget editor (GPUI): the .widget file type and its editor. A game links
 # the crate without it.
-editor = ["dep:gpui-ce", "dep:image", "dep:ui", "dep:rust-i18n", "dep:ui_common", "dep:editor_task_queue", "dep:plugin_manager", "plugin_editor_api/editor", "widget_component/editor"]
+editor = ["gpu", "dep:gpui-ce", "dep:image", "dep:ui", "dep:rust-i18n", "dep:ui_common", "dep:editor_task_queue", "dep:plugin_manager", "plugin_editor_api/editor", "widget_component/editor"]
 
 [dependencies]
 widget_asset = { workspace = true }
-widget_component = { workspace = true }
+widget_component = { path = "component", default-features = false }
 # The plugin gate and the builder its registrations go through.
 pulsar_plugins = { workspace = true }
 pulsar_world_registry = { workspace = true }
 pulsar_scenedb = { workspace = true }
-engine_backend = { path = "../../../crates/core/engine_backend", default-features = false, features = ["render"] }
+engine_backend = { path = "../../../crates/core/engine_backend", default-features = false }
 engine_fs = { workspace = true }
 helio_component = { workspace = true }
 pulsar_settings = { workspace = true }
