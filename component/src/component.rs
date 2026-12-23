@@ -12,13 +12,13 @@ use std::sync::Arc;
 
 use engine_class_derive::{component_events, engine_class, world_component};
 use pulsar_reflection::{ReflectError, ReflectResult};
-use pulsar_scenedb::{component_methods, AssetId, AssetView, Entity, World};
-use serde_json::{json, Value as Json};
+use pulsar_scenedb::{AssetId, AssetView, Entity, World, component_methods};
+use serde_json::{Value as Json, json};
 use widget_asset::model::geom::Color;
 use widget_asset::model::schema::ValueClass;
 use widget_asset::model::{Parameter, ParameterId, WidgetAsset};
 
-use crate::assets::{widget_asset_id, LoadedWidget, WIDGET_ASSET_KIND};
+use crate::assets::{LoadedWidget, WIDGET_ASSET_KIND, widget_asset_id};
 
 /// The class name scripts and level files use.
 pub const WIDGET_CLASS_NAME: &str = "WidgetComponent";
@@ -657,6 +657,7 @@ fn bind_widget(component: &mut WidgetComponent, view: &AssetView) {
     }
 }
 
+#[cfg(feature = "gpu")]
 fn bind_image(component: &mut WidgetComponent, view: &AssetView) {
     for path in image_paths(component) {
         if helio_component::texture_assets::texture_asset_id_of(&path) != view.id {
@@ -672,6 +673,7 @@ fn bind_image(component: &mut WidgetComponent, view: &AssetView) {
 /// Registers how a widget component takes in its loaded widget and images.
 pub(crate) fn register_bindings() {
     pulsar_scenedb::register_binding::<WidgetComponent>(WIDGET_ASSET_KIND, bind_widget);
+    #[cfg(feature = "gpu")]
     pulsar_scenedb::register_binding::<WidgetComponent>(
         helio_component::texture_assets::TEXTURE_ASSET_KIND,
         bind_image,

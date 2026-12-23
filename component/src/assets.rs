@@ -11,11 +11,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde_json::{json, Value as Json};
+use serde_json::{Value as Json, json};
 use widget_asset::library::Library;
 use widget_asset::model::schema::{Kind, ValueClass};
-use widget_asset::model::{Asset, AssetPath, Node, WidgetAsset, WidgetId};
 use widget_asset::model::validate::WidgetSource;
+use widget_asset::model::{Asset, AssetPath, Node, WidgetAsset, WidgetId};
 
 /// The SceneDB asset kind of widgets.
 pub const WIDGET_ASSET_KIND: &str = "widget";
@@ -136,12 +136,10 @@ pub fn widget_asset_id(path: &str) -> pulsar_scenedb::AssetId {
     // is made (SceneDB replaces a repeated registration).
     static BINDINGS: std::sync::Once = std::sync::Once::new();
     BINDINGS.call_once(crate::component::register_bindings);
-    helio_component::asset_component::asset_source(path).map_or(
-        pulsar_scenedb::AssetId::ZERO,
-        |source| {
+    helio_component::asset_component::asset_source(path)
+        .map_or(pulsar_scenedb::AssetId::ZERO, |source| {
             helio_component::asset_component::declared_asset_id(WIDGET_ASSET_KIND, &source)
-        },
-    )
+        })
 }
 
 /// A changed `.widget` file reloads its asset.
@@ -201,6 +199,7 @@ pub fn cook(
             return;
         };
         // A live texture is no file: the packer has nothing to ship.
+        #[cfg(feature = "gpu")]
         if helio_component::live_textures::name_of(text).is_some() {
             return;
         }
