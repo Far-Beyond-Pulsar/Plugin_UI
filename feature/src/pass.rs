@@ -41,6 +41,7 @@ impl SharedAtlas {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&Default::default());
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -431,7 +432,7 @@ impl UiPass {
                 mapped_at_creation: false,
             }),
             shown_globals: None,
-            linear_output: target.is_srgb(),
+            linear_output: target.has_srgb_suffix(),
             primitives: primitive_buffer(device, FIRST_PRIMITIVES),
             capacity: FIRST_PRIMITIVES,
             heap: Heap::default(),
