@@ -6,7 +6,7 @@ The `.widget` asset and a WYSIWYG editor for building user interfaces.
 
 A widget is a tree of nodes: **panels** that arrange children (canvas, vertical/horizontal box,
 overlay, grid, wrap box, scroll box, size box, scale box, border), **leaves** that draw something
-(text, image, button, check box, slider, progress bar, text input, combo box, spacer), a **named
+(text, image, button, check box, slider, progress bar, ring progress, text input, combo box, spacer), a **named
 slot** (a hole users of the widget can fill) and **widget** nodes, which are *other widgets*.
 
 Widgets refer to each other by **id**, a UUID stored inside the file (`"id"`). Never by name or

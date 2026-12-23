@@ -6,6 +6,7 @@
 //! canvas paints with GPUI; a game would paint with its own renderer). The
 //! same list answers "what did this draw" in tests.
 
+use crate::arc::{Arc, Ring, Segment};
 use crate::layout::{self, draw_order, is_drawn, panels};
 use crate::model::geom::{Color, Rect, Vec2};
 use crate::model::schema::Kind;
@@ -126,6 +127,18 @@ pub enum Cmd {
         center: Vec2,
         size: f32,
         color: Color,
+    },
+    /// A piece of a ring: its track, and over it what is filled.
+    Arc {
+        center: Vec2,
+        /// Radius of the middle of the band.
+        radius: f32,
+        thickness: f32,
+        track: Arc,
+        fill: Option<Arc>,
+        round: bool,
+        fill_color: Color,
+        track_color: Color,
     },
     /// A dashed outline with a label, drawn where something is missing.
     Placeholder {
@@ -258,6 +271,7 @@ fn paint(
         Kind::CheckBox => paint_check_box(node, rect, k, alpha, out),
         Kind::Slider => paint_slider(node, rect, k, alpha, out),
         Kind::ProgressBar => paint_progress(node, rect, k, alpha, o, out),
+        Kind::RingProgress => paint_ring(node, rect, k, alpha, out),
         Kind::TextInput => paint_text_input(node, rect, k, alpha, out),
         Kind::ComboBox => paint_combo(node, rect, k, alpha, out),
         Kind::Instance => {
@@ -669,6 +683,38 @@ fn paint_progress(
     }
 }
 
+/// The largest ring that fits `rect`, one command a segment.
+fn paint_ring(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec<Cmd>) {
+    let v = node.view();
+    let outer = rect.w.min(rect.h) * 0.5;
+    let thickness = (v.f32("thickness") * k).min(outer);
+    let ring = Ring {
+        radius: outer - thickness * 0.5,
+        thickness,
+        start: v.f32("start_angle").to_radians(),
+        sweep: v.f32("sweep_angle").to_radians(),
+        counter_clockwise: v.choice("direction") == "counter_clockwise",
+        fraction: v.f32("percent"),
+        segments: v.i32("segments").clamp(1, 256) as u32,
+        gap: v.f32("segment_gap").to_radians(),
+        round: v.choice("caps") == "round",
+    };
+    let fill_color = v.color("fill_color").faded(alpha);
+    let track_color = v.color("back_color").faded(alpha);
+    for Segment { track, fill } in ring.segments() {
+        out.push(Cmd::Arc {
+            center: rect.center(),
+            radius: ring.radius,
+            thickness,
+            track,
+            fill,
+            round: ring.round,
+            fill_color,
+            track_color,
+        });
+    }
+}
+
 fn field_frame(
     v: &crate::model::node::View<'_>,
     rect: Rect,
@@ -1039,6 +1085,38 @@ mod tests {
             })
             .collect();
         assert_eq!(widths, vec![200.0, 50.0]);
+    }
+
+    #[test]
+    fn a_ring_fits_its_box_and_shows_its_percent() {
+        let mut w = WidgetAsset::new();
+        let root = w.root.id;
+        let r = add(&mut w, root, Kind::RingProgress, "R", [0.0, 0.0, 200.0, 100.0]);
+        for (key, value) in [
+            ("percent", json!(0.5)),
+            ("segments", json!(4)),
+            ("thickness", json!(10.0)),
+        ] {
+            w.node_mut(r).unwrap().set_prop(key, value);
+        }
+        let cmds = build(&laid(&w), &DisplayOptions::default());
+        let filled: Vec<bool> = cmds
+            .iter()
+            .map(|c| match c {
+                Cmd::Arc {
+                    center,
+                    radius,
+                    thickness,
+                    fill,
+                    ..
+                } => {
+                    assert_eq!((*center, *radius, *thickness), (Vec2::new(100.0, 50.0), 45.0, 10.0));
+                    fill.is_some()
+                }
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(filled, [true, true, false, false]);
     }
 
     #[test]

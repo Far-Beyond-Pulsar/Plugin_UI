@@ -23,6 +23,7 @@ use glam::{DMat4, DVec3, Vec3};
 use helio_ui_api::{UiBatch, UiFrame, UiLayer, UiPlacement, UiPlacements};
 use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::owner_of;
+use pulsar_world_registry::pulsar_scene_model::drawn_view::DrawnView;
 use pulsar_world_registry::pulsar_scene_model::hierarchy_transform::world_matrix_of;
 use pulsar_world_registry::pulsar_scene_model::shown::is_shown;
 use pulsar_world_registry::pulsar_scene_model::{Parent, Transform, Visibility};
@@ -71,6 +72,12 @@ const PAINT_ONLY: &[&str] = &[
     "opacity",
     "tint",
     "percent",
+    "start_angle",
+    "sweep_angle",
+    "direction",
+    "segments",
+    "segment_gap",
+    "caps",
     "value",
     "checked",
     "normal_color",
@@ -117,6 +124,9 @@ pub struct Placing {
     pub position: [f32; 2],
     pub size: [f32; 2],
     pub scale: f32,
+    /// On screen, at the object's place in the picture.
+    pub follow: bool,
+    pub keep_on_screen: bool,
     pub world_width: f32,
     pub face_camera: bool,
     pub constant_screen_size: bool,
@@ -132,14 +142,21 @@ impl Placing {
             position: c.screen_position,
             size: c.screen_size,
             scale: c.screen_scale,
+            follow: c.follow_object && !c.world_space,
+            keep_on_screen: c.keep_on_screen,
             world_width: c.world_width,
             face_camera: c.face_camera,
             constant_screen_size: c.constant_screen_size,
         }
     }
+
+    /// Whether where the object is matters.
+    fn needs_pose(&self) -> bool {
+        self.world_space || self.follow
+    }
 }
 
-/// Where a world widget is: its centre and axes in the world.
+/// Where a widget's object is: its centre and axes in the world.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Pose {
     pub centre: DVec3,
@@ -212,6 +229,9 @@ pub struct ViewItem {
 pub struct View {
     pub items: HashMap<Entity, ViewItem>,
     pub layer: Arc<UiLayer>,
+    /// Where the picture shows the objects of the widgets that follow one, in
+    /// output pixels; a hidden widget has none.
+    followed: HashMap<Entity, Vec2>,
     /// The scene revision and atlas epoch the layer was built at.
     built: Option<(u64, u64)>,
     last_used: u64,
@@ -239,7 +259,7 @@ struct Cursors {
     widgets: ChangeCursor,
     visibility: ChangeCursor,
     parents: ChangeCursor,
-    /// Opened while there are world widgets.
+    /// Opened while there are widgets that go by their object.
     placed: Option<(ChangeCursor, ChangeCursor)>,
     scratch: Vec<ComponentChange>,
 }
@@ -301,9 +321,9 @@ impl WidgetScene {
         self.next
     }
 
-    /// Whether any world widget exists.
-    fn has_world(&self) -> bool {
-        self.instances.values().any(|i| i.placing.world_space)
+    /// Whether any widget is where its object is.
+    fn has_placed(&self) -> bool {
+        self.instances.values().any(|i| i.placing.needs_pose())
     }
 
     /// Take in what changed in `world` since the last call.
@@ -341,8 +361,8 @@ impl WidgetScene {
             }
         }
 
-        // Transforms are followed only while a widget stands in the world.
-        if self.has_world() {
+        // Transforms are followed only while a widget goes by its object.
+        if self.has_placed() {
             let moved = match &mut cursors.placed {
                 Some((transforms, parents)) => {
                     let a = changes(world, transforms, &mut cursors.scratch)
@@ -403,13 +423,17 @@ impl WidgetScene {
 
     fn refresh_poses(&mut self, world: &World) {
         for (entity, instance) in &mut self.instances {
-            if !instance.placing.world_space {
+            if !instance.placing.needs_pose() {
                 continue;
             }
             let pose = pose_of(world, *entity);
             if pose != instance.pose {
                 instance.pose = pose;
-                self.placement_revision += 1;
+                // Only world widgets have a placement row; a view looks up
+                // where the others are itself.
+                if instance.placing.world_space {
+                    self.placement_revision += 1;
+                }
             }
         }
     }
@@ -435,7 +459,7 @@ impl WidgetScene {
             });
             let key = self.next();
             let pose = placing
-                .world_space
+                .needs_pose()
                 .then(|| pose_of(world, entity))
                 .flatten();
             let instance = Instance {
@@ -460,7 +484,7 @@ impl WidgetScene {
         };
         let mut changed = false;
         if instance.placing != placing {
-            if placing.world_space && !instance.placing.world_space {
+            if placing.needs_pose() && !instance.placing.needs_pose() {
                 instance.pose = pose_of(world, entity);
             }
             instance.placing = placing;
@@ -522,13 +546,42 @@ impl WidgetScene {
         }
     }
 
+    /// Look up where `drawn` shows the followed objects, in whole pixels;
+    /// returns whether any differs from what `view` was built with.
+    fn follow(instances: &HashMap<Entity, Instance>, view: &mut View, drawn: Option<&DrawnView>) -> bool {
+        let mut moved = false;
+        let mut seen = 0;
+        for (entity, instance) in instances.iter().filter(|(_, i)| i.placing.follow) {
+            let Some(at) = followed_point(instance, drawn) else {
+                continue;
+            };
+            seen += 1;
+            moved |= view.followed.insert(*entity, at) != Some(at);
+        }
+        if seen != view.followed.len() {
+            view.followed.retain(|entity, _| {
+                instances
+                    .get(entity)
+                    .is_some_and(|i| i.placing.follow && followed_point(i, drawn).is_some())
+            });
+            moved = true;
+        }
+        moved
+    }
+
     /// Bring the screen layer for an output of `size` pixels up to date.
-    pub fn build_screen(&mut self, size: [u32; 2], images: ImageSlots<'_>) -> Arc<UiLayer> {
+    /// `drawn`: where its picture shows the world, for the widgets that follow
+    /// an object (hidden without it).
+    pub fn build_screen(&mut self, size: [u32; 2], drawn: Option<&DrawnView>, images: ImageSlots<'_>) -> Arc<UiLayer> {
         self.clock += 1;
         // Nothing changed: no work, no allocation.
         let epoch = crate::text_system().atlas().epoch();
         let revision = self.revision;
         if let Some(view) = self.screen_views.get_mut(&size) {
+            if Self::follow(&self.instances, view, drawn) {
+                // Out of date; the epoch still says whether glyphs were evicted.
+                view.built = view.built.map(|(_, epoch)| (u64::MAX, epoch));
+            }
             if view.built == Some((revision, epoch)) {
                 view.last_used = self.clock;
                 return view.layer.clone();
@@ -545,7 +598,11 @@ impl WidgetScene {
                 self.published.remove(&oldest);
             }
         }
-        let mut view = self.screen_views.remove(&size).unwrap_or_default();
+        let mut view = self.screen_views.remove(&size).unwrap_or_else(|| {
+            let mut view = View::default();
+            Self::follow(&self.instances, &mut view, drawn);
+            view
+        });
         view.last_used = self.clock;
         self.build(&mut view, Some(size), images);
         let layer = view.layer.clone();
@@ -582,11 +639,16 @@ impl WidgetScene {
             if instance.placing.world_space != world || !instance.is_shown() {
                 continue;
             }
+            let at = view.followed.get(entity).copied();
+            if instance.placing.follow && at.is_none() {
+                continue;
+            }
             update_item(
                 view,
                 *entity,
                 instance,
                 size,
+                at,
                 evicted,
                 images,
                 &mut self.stats,
@@ -634,12 +696,14 @@ impl WidgetScene {
     }
 
     /// The frame to draw on an output of `size` pixels whose frame origin is
-    /// `origin`: the same `Arc` while nothing changed. `None` while there is
+    /// `origin` and whose picture shows the world as `drawn` says: the same `Arc`
+    /// while nothing changed. `None` while there is
     /// no widget at all.
     pub fn frame(
         &mut self,
         size: [u32; 2],
         origin: DVec3,
+        drawn: Option<&DrawnView>,
         images: ImageSlots<'_>,
     ) -> Option<Arc<UiFrame>> {
         if self.instances.is_empty() {
@@ -648,7 +712,7 @@ impl WidgetScene {
             self.world_view = View::default();
             return None;
         }
-        let screen = self.build_screen(size, images);
+        let screen = self.build_screen(size, drawn, images);
         let world = self.build_world(images);
         let mut published = self.published.remove(&size).unwrap_or_default();
         let at = (self.placement_revision, origin);
@@ -793,11 +857,39 @@ fn apply(node: &mut ResolvedNode, param: ParamId, value: &Json, text: &dyn TextM
     dirty
 }
 
-/// The layout size and mapping of `instance` in a view.
+/// Where the picture shows the object `instance` follows, in whole output
+/// pixels (so its text keeps the glyph images it has); `None` while the widget
+/// is hidden with it.
+fn followed_point(instance: &Instance, drawn: Option<&DrawnView>) -> Option<Vec2> {
+    let drawn = drawn?;
+    let mut seen = drawn.project(instance.pose?.centre);
+    if !seen.in_front {
+        if !instance.placing.keep_on_screen {
+            return None;
+        }
+        // Behind the camera only the side is known: out to the edge on it, and
+        // to the bottom for what is straight behind.
+        let from_centre = seen.position - 0.5;
+        let reach = from_centre.abs().max_element();
+        seen.position = if reach > 1.0e-3 {
+            from_centre * (0.5 / reach).max(1.0) + 0.5
+        } else {
+            glam::Vec2::new(0.5, 1.0)
+        };
+    }
+    // Far outside the picture is all the same place.
+    let limit = 1.0e5;
+    let at = drawn.pixels(&seen).round().clamp(glam::Vec2::splat(-limit), glam::Vec2::splat(limit));
+    Some(Vec2::new(at.x, at.y))
+}
+
+/// The layout size and mapping of `instance` in a view. `at`: where on it the
+/// object the widget follows is, in output pixels.
 fn layout_of(
     instance: &Instance,
     design: Vec2,
     size: Option<[u32; 2]>,
+    at: Option<Vec2>,
     scaling: ScreenScaling,
 ) -> (Vec2, Mapping) {
     let placing = &instance.placing;
@@ -815,19 +907,25 @@ fn layout_of(
     // One scale for both axes, fitted as the project says.
     let scale = (scaling.pixels_per_unit(design, output) * placing.scale).max(0.01);
     let viewport = Vec2::new(output[0] as f32 / scale, output[1] as f32 / scale);
-    let width = if placing.size[0] > 0.0 {
-        placing.size[0]
-    } else {
-        viewport.x
-    };
-    let height = if placing.size[1] > 0.0 {
-        placing.size[1]
-    } else {
-        viewport.y
+    let unset = if at.is_some() { design } else { viewport };
+    let or_unset = |size: f32, unset: f32| if size > 0.0 { size } else { unset };
+    let width = or_unset(placing.size[0], unset.x);
+    let height = or_unset(placing.size[1], unset.y);
+    let along = |axis: usize, viewport: f32, size: f32, at: Option<f32>| {
+        let Some(at) = at else {
+            return placing.anchor[axis] * (viewport - size) + placing.position[axis];
+        };
+        let start = at / scale - placing.anchor[axis] * size + placing.position[axis];
+        if placing.keep_on_screen {
+            // A widget larger than the picture keeps its start in it.
+            start.min(viewport - size).max(0.0)
+        } else {
+            start
+        }
     };
     let origin = Vec2::new(
-        placing.anchor[0] * (viewport.x - width) + placing.position[0],
-        placing.anchor[1] * (viewport.y - height) + placing.position[1],
+        along(0, viewport.x, width, at.map(|p| p.x)),
+        along(1, viewport.y, height, at.map(|p| p.y)),
     );
     (
         Vec2::new(width, height),
@@ -846,6 +944,7 @@ fn update_item(
     entity: Entity,
     instance: &Instance,
     size: Option<[u32; 2]>,
+    at: Option<Vec2>,
     evicted: bool,
     images: ImageSlots<'_>,
     stats: &mut Stats,
@@ -856,7 +955,7 @@ fn update_item(
     };
     let text = crate::text_system();
     let design = widget.asset.design_size;
-    let (layout_size, mapping) = layout_of(instance, design, size, scaling);
+    let (layout_size, mapping) = layout_of(instance, design, size, at, scaling);
     let fresh = view
         .items
         .get(&entity)

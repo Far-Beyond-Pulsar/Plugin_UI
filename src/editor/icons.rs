@@ -23,6 +23,7 @@ pub fn kind_icon(kind: Kind) -> IconName {
         Kind::CheckBox => IconName::CheckSquare,
         Kind::Slider => IconName::ControlSlider,
         Kind::ProgressBar => IconName::Activity,
+        Kind::RingProgress => IconName::PercentageCircle,
         Kind::TextInput => IconName::InputField,
         Kind::ComboBox => IconName::ChevronsUpDown,
         Kind::Spacer => IconName::ResizeCorner,

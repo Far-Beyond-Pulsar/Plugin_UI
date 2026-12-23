@@ -33,11 +33,18 @@ pub const KIND_GLYPH: u32 = 4;
 pub const KIND_FIELD_GLYPH: u32 = 5;
 /// A round-capped line from `uv.xy` to `uv.zw`, `border_softness[0]` wide.
 pub const KIND_STROKE: u32 = 6;
+/// A piece of a ring about `uv.xy`: the band `border_softness[0]` thick around
+/// the radius `uv.z`. `params` holds two arcs, the track and the fill over it,
+/// each as its middle (radians clockwise from the top) and half its aperture:
+/// pi is the whole circle, a negative one nothing.
+pub const KIND_ARC: u32 = 7;
 pub const KIND_MASK: u32 = 0xff;
 
 pub const FLAG_LINEAR_GRADIENT: u32 = 1 << 8;
 pub const FLAG_RADIAL_GRADIENT: u32 = 1 << 9;
 pub const FLAG_MIDDLE_STOP: u32 = 1 << 10;
+/// The ends of an arc are round, reaching past them by half its thickness.
+pub const FLAG_ROUND_CAPS: u32 = 1 << 11;
 
 /// An image with no texture yet.
 pub const NO_TEXTURE: u32 = u32::MAX;
@@ -52,7 +59,7 @@ pub struct UiPrimitive {
     /// Corner radii: top-left, top-right, bottom-right, bottom-left.
     pub radii: [f32; 4],
     /// Images: `u0, v0, u1, v1` in 0..1. Glyphs: atlas texels. Strokes: the
-    /// two end points.
+    /// two end points. Arcs: centre and radius.
     pub uv: [f32; 4],
     /// The clip box `x0, y0, x1, y1`, after the transform.
     pub clip: [f32; 4],
@@ -61,14 +68,14 @@ pub struct UiPrimitive {
     pub transform: [f32; 4],
     pub translation: [f32; 2],
     /// Border width (outline width for a field glyph, line width for a
-    /// stroke), in layout units, and blur radius (shadows).
+    /// stroke or an arc), in layout units, and blur radius (shadows).
     pub border_softness: [f32; 2],
     /// Straight-alpha sRGB, `0xAABBGGRR`: the fill's first stop (or the
-    /// colour or tint), the middle stop, the last stop, the border or
-    /// outline.
+    /// colour or tint), the middle stop, the last stop, the border,
+    /// outline or an arc's track.
     pub colors: [u32; 4],
     /// Gradient angle in radians, middle stop position, dash length, and the
-    /// distance field's layout units per atlas texel.
+    /// distance field's layout units per atlas texel. Arcs: see [`KIND_ARC`].
     pub params: [f32; 4],
     /// Kind and flags; texture slot; world widget placement row; unused.
     pub info: [u32; 4],

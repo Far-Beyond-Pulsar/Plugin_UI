@@ -8,7 +8,9 @@
 //! | [`resolve`] | expanding instances and parameters into the tree that is drawn |
 //! | [`layout`] | measure and arrange |
 //! | [`display`] | the drawing commands, and hit testing |
+//! | [`arc`] | where a ring progress's track and fill are |
 
+pub mod arc;
 pub mod display;
 pub mod layout;
 pub mod library;
