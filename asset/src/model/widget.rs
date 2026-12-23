@@ -124,6 +124,40 @@ impl Parameter {
     }
 }
 
+/// A parameter named by its permanent id: `#<id>`, or `#<id>@<widget id>`
+/// for one of a particular widget. Renaming the parameter keeps both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParameterId<'a> {
+    pub id: ParamId,
+    /// The widget the parameter belongs to, when the reference says.
+    pub widget: Option<&'a str>,
+}
+
+impl<'a> ParameterId<'a> {
+    /// `None` when `reference` is not an id reference (it is a name).
+    pub fn parse(reference: &'a str) -> Option<Self> {
+        let rest = reference.strip_prefix('#')?;
+        let (id, widget) = match rest.split_once('@') {
+            Some((id, widget)) => (id, Some(widget)),
+            None => (rest, None),
+        };
+        Some(Self {
+            id: ParamId(id.parse().ok()?),
+            widget,
+        })
+    }
+}
+
+impl std::fmt::Display for ParameterId<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "#{}", self.id.0)?;
+        match self.widget {
+            Some(widget) => write!(f, "@{widget}"),
+            None => Ok(()),
+        }
+    }
+}
+
 /// A widget: a tree of nodes, the size it is designed for, and its parameters.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WidgetAsset {
@@ -188,6 +222,18 @@ impl WidgetAsset {
 
     pub fn parameter_named(&self, name: &str) -> Option<&Parameter> {
         self.parameters.iter().find(|p| p.name == name)
+    }
+
+    /// The parameter a script names: by permanent id ([`ParameterId`]) or by
+    /// name. An id of another widget names nothing here.
+    pub fn parameter_ref(&self, reference: &str) -> Option<&Parameter> {
+        match ParameterId::parse(reference) {
+            Some(by_id) => match by_id.widget {
+                Some(widget) if widget != self.id.as_str() => None,
+                _ => self.parameter(by_id.id),
+            },
+            None => self.parameter_named(reference),
+        }
     }
 
     /// The names of this widget's named slots, in tree order.
