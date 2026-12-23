@@ -31,8 +31,8 @@ pub mod runtime;
 pub mod scaling;
 
 pub use component::{
-    register_texture_settings, seed_new, WidgetAction, WidgetAssetPath, WidgetComponent,
-    WidgetParams, WIDGET_CLASS_NAME,
+    WIDGET_CLASS_NAME, WidgetAction, WidgetAssetPath, WidgetComponent, WidgetParams,
+    register_texture_settings, seed_new,
 };
 
 #[cfg(feature = "gpu")]
@@ -53,4 +53,3 @@ pub fn text_system() -> &'static Arc<widget_text::TextSystem> {
 pub fn render_features() -> helio_feature_api::FeatureSet {
     helio_feature_api::FeatureSet::new().with(helio_pass_ui::UiFeature)
 }
-

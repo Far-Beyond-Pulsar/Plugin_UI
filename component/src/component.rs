@@ -11,12 +11,12 @@ use std::sync::Arc;
 
 use engine_class_derive::{component_events, engine_class, world_component};
 use pulsar_reflection::{ReflectError, ReflectResult};
-use pulsar_scenedb::{component_methods, AssetId, AssetView, Entity, World};
-use serde_json::{json, Value as Json};
+use pulsar_scenedb::{AssetId, AssetView, Entity, World, component_methods};
+use serde_json::{Value as Json, json};
 use widget_asset::model::geom::Color;
 use widget_asset::model::schema::ValueClass;
 
-use crate::assets::{widget_asset_id, LoadedWidget, WIDGET_ASSET_KIND};
+use crate::assets::{LoadedWidget, WIDGET_ASSET_KIND, widget_asset_id};
 
 /// The class name scripts and level files use.
 pub const WIDGET_CLASS_NAME: &str = "WidgetComponent";

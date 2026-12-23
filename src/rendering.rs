@@ -2,8 +2,8 @@
 //! dedicated server is built without it.
 
 use engine_backend::scene::game_hooks::PointerClaimRegistration;
-use engine_backend::subsystems::render::RenderFeatureRegistration;
 use engine_backend::subsystems::render::helio_renderer::RenderHostPartRegistration;
+use engine_backend::subsystems::render::RenderFeatureRegistration;
 
 pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
     // The screen and world widget passes (display slot, output resolution).
