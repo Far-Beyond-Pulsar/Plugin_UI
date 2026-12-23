@@ -183,7 +183,10 @@ impl Instance {
             .parameters
             .iter()
             .map(|p| {
-                let set = self.parameters.get(&p.name).and_then(|v| p.class.coerce(v));
+                let set = self
+                    .parameters
+                    .value_of(asset, p)
+                    .and_then(|v| p.class.coerce(v));
                 (p.id, set.unwrap_or_else(|| p.default.clone()))
             })
             .collect()
@@ -709,7 +712,7 @@ fn check_parameters(instance: &Instance) {
     };
     let path = &instance.asset_path;
     for (name, value) in instance.parameters.iter() {
-        let problem = match widget.asset.parameter_named(name) {
+        let problem = match widget.asset.parameter_ref(name) {
             None => Message::new(
                 "UiEditor.Problem.NoSuchParameter",
                 "the widget has no such parameter",
@@ -890,7 +893,7 @@ fn update_item(
     }
     if !fresh {
         for parameter in &widget.asset.parameters {
-            let set = instance.parameters.get(&parameter.name);
+            let set = instance.parameters.value_of(&widget.asset, parameter);
             let value = set
                 .and_then(|v| parameter.class.coerce(v))
                 .unwrap_or_else(|| parameter.default.clone());

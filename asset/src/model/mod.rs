@@ -18,7 +18,7 @@ pub use id::{AssetPath, NodeId, ParamId, WidgetId};
 pub use node::{Arg, Instance, Node, Props};
 use pulsar_findings::Message;
 pub use schema::{Kind, SlotKind, ValueClass};
-pub use widget::{Parameter, Target, WidgetAsset};
+pub use widget::{Parameter, ParameterId, Target, WidgetAsset};
 
 use serde::{Deserialize, Serialize};
 

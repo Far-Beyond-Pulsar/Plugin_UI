@@ -16,6 +16,7 @@ use pulsar_scenedb::{component_methods, AssetId, AssetView, Entity, World};
 use serde_json::{json, Value as Json};
 use widget_asset::model::geom::Color;
 use widget_asset::model::schema::ValueClass;
+use widget_asset::model::{Parameter, ParameterId, WidgetAsset};
 
 use crate::assets::{widget_asset_id, LoadedWidget, WIDGET_ASSET_KIND};
 
@@ -30,6 +31,8 @@ pulsar_world_registry::asset_path_type! {
 }
 
 /// Parameter values that differ from the asset's defaults, by parameter name.
+/// A value set by id before the widget loaded is held under that id
+/// ([`ParameterId`]) until a later set writes it under the name.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
 pub struct WidgetParams(pub BTreeMap<String, Json>);
@@ -39,6 +42,35 @@ impl Deref for WidgetParams {
 
     fn deref(&self) -> &Self::Target {
         &self.0
+    }
+}
+
+impl WidgetParams {
+    /// The keys that name `parameter` of `asset` by id.
+    fn id_keys<'a>(
+        &'a self,
+        asset: &'a WidgetAsset,
+        parameter: &'a Parameter,
+    ) -> impl Iterator<Item = (&'a String, &'a Json)> {
+        self.0.iter().filter(move |(key, _)| {
+            ParameterId::parse(key).is_some_and(|by_id| {
+                by_id.id == parameter.id
+                    && by_id.widget.is_none_or(|widget| widget == asset.id.as_str())
+            })
+        })
+    }
+
+    /// The value set for `parameter` of `asset`: the one a script set by id
+    /// before the widget loaded, else the one under its name.
+    pub fn value_of<'a>(
+        &'a self,
+        asset: &'a WidgetAsset,
+        parameter: &'a Parameter,
+    ) -> Option<&'a Json> {
+        self.id_keys(asset, parameter)
+            .next()
+            .map(|(_, value)| value)
+            .or_else(|| self.0.get(&parameter.name))
     }
 }
 
@@ -271,7 +303,7 @@ impl WidgetComponent {
         let Some((_, widget)) = self.loaded() else {
             return Ok(stored);
         };
-        let Some(parameter) = widget.asset.parameter_named(name) else {
+        let Some(parameter) = widget.asset.parameter_ref(name) else {
             return Err(Message::new("UiEditor.Problem.NoParameterNamed", "the widget has no parameter `%{name}`").with("name", name));
         };
         if parameter.class != class {
@@ -309,19 +341,39 @@ impl WidgetComponent {
                 return Ok(());
             }
         };
-        let current = component.parameters.get(name).or_else(|| {
-            component
-                .loaded()
-                .and_then(|(_, w)| w.asset.parameter_named(name))
-                .map(|p| &p.default)
-        });
+        // Once the widget is loaded the value goes under the parameter's name,
+        // whichever way it was named, replacing what was held under its id.
+        let (key, held_by_id, current) = match component.loaded() {
+            Some((_, widget)) => match widget.asset.parameter_ref(name) {
+                Some(p) => (
+                    p.name.clone(),
+                    component
+                        .parameters
+                        .id_keys(&widget.asset, p)
+                        .map(|(key, _)| key.clone())
+                        .collect::<Vec<_>>(),
+                    Some(
+                        component
+                            .parameters
+                            .value_of(&widget.asset, p)
+                            .unwrap_or(&p.default),
+                    ),
+                ),
+                // `check_parameter` has refused this already.
+                None => return Ok(()),
+            },
+            None => (name.to_string(), Vec::new(), component.parameters.get(name)),
+        };
         if current == Some(&stored) {
             return Ok(());
         }
         let mut component = world
             .get_mut::<WidgetComponent>(entity)
             .ok_or("the object has no widget component")?;
-        component.parameters.0.insert(name.to_string(), stored);
+        for held in held_by_id {
+            component.parameters.0.remove(&held);
+        }
+        component.parameters.0.insert(key, stored);
         Ok(())
     }
 
@@ -331,9 +383,11 @@ impl WidgetComponent {
     pub fn parameter_value(&self, name: &str, class: ValueClass) -> Json {
         let set = self.parameters.get(name);
         if let Some((_, widget)) = self.loaded() {
-            match widget.asset.parameter_named(name) {
+            match widget.asset.parameter_ref(name) {
                 Some(p) if p.class == class => {
-                    return set
+                    return self
+                        .parameters
+                        .value_of(&widget.asset, p)
                         .and_then(|v| class.coerce(v))
                         .unwrap_or_else(|| p.default.clone());
                 }
@@ -549,7 +603,7 @@ pub fn image_paths(component: &WidgetComponent) -> Vec<String> {
         if parameter.class == ValueClass::Image {
             if let Some(path) = component
                 .parameters
-                .get(&parameter.name)
+                .value_of(&widget.asset, parameter)
                 .and_then(Json::as_str)
                 .filter(|p| !p.trim().is_empty())
             {
