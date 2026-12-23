@@ -1,6 +1,7 @@
 //! Checking a widget for problems, and the one-click repairs for the ones
 //! that have an obvious fix.
 
+use pulsar_findings::Message;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -165,7 +166,11 @@ impl WidgetAsset {
                 Issue::new(
                     Severity::Warning,
                     name.clone(),
-                    format!("Another widget is also called `{name}`; names should be unique"),
+                    Message::new(
+                        "UiEditor.Problem.NameTaken",
+                        "Another widget is also called `%{name}`; names should be unique",
+                    )
+                    .with("name", &name),
                 )
                 .on(id)
                 .with_fix(WidgetFix::RenameNode {
@@ -178,7 +183,7 @@ impl WidgetAsset {
         self.root.walk(&mut |n| {
             if n.kind == Kind::NamedSlot && !slot_names.insert(n.name.clone()) {
                 issues.push(
-                    Issue::new(Severity::Error, n.name.clone(), "Two named slots share a name, so users of this widget can't tell them apart")
+                    Issue::new(Severity::Error, n.name.clone(), Message::new("UiEditor.Problem.SlotNameShared", "Two named slots share a name, so users of this widget can't tell them apart"))
                         .on(n.id),
                 );
             }
@@ -191,7 +196,11 @@ impl WidgetAsset {
             issues.push(Issue::new(
                 Severity::Warning,
                 self.root.name.clone(),
-                format!("The tree is {depth} levels deep; deep nesting is slow to lay out"),
+                Message::new(
+                    "UiEditor.Problem.TooDeep",
+                    "The tree is %{depth} levels deep; deep nesting is slow to lay out",
+                )
+                .with("depth", depth),
             ));
         }
         fn visit(node: &Node, parent: Option<&Node>, issues: &mut Vec<Issue<WidgetFix>>) {
@@ -201,11 +210,12 @@ impl WidgetAsset {
                     Issue::new(
                         Severity::Error,
                         node.name.clone(),
-                        format!(
-                            "{} holds one widget but has {}",
-                            info.label,
-                            node.children.len()
-                        ),
+                        Message::new(
+                            "UiEditor.Problem.HoldsOne",
+                            "%{kind} holds one widget but has %{count}",
+                        )
+                        .with("kind", info.label)
+                        .with("count", node.children.len()),
                     )
                     .on(node.id),
                 );
@@ -215,7 +225,8 @@ impl WidgetAsset {
                     Issue::new(
                         Severity::Error,
                         node.name.clone(),
-                        format!("{} can't hold widgets", info.label),
+                        Message::new("UiEditor.Problem.HoldsNone", "%{kind} can't hold widgets")
+                            .with("kind", info.label),
                     )
                     .on(node.id),
                 );
@@ -223,14 +234,22 @@ impl WidgetAsset {
             match node.kind {
                 Kind::Text if node.view().text("text").is_empty() => {
                     issues.push(
-                        Issue::new(Severity::Info, node.name.clone(), "The text is empty")
-                            .on(node.id),
+                        Issue::new(
+                            Severity::Info,
+                            node.name.clone(),
+                            Message::new("UiEditor.Problem.EmptyText", "The text is empty"),
+                        )
+                        .on(node.id),
                     );
                 }
                 Kind::Image if node.view().image("source").is_empty() => {
                     issues.push(
-                        Issue::new(Severity::Info, node.name.clone(), "No image is chosen")
-                            .on(node.id),
+                        Issue::new(
+                            Severity::Info,
+                            node.name.clone(),
+                            Message::new("UiEditor.Problem.NoImage", "No image is chosen"),
+                        )
+                        .on(node.id),
                     );
                 }
                 Kind::Unknown => {
@@ -238,7 +257,10 @@ impl WidgetAsset {
                         Issue::new(
                             Severity::Warning,
                             node.name.clone(),
-                            "Made by a newer version; it is kept but can't be shown",
+                            Message::new(
+                                "UiEditor.Problem.NewerKind",
+                                "Made by a newer version; it is kept but can't be shown",
+                            ),
                         )
                         .on(node.id),
                     );
@@ -259,7 +281,10 @@ impl WidgetAsset {
                             Issue::new(
                                 Severity::Warning,
                                 node.name.clone(),
-                                "It has no size on the canvas, so it can't be seen",
+                                Message::new(
+                                    "UiEditor.Problem.NoCanvasSize",
+                                    "It has no size on the canvas, so it can't be seen",
+                                ),
                             )
                             .on(node.id),
                         );
@@ -277,11 +302,20 @@ impl WidgetAsset {
         let mut seen = HashSet::new();
         for p in &self.parameters {
             if p.name.trim().is_empty() {
-                issues.push(Issue::new(
-                    Severity::Error,
-                    format!("Parameter #{}", p.id.0),
-                    "A parameter has no name",
-                ));
+                issues.push(
+                    Issue::new(
+                        Severity::Error,
+                        format!("Parameter #{}", p.id.0),
+                        Message::new(
+                            "UiEditor.Problem.UnnamedParameter",
+                            "A parameter has no name",
+                        ),
+                    )
+                    .named(
+                        Message::new("UiEditor.Problem.ParameterNumber", "Parameter #%{id}")
+                            .with("id", p.id.0),
+                    ),
+                );
             } else if !seen.insert(p.name.as_str()) {
                 let taken: HashSet<String> =
                     self.parameters.iter().map(|q| q.name.clone()).collect();
@@ -297,7 +331,10 @@ impl WidgetAsset {
                     Issue::new(
                         Severity::Error,
                         p.name.clone(),
-                        "Two parameters share this name",
+                        Message::new(
+                            "UiEditor.Problem.ParameterNameShared",
+                            "Two parameters share this name",
+                        ),
                     )
                     .with_fix(WidgetFix::RenameParameter {
                         param: p.id,
@@ -310,38 +347,32 @@ impl WidgetAsset {
                     Issue::new(
                         Severity::Warning,
                         p.name.clone(),
-                        "The default value isn't a valid value for the parameter's type",
+                        Message::new(
+                            "UiEditor.Problem.BadDefault",
+                            "The default value isn't a valid value for the parameter's type",
+                        ),
                     )
                     .with_fix(WidgetFix::ResetParameterDefault { param: p.id }),
                 );
             }
             for t in &p.targets {
                 let problem = match self.node(t.node) {
-                    None => Some("drives a widget that no longer exists".to_string()),
+                    None => Some(Message::new("UiEditor.Problem.TargetGone", "This parameter drives a widget that no longer exists")),
                     Some(n) => match n.info().def(&t.prop) {
-                        None => Some(format!(
-                            "drives `{}` on {}, which has no such property",
-                            t.prop, n.name
-                        )),
-                        Some(d) if d.ty.class() != p.class => Some(format!(
-                            "drives `{}` on {}, which is a different type",
-                            d.label, n.name
-                        )),
+                        None => Some(Message::new("UiEditor.Problem.TargetNoProperty", "This parameter drives `%{property}` on %{name}, which has no such property").with("property", &t.prop).with("name", &n.name)),
+                        Some(d) if d.ty.class() != p.class => Some(Message::new("UiEditor.Problem.TargetOtherType", "This parameter drives `%{property}` on %{name}, which is a different type").with("property", d.label).with("name", &n.name)),
                         Some(_) => None,
                     },
                 };
                 if let Some(problem) = problem {
                     issues.push(
-                        Issue::new(
-                            Severity::Error,
-                            p.name.clone(),
-                            format!("This parameter {problem}"),
-                        )
-                        .with_fix(WidgetFix::RemoveTarget {
-                            param: p.id,
-                            node: t.node,
-                            prop: t.prop.clone(),
-                        }),
+                        Issue::new(Severity::Error, p.name.clone(), problem).with_fix(
+                            WidgetFix::RemoveTarget {
+                                param: p.id,
+                                node: t.node,
+                                prop: t.prop.clone(),
+                            },
+                        ),
                     );
                 }
             }
@@ -360,21 +391,21 @@ impl WidgetAsset {
             let subject = node.name.clone();
             if lib.is_ambiguous(&instance.widget) {
                 issues.push(
-                    Issue::new(Severity::Error, subject.clone(), "More than one file claims the id of the widget this refers to, so it can't tell which one is meant")
+                    Issue::new(Severity::Error, subject.clone(), Message::new("UiEditor.Problem.AmbiguousId", "More than one file claims the id of the widget this refers to, so it can't tell which one is meant"))
                         .on(node.id),
                 );
                 continue;
             }
             let Some(target) = lib.widget(&instance.widget) else {
-                let hint = if instance.name_hint.is_empty() {
-                    String::new()
+                let missing = if instance.name_hint.is_empty() {
+                    Message::new(
+                        "UiEditor.Problem.MissingWidget",
+                        "The widget this refers to can't be found; it may have been deleted",
+                    )
                 } else {
-                    format!(" (it was `{}`)", instance.name_hint)
+                    Message::new("UiEditor.Problem.MissingWidgetWas", "The widget this refers to can't be found (it was `%{name}`); it may have been deleted").with("name", &instance.name_hint)
                 };
-                issues.push(
-                    Issue::new(Severity::Error, subject, format!("The widget this refers to can't be found{hint}; it may have been deleted"))
-                        .on(node.id),
-                );
+                issues.push(Issue::new(Severity::Error, subject, missing).on(node.id));
                 continue;
             };
             if let Some(name) = lib.name(&instance.widget) {
@@ -383,7 +414,11 @@ impl WidgetAsset {
                         Issue::new(
                             Severity::Info,
                             subject.clone(),
-                            format!("The widget is now called `{name}`"),
+                            Message::new(
+                                "UiEditor.Problem.Renamed",
+                                "The widget is now called `%{name}`",
+                            )
+                            .with("name", &name),
                         )
                         .on(node.id)
                         .with_fix(WidgetFix::UpdateNameHint {
@@ -395,7 +430,7 @@ impl WidgetAsset {
             }
             if would_cycle(lib, &self.id, &instance.widget) {
                 issues.push(
-                    Issue::new(Severity::Error, subject.clone(), "This would put the widget inside itself, directly or through other widgets")
+                    Issue::new(Severity::Error, subject.clone(), Message::new("UiEditor.Problem.Cycle", "This would put the widget inside itself, directly or through other widgets"))
                         .on(node.id),
                 );
                 continue;
@@ -406,7 +441,10 @@ impl WidgetAsset {
                         Issue::new(
                             Severity::Warning,
                             subject.clone(),
-                            "A value is set for a parameter the widget no longer has",
+                            Message::new(
+                                "UiEditor.Problem.OverrideGone",
+                                "A value is set for a parameter the widget no longer has",
+                            ),
                         )
                         .on(node.id)
                         .with_fix(WidgetFix::RemoveOverride {
@@ -426,7 +464,11 @@ impl WidgetAsset {
                                 Issue::new(
                                     Severity::Warning,
                                     subject.clone(),
-                                    format!("The value for `{}` doesn't match its type", p.name),
+                                    Message::new(
+                                        "UiEditor.Problem.OverrideType",
+                                        "The value for `%{name}` doesn't match its type",
+                                    )
+                                    .with("name", &p.name),
                                 )
                                 .on(node.id)
                                 .with_fix(
@@ -444,13 +486,13 @@ impl WidgetAsset {
             for child in &node.children {
                 match &child.for_slot {
                     None => issues.push(
-                        Issue::new(Severity::Warning, child.name.clone(), "It is placed in a widget but isn't assigned to any of its slots, so it isn't shown")
+                        Issue::new(Severity::Warning, child.name.clone(), Message::new("UiEditor.Problem.NoSlotAssigned", "It is placed in a widget but isn't assigned to any of its slots, so it isn't shown"))
                             .on(child.id)
                             .with_fix(WidgetFix::AssignSlot { node: child.id, slot: slots.first().cloned() })
                             .filter_fix(!slots.is_empty()),
                     ),
                     Some(s) if !slots.contains(s) => issues.push(
-                        Issue::new(Severity::Warning, child.name.clone(), format!("The widget has no slot called `{s}`"))
+                        Issue::new(Severity::Warning, child.name.clone(), Message::new("UiEditor.Problem.NoSuchSlot", "The widget has no slot called `%{name}`").with("name", s))
                             .on(child.id)
                             .with_fix(WidgetFix::AssignSlot { node: child.id, slot: slots.first().cloned() })
                             .filter_fix(!slots.is_empty()),

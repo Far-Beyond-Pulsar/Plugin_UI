@@ -69,8 +69,11 @@ impl Render for IssuesPanel {
             .map(|(n, issue)| {
                 let (ctx, select) = (self.ctx.clone(), self.ctx.clone());
                 let node = issue.node;
-                let fixes: Vec<(String, WidgetFix)> =
-                    issue.fix.iter().map(|f| (f.label(), f.clone())).collect();
+                let fixes: Vec<(String, WidgetFix)> = issue
+                    .fix
+                    .iter()
+                    .map(|f| (super::state::fix_label(f), f.clone()))
+                    .collect();
                 div()
                     .id(SharedString::from(format!("widget-issue-{n}")))
                     .w_full()

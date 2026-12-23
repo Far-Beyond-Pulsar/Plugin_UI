@@ -3,6 +3,7 @@
 //! passes the frame. While no widget changed this is one runtime lookup, a few
 //! revision compares and an `Arc` clone.
 
+use pulsar_findings::Message;
 use std::any::Any;
 use std::sync::Arc;
 
@@ -78,24 +79,32 @@ impl UiHostPart {
             self.checked = Some((id.map(str::to_string), lacking));
         }
         let lacking = self.checked.as_ref().is_some_and(|(_, lacking)| *lacking);
-        let findings =
-            if lacking && (screen || world) {
-                let pipeline = id.unwrap_or("the active pipeline");
-                vec![Finding::new(
-                "ui-pass-missing",
-                Category::Project,
-                Severity::Warning,
+        let findings = if lacking && (screen || world) {
+            let title = Message::new(
+                "UiEditor.Problem.PipelineTitle",
                 "The render pipeline does not draw widgets",
-            )
-            .detail(format!(
-                "The level has widgets, but {pipeline} has no widget nodes, so they are not \
-                 drawn. Add `Output: World Widgets` and `Output: Screen Widgets` ({SCREEN_NODE}) \
-                 after the tone map, or use a shipped pipeline."
-            ))
-            .subject("Widgets")]
-            } else {
-                Vec::new()
+            );
+            let detail = Message::new("UiEditor.Problem.PipelineDetail", "The level has widgets, but %{pipeline} has no widget nodes, so they are not drawn. Add `Output: World Widgets` and `Output: Screen Widgets` (%{node}) after the tone map, or use a shipped pipeline.").with("node", SCREEN_NODE);
+            let detail = match id {
+                Some(pipeline) => detail.with("pipeline", pipeline),
+                None => detail.with_part(
+                    "pipeline",
+                    Message::new("UiEditor.Problem.ActivePipeline", "the active pipeline"),
+                ),
             };
+            vec![
+                Finding::said(
+                    "ui-pass-missing",
+                    Category::Project,
+                    Severity::Warning,
+                    title,
+                )
+                .detail_said(detail)
+                .subject("Widgets"),
+            ]
+        } else {
+            Vec::new()
+        };
         // Publishing the same set again costs nothing.
         pulsar_findings::publish(PRESENCE_SOURCE, findings);
     }

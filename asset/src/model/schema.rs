@@ -7,6 +7,7 @@
 //! parameter system, the layout engine and the file parser are all driven by
 //! these tables, so adding a property is one line here.
 
+use pulsar_findings::Message;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -46,6 +47,22 @@ impl ValueClass {
             ValueClass::Choice => "Choice",
             ValueClass::Image => "Image",
         }
+    }
+
+    /// [`Self::label`] as a translatable message.
+    pub fn message(self) -> Message {
+        let key = match self {
+            ValueClass::Bool => "UiEditor.Class.Bool",
+            ValueClass::Float => "UiEditor.Class.Float",
+            ValueClass::Int => "UiEditor.Class.Int",
+            ValueClass::Text => "UiEditor.Class.Text",
+            ValueClass::Color => "UiEditor.Class.Color",
+            ValueClass::Vec2 => "UiEditor.Class.Vec2",
+            ValueClass::Quad => "UiEditor.Class.Quad",
+            ValueClass::Choice => "UiEditor.Class.Choice",
+            ValueClass::Image => "UiEditor.Class.Image",
+        };
+        Message::new(key, self.label())
     }
 
     pub fn key(self) -> &'static str {

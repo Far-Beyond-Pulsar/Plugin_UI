@@ -21,6 +21,8 @@ editor = ["dep:gpui-ce", "dep:image", "dep:ui", "dep:rust-i18n", "dep:ui_common"
 
 [dependencies]
 widget_asset = { workspace = true }
+# What is wrong with the widgets (the Problems panel), translated here.
+pulsar_findings = { workspace = true }
 widget_component = { workspace = true }
 # The plugin gate and the builder its registrations go through.
 pulsar_plugins = { workspace = true }

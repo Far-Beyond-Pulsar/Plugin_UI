@@ -5,6 +5,7 @@
 //! component has. Parameter values that differ from the asset's defaults are
 //! part of the component, so they are saved with the level.
 
+use pulsar_findings::Message;
 use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -263,33 +264,29 @@ impl WidgetComponent {
         name: &str,
         class: ValueClass,
         value: &Json,
-    ) -> Result<Json, String> {
-        let stored = class
-            .coerce(value)
-            .ok_or_else(|| format!("{value} is not a {} value", class.label()))?;
+    ) -> Result<Json, Message> {
+        let stored = class.coerce(value).ok_or_else(|| {
+            Message::new("UiEditor.Problem.NotAValue", "%{value} is not a %{class} value").with("value", value).with_part("class", class.message())
+        })?;
         let Some((_, widget)) = self.loaded() else {
             return Ok(stored);
         };
         let Some(parameter) = widget.asset.parameter_named(name) else {
-            return Err(format!("the widget has no parameter `{name}`"));
+            return Err(Message::new("UiEditor.Problem.NoParameterNamed", "the widget has no parameter `%{name}`").with("name", name));
         };
         if parameter.class != class {
-            return Err(format!(
-                "parameter `{name}` is {} and was used as {}",
-                parameter.class.label(),
-                class.label()
-            ));
+            return Err(Message::new("UiEditor.Problem.UsedAs", "parameter `%{name}` is %{is} and was used as %{used}").with("name", name).with_part("is", parameter.class.message()).with_part("used", class.message()));
         }
         Ok(stored)
     }
 
-    fn report(&self, name: &str, problem: &str) {
+    fn report(&self, name: &str, problem: Message) {
         let asset: &str = &self.widget_asset;
         crate::report::once(
-            format!("parameter|{asset}|{name}|{problem}"),
+            format!("parameter|{asset}|{name}|{}", problem.english()),
             asset,
-            format!("Widget {asset}, parameter `{name}`: {problem}"),
-            "A script or a level sets a parameter the widget cannot take; the value was ignored.",
+            Message::new("UiEditor.Problem.ParameterTitle", "Widget %{path}, parameter `%{name}`: %{problem}").with("path", asset).with("name", name).with_part("problem", problem),
+            Message::new("UiEditor.Problem.ValueIgnored", "A script or a level sets a parameter the widget cannot take; the value was ignored."),
         );
     }
 
@@ -308,7 +305,7 @@ impl WidgetComponent {
         let stored = match component.check_parameter(name, class, &value) {
             Ok(stored) => stored,
             Err(problem) => {
-                component.report(name, &problem);
+                component.report(name, problem);
                 return Ok(());
             }
         };
@@ -342,13 +339,9 @@ impl WidgetComponent {
                 }
                 Some(p) => self.report(
                     name,
-                    &format!(
-                        "it is {} and was read as {}",
-                        p.class.label(),
-                        class.label()
-                    ),
+                    Message::new("UiEditor.Problem.ReadAs", "it is %{is} and was read as %{used}").with_part("is", p.class.message()).with_part("used", class.message()),
                 ),
-                None => self.report(name, "the widget has no such parameter"),
+                None => self.report(name, Message::new("UiEditor.Problem.NoSuchParameter", "the widget has no such parameter")),
             }
             return class.default_value();
         }
@@ -602,8 +595,8 @@ fn bind_widget(component: &mut WidgetComponent, view: &AssetView) {
             crate::report::once(
                 format!("load|{path}"),
                 path,
-                format!("Widget {path} did not load: {:?}", view.state),
-                "The widget file is missing or unreadable.",
+                Message::new("UiEditor.Problem.NotLoaded", "Widget %{path} did not load: %{state}").with("path", path).with("state", format!("{:?}", view.state)),
+                Message::new("UiEditor.Problem.FileUnreadable", "The widget file is missing or unreadable."),
             );
             component.asset = BoundWidget(None);
         }
