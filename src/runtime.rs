@@ -1,23 +1,27 @@
 //! What the UI plugin registers for a game (and the editor), grouped by the
 //! engine seam it plugs into.
 
-use engine_backend::scene::game_hooks::{GameSessionRegistration, PointerClaimRegistration};
+use engine_backend::scene::game_hooks::GameSessionRegistration;
 use engine_backend::scene::{ClassSpec, ComponentsBuilder};
-use engine_backend::subsystems::render::helio_renderer::RenderHostPartRegistration;
-use engine_backend::subsystems::render::RenderFeatureRegistration;
 use helio_component::asset_component::{AssetLoaderRegistration, AssetReloadRegistration};
-use pulsar_world_registry::{systems::COMPONENTS, System};
+#[cfg(feature = "gpu")]
+use pulsar_world_registry::systems::COMPONENTS;
+use pulsar_world_registry::System;
 use widget_component::WidgetComponent;
 
 /// The `.widget` files' kind for hot reload.
 const WIDGET_FILES: &str = "pulsar.ui.widget";
 
 /// Takes the pointer events and raises the clicks as `on_action`.
-const INTERACTION: System = System::new(
+#[cfg(feature = "gpu")]
+const SYSTEMS: &[System] = &[System::new(
     "pulsar.ui.interaction",
     widget_component::interaction::system,
 )
-.after(&[COMPONENTS]);
+.after(&[COMPONENTS])];
+/// A dedicated server has no pointer.
+#[cfg(not(feature = "gpu"))]
+const SYSTEMS: &[System] = &[];
 
 fn is_widget_file(path: &std::path::Path) -> bool {
     path.extension()
@@ -28,7 +32,7 @@ pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
     // ── Component classes ───────────────────────────────────────────────────
 
     p.components().class::<WidgetComponent>(ClassSpec {
-        systems: &[INTERACTION],
+        systems: SYSTEMS,
         ..ClassSpec::default()
     });
 
@@ -49,31 +53,6 @@ pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
         origin: p.origin(),
         class_name: widget_component::WIDGET_CLASS_NAME,
         seed: widget_component::seed_new,
-    });
-
-    // ── Rendering ───────────────────────────────────────────────────────────
-
-    // The screen and world widget passes (display slot, output resolution).
-    p.add(RenderFeatureRegistration {
-        origin: p.origin(),
-        features: widget_component::render_features,
-        configure: |config| config,
-    });
-    // Each renderer lays the widgets out for its output and publishes the
-    // frame the passes draw.
-    p.add(RenderHostPartRegistration {
-        origin: p.origin(),
-        name: "ui.widgets",
-        new: || Box::new(widget_component::host::UiHostPart::default()),
-    });
-
-    // ── Input ───────────────────────────────────────────────────────────────
-
-    // A press on an on-screen button is the widgets', not gameplay's.
-    p.add(PointerClaimRegistration {
-        origin: p.origin(),
-        name: "ui.buttons",
-        claims: widget_component::interaction::claims,
     });
 
     // ── Script events ───────────────────────────────────────────────────────
@@ -116,12 +95,17 @@ pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
         kind: ui_types_common::AssetKind::Custom(String::from(WIDGET_FILES)),
         sources_for_file: widget_component::assets::sources_for_file,
     });
+
+    #[cfg(feature = "gpu")]
+    crate::rendering::build(p);
 }
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "gpu")]
     use engine_backend::subsystems::render::helio_renderer::render_features;
 
+    #[cfg(feature = "gpu")]
     #[test]
     fn registers_the_widget_passes() {
         let features = render_features::plugin_features();
