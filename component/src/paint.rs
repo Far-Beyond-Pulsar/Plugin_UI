@@ -7,6 +7,7 @@
 
 use helio_ui_api as api;
 use helio_ui_api::UiPrimitive;
+use widget_asset::arc;
 use widget_asset::display::{fit_image, Cmd, Fill, Justify};
 use widget_asset::layout::TextRequest;
 use widget_asset::model::geom::{Color, Rect, Vec2};
@@ -497,6 +498,35 @@ pub fn primitives(
                 let width = (rect.w * 0.16).max(1.5);
                 painter.stroke(at(0.05, 0.55), at(0.38, 0.88), width, *color);
                 painter.stroke(at(0.38, 0.88), at(0.95, 0.15), width, *color);
+            }
+            Cmd::Arc {
+                center,
+                radius,
+                thickness,
+                track,
+                fill,
+                round,
+                fill_color,
+                track_color,
+            } => {
+                // Not snapped to pixels: a ring has no straight edge to keep
+                // sharp, and its pieces share one centre.
+                let centre = painter.point(*center);
+                let scale = painter.map.scale;
+                let (radius, thickness) = (radius * scale, thickness * scale);
+                let [left, top, right, bottom] = arc::bounds(*track, radius, thickness, *round);
+                let rect = [centre.x + left, centre.y + top, right - left, bottom - top];
+                let mut p = painter.new_primitive(api::KIND_ARC, rect);
+                if *round {
+                    p.info[0] |= api::FLAG_ROUND_CAPS;
+                }
+                p.uv = [centre.x, centre.y, radius, 0.0];
+                p.border_softness[0] = thickness;
+                p.colors[0] = packed(*fill_color);
+                p.colors[3] = packed(*track_color);
+                let (middle, half) = fill.map_or((0.0, -1.0), |f| (f.middle, f.half));
+                p.params = [track.middle, track.half, middle, half];
+                painter.out.push(p);
             }
             Cmd::Chevron {
                 center,

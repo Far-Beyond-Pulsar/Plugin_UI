@@ -4,6 +4,7 @@
 
 mod common;
 
+use pulsar_world_registry::pulsar_scene_model::drawn_view::DrawnView;
 use pulsar_world_registry::pulsar_scene_model::TransformValue;
 use std::sync::Arc;
 
@@ -25,7 +26,7 @@ const VIEW: [u32; 2] = [1280, 720];
 fn frame(runtime: &WidgetRuntime, world: &World) -> Option<Arc<helio_ui_api::UiFrame>> {
     let mut scene = runtime.lock();
     scene.sync(world);
-    scene.frame(VIEW, DVec3::ZERO, &no_images)
+    scene.frame(VIEW, DVec3::ZERO, None, &no_images)
 }
 
 fn set_text(world: &mut World, entity: Entity, name: &str, value: &str) {
@@ -185,7 +186,7 @@ fn a_button_is_hovered_pressed_and_clicked_and_claims_its_press() {
     {
         let mut scene = runtime.lock();
         scene.sync(&world);
-        scene.frame(size, DVec3::ZERO, &no_images);
+        scene.frame(size, DVec3::ZERO, None, &no_images);
         scene.pointer_view = Some((
             size,
             PointerCamera {
@@ -246,7 +247,7 @@ fn clicks_arrive_as_the_component_event() {
     {
         let mut scene = runtime.lock();
         scene.sync(&world);
-        scene.frame(VIEW, DVec3::ZERO, &no_images);
+        scene.frame(VIEW, DVec3::ZERO, None, &no_images);
         scene.pointer_view = Some((
             VIEW,
             PointerCamera {
@@ -370,7 +371,7 @@ fn a_world_widget_stands_at_its_object_and_is_clicked_through_the_camera() {
     let origin = DVec3::new(1_000_000.0, 0.0, 0.0);
     let mut scene = runtime.lock();
     scene.sync(&world);
-    let first = scene.frame(VIEW, origin, &no_images).expect("a frame");
+    let first = scene.frame(VIEW, origin, None, &no_images).expect("a frame");
     assert!(first.screen.batches.is_empty());
     assert_eq!(first.world.batches.len(), 1);
     let row = first.placements.rows[first.world.batches[0].placement as usize];
@@ -400,7 +401,7 @@ fn a_world_widget_stands_at_its_object_and_is_clicked_through_the_camera() {
         .position[0] += 1.5;
     let mut scene = runtime.lock();
     scene.sync(&world);
-    let moved = scene.frame(VIEW, origin, &no_images).expect("a frame");
+    let moved = scene.frame(VIEW, origin, None, &no_images).expect("a frame");
     assert!(Arc::ptr_eq(&moved.world, &first.world));
     assert_eq!(scene.stats.paints, paints);
     let row = moved.placements.rows[moved.world.batches[0].placement as usize];
@@ -619,4 +620,164 @@ fn an_id_the_widget_no_longer_has_is_reported_once_and_changes_nothing() {
         .expect("component")
         .parameters
         .is_empty());
+}
+
+/// A 200 by 100 marker on an object at `position`, its bottom centre on it.
+fn marker(world: &mut World, position: [f64; 3], keep_on_screen: bool) -> Entity {
+    let mut marker = WidgetAsset::new();
+    // The design height is the view's: one unit is one pixel.
+    marker.design_size = Vec2::new(1280.0, 720.0);
+    let root = marker.root.id;
+    let button = add(&mut marker, root, Kind::Button, "Go", [0.0, 0.0, 200.0, 100.0]);
+    set(&mut marker, button, "action", json!("go"));
+    let path = write("marker.widget", &marker);
+    let entity = spawn(world, &path, position);
+    let mut component = world.get_mut::<WidgetComponent>(entity).expect("component");
+    component.follow_object = true;
+    component.keep_on_screen = keep_on_screen;
+    component.screen_anchor = [0.5, 1.0];
+    component.screen_size = [200.0, 100.0];
+    drop(component);
+    entity
+}
+
+/// Looking down -Z from a million metres out, 45 degrees to the top edge.
+fn picture() -> DrawnView {
+    let view = glam::camera::rh::view::look_to_mat4(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
+    let proj = helio_core::depth::perspective(std::f32::consts::FRAC_PI_2, 16.0 / 9.0, 0.1);
+    DrawnView {
+        eye: DVec3::new(1_000_000.0, 0.0, 0.0),
+        view_proj: proj * view,
+        size: VIEW,
+    }
+}
+
+fn place(world: &mut World, entity: Entity, position: [f64; 3]) {
+    world
+        .get_mut::<pulsar_world_registry::pulsar_scene_model::Transform>(entity)
+        .expect("transform")
+        .get_mut()
+        .position = position;
+}
+
+#[test]
+fn a_widget_follows_its_object_across_the_picture() {
+    let mut world = World::new();
+    let still = write("hud_beside.widget", &hud());
+    spawn(&mut world, &still, [0.0; 3]);
+    let entity = marker(&mut world, [1_000_000.0, 0.0, -10.0], false);
+    let runtime = ensure_runtime(&mut world).expect("widgets");
+    let picture = picture();
+    // The marker's box in the picture, where it is drawn.
+    let shown = |world: &World, drawn: Option<&DrawnView>| {
+        let mut scene = runtime.lock();
+        scene.sync(world);
+        let frame = scene
+            .frame(VIEW, picture.eye, drawn, &no_images)
+            .expect("a frame");
+        let rect = frame.screen.batches.get(1).map(|b| b.primitives[0].rect);
+        (frame, rect, scene.stats)
+    };
+    // Straight ahead: its bottom centre is the picture's centre.
+    let (first, rect, stats) = shown(&world, Some(&picture));
+    assert_eq!(rect, Some([540.0, 260.0, 200.0, 100.0]));
+    // Nothing moved: the same frame.
+    let (again, _, same) = shown(&world, Some(&picture));
+    assert!(Arc::ptr_eq(&first, &again));
+    assert_eq!(same, stats);
+
+    // It is clicked where it is drawn.
+    let mut scene = runtime.lock();
+    scene.pointer_view = Some((
+        VIEW,
+        PointerCamera {
+            view_proj: picture.view_proj,
+            view: Mat4::IDENTITY,
+            origin: picture.eye,
+        },
+    ));
+    assert!(interaction::hit(&scene, Vec2::new(640.0, 300.0)).is_some());
+    drop(scene);
+
+    // 5 m up at 10 m is half way to the top. Only the marker is painted again,
+    // and nothing is laid out.
+    place(&mut world, entity, [1_000_000.0, 5.0, -10.0]);
+    let (_, rect, moved) = shown(&world, Some(&picture));
+    assert_eq!(rect, Some([540.0, 80.0, 200.0, 100.0]));
+    assert_eq!(moved.paints, stats.paints + 1);
+    assert_eq!((moved.layouts, moved.resolves), (stats.layouts, stats.resolves));
+
+    // A camera that moved is as good as an object that did.
+    let turned = DrawnView {
+        eye: picture.eye + DVec3::new(0.0, 5.0, 0.0),
+        ..picture
+    };
+    assert_eq!(shown(&world, Some(&turned)).1, Some([540.0, 260.0, 200.0, 100.0]));
+
+    // Behind the camera, and where nothing says what the picture shows, it is
+    // hidden and takes no clicks.
+    assert_eq!(shown(&world, None).1, None);
+    place(&mut world, entity, [1_000_000.0, 0.0, 10.0]);
+    assert_eq!(shown(&world, Some(&picture)).1, None);
+    assert!(interaction::hit(&runtime.lock(), Vec2::new(640.0, 300.0)).is_none());
+}
+
+#[test]
+fn a_following_widget_can_stop_at_the_edge() {
+    let mut world = World::new();
+    let entity = marker(&mut world, [1_000_000.0, 0.0, -10.0], true);
+    let runtime = ensure_runtime(&mut world).expect("widgets");
+    let picture = picture();
+    let mut at = |position: [f64; 3]| {
+        place(&mut world, entity, position);
+        let mut scene = runtime.lock();
+        scene.sync(&world);
+        let frame = scene
+            .frame(VIEW, picture.eye, Some(&picture), &no_images)
+            .expect("a frame");
+        let [x, y, ..] = frame.screen.batches[0].primitives[0].rect;
+        [x, y]
+    };
+    assert_eq!(at([1_000_000.0, 0.0, -10.0]), [540.0, 260.0]);
+    assert_eq!(at([1_000_100.0, 0.0, -10.0]), [1080.0, 260.0], "far right");
+    assert_eq!(at([1_000_000.0, 100.0, -10.0]), [540.0, 0.0], "far up");
+    // Behind: on the side it is on, straight behind at the bottom.
+    assert_eq!(at([1_000_005.0, 0.0, 10.0]), [1080.0, 260.0]);
+    assert_eq!(at([999_995.0, 0.0, 10.0]), [0.0, 260.0]);
+    assert_eq!(at([1_000_000.0, 0.0, 10.0]), [540.0, 620.0]);
+}
+
+/// A ring is one primitive a segment, and its percent repaints it alone.
+#[test]
+fn a_ring_is_drawn_and_filled_by_a_parameter() {
+    let mut ring = WidgetAsset::new();
+    ring.design_size = Vec2::new(1280.0, 720.0);
+    let root = ring.root.id;
+    let node = add(&mut ring, root, Kind::RingProgress, "Ring", [10.0, 20.0, 100.0, 100.0]);
+    set(&mut ring, node, "thickness", json!(10.0));
+    set(&mut ring, node, "caps", json!("round"));
+    let id = ring.add_parameter("done", ValueClass::Float);
+    ring.link_parameter(id, node, "percent").expect("linked");
+    ring.adopt_value(id, json!(0.25));
+    let path = write("ring.widget", &ring);
+    let mut world = World::new();
+    let entity = spawn(&mut world, &path, [0.0; 3]);
+    let runtime = ensure_runtime(&mut world).expect("widgets");
+    let drawn = frame(&runtime, &world).expect("a frame");
+    let [arc] = drawn.screen.batches[0].primitives[..] else {
+        panic!("one primitive");
+    };
+    assert_eq!(arc.info[0], helio_ui_api::KIND_ARC | helio_ui_api::FLAG_ROUND_CAPS);
+    assert_eq!(arc.rect, [10.0, 20.0, 100.0, 100.0]);
+    assert_eq!(arc.uv[..3], [60.0, 70.0, 45.0]);
+    assert_eq!(arc.border_softness[0], 10.0);
+    let quarter = std::f32::consts::FRAC_PI_4;
+    assert_eq!(arc.params, [std::f32::consts::PI, std::f32::consts::PI, quarter, quarter]);
+    let before = runtime.lock().stats;
+    WidgetComponent::set_parameter(&mut world, entity, "done", ValueClass::Float, json!(0.0))
+        .expect("set");
+    let empty = frame(&runtime, &world).expect("a frame");
+    assert!(empty.screen.batches[0].primitives[0].params[3] < 0.0);
+    let after = runtime.lock().stats;
+    assert_eq!((after.layouts, after.paints), (before.layouts, before.paints + 1));
 }

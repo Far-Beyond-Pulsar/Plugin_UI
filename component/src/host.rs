@@ -13,6 +13,7 @@ use helio_ui_api::{NO_TEXTURE, SCREEN_NODE, SCREEN_PASS_NAME, UI_FRAME, WORLD_PA
 use pulsar_findings::{Category, Finding, Severity};
 use pulsar_scenedb::gpu::GpuMirrorHandle;
 use pulsar_settings::project::Watch;
+use pulsar_world_registry::pulsar_scene_model::drawn_view::DrawnView;
 use widget_asset::model::Vec2;
 
 use crate::WidgetComponent;
@@ -33,6 +34,8 @@ pub struct UiHostPart {
     checked: Option<(Option<String>, bool)>,
     /// The live textures' revision the widgets were painted at.
     live_revision: u64,
+    /// Where the frame's picture shows the world.
+    view: Option<DrawnView>,
 }
 
 /// The slot (uploading on first use) and size of a widget's loaded image.
@@ -111,6 +114,10 @@ impl UiHostPart {
 }
 
 impl RenderHostPart for UiHostPart {
+    fn set_view(&mut self, view: &DrawnView) {
+        self.view = Some(*view);
+    }
+
     fn publish_frame(
         &mut self,
         scene: &SharedScene,
@@ -156,7 +163,7 @@ impl RenderHostPart for UiHostPart {
         if std::mem::replace(&mut self.live_revision, live_revision) != live_revision {
             widgets.repaint_images();
         }
-        let frame = widgets.frame(size, origin, &|images, path| {
+        let frame = widgets.frame(size, origin, self.view.as_ref(), &|images, path| {
             image_slot(images, path, mirror)
         });
         if let Some(camera) = camera {

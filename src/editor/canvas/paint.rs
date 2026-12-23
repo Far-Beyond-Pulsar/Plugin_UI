@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use gpui::*;
 
+use crate::arc;
 use crate::display::{fit_image, Cmd, Fill, Justify, PlaceholderKind};
 use crate::model::{Color, Rect, Vec2};
 
@@ -268,6 +269,37 @@ impl Painter<'_> {
                 path.line_to(gpui::point(px(cx0 + r), px(cy0 - r * 0.5)));
                 if let Ok(path) = path.build() {
                     window.paint_path(path, hsla(*color));
+                }
+            }
+            Cmd::Arc {
+                center,
+                radius,
+                thickness,
+                track,
+                fill,
+                round,
+                fill_color,
+                track_color,
+            } => {
+                let centre = self.surface.point(*center);
+                let (radius, thickness) = (radius * k, thickness * k);
+                // Points about two pixels apart on the outer edge.
+                let step = 2.0 / (radius + thickness * 0.5).max(1.0);
+                for (part, color) in [(Some(*track), track_color), (*fill, fill_color)] {
+                    let Some(part) = part.filter(|_| color.a > 0.0) else {
+                        continue;
+                    };
+                    let mut path = PathBuilder::fill();
+                    for polygon in arc::outline(part, radius, thickness, *round, step) {
+                        let points: Vec<_> = polygon
+                            .iter()
+                            .map(|[x, y]| point(centre.x + px(*x), centre.y + px(*y)))
+                            .collect();
+                        path.add_polygon(&points, true);
+                    }
+                    if let Ok(path) = path.build() {
+                        window.paint_path(path, hsla(*color));
+                    }
                 }
             }
             Cmd::Placeholder { rect, label, kind } => {
