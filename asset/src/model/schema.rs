@@ -311,6 +311,11 @@ pub const BOX_STRETCH: &[Opt] = &[
 ];
 pub const SIZE_RULE: &[Opt] = &[("auto", "Auto"), ("fill", "Fill")];
 pub const FONT: &[Opt] = &[("sans", "Sans (IBM Plex)"), ("mono", "Monospace (JetBrains)")];
+pub const TURN: &[Opt] = &[
+    ("clockwise", "Clockwise"),
+    ("counter_clockwise", "Counterclockwise"),
+];
+pub const CAPS: &[Opt] = &[("flat", "Flat"), ("round", "Round")];
 pub const GRADIENT_KIND: &[Opt] = &[("linear", "Linear"), ("radial", "Radial")];
 pub const BORDER_STYLE: &[Opt] = &[("solid", "Solid"), ("dashed", "Dashed")];
 
@@ -334,6 +339,7 @@ pub enum Kind {
     CheckBox,
     Slider,
     ProgressBar,
+    RingProgress,
     TextInput,
     ComboBox,
     Spacer,
@@ -347,7 +353,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 21] = [
+    pub const ALL: [Kind; 22] = [
         Kind::Canvas,
         Kind::VerticalBox,
         Kind::HorizontalBox,
@@ -364,6 +370,7 @@ impl Kind {
         Kind::CheckBox,
         Kind::Slider,
         Kind::ProgressBar,
+        Kind::RingProgress,
         Kind::TextInput,
         Kind::ComboBox,
         Kind::Spacer,
@@ -389,6 +396,7 @@ impl Kind {
             Kind::CheckBox => "check_box",
             Kind::Slider => "slider",
             Kind::ProgressBar => "progress_bar",
+            Kind::RingProgress => "ring_progress",
             Kind::TextInput => "text_input",
             Kind::ComboBox => "combo_box",
             Kind::Spacer => "spacer",
@@ -672,6 +680,14 @@ fn describe(kind: Kind) -> Description {
             None,
             SlotKind::None,
             PROGRESS,
+        ),
+        Kind::RingProgress => (
+            "Ring Progress",
+            "Display",
+            "Shows how far along something is, around a ring.",
+            None,
+            SlotKind::None,
+            RING,
         ),
         Kind::TextInput => (
             "Text Input",
@@ -1301,6 +1317,77 @@ const SLIDER: &[PropDef] = &[
         "Style",
         float(4.0, 128.0, 1.0),
         Def::F(16.0),
+    ),
+];
+
+const RING: &[PropDef] = &[
+    p("percent", "Percent", "Content", UNIT, Def::F(0.5)),
+    p(
+        "start_angle",
+        "Start",
+        "Content",
+        float(-360.0, 360.0, 1.0),
+        Def::F(0.0),
+    )
+    .tip("Where the ring starts, in degrees clockwise from the top"),
+    p(
+        "sweep_angle",
+        "Sweep",
+        "Content",
+        float(0.0, 360.0, 1.0),
+        Def::F(360.0),
+    )
+    .tip("How far the ring goes round, in degrees: 360 is a whole circle, 180 a half gauge"),
+    p(
+        "direction",
+        "Direction",
+        "Content",
+        PropType::Choice(TURN),
+        Def::S("clockwise"),
+    ),
+    p(
+        "segments",
+        "Segments",
+        "Content",
+        PropType::Int { min: 1, max: 256 },
+        Def::I(1),
+    )
+    .tip("How many pieces the ring is cut into, filled one after the other; 1 is unbroken"),
+    p(
+        "segment_gap",
+        "Segment gap",
+        "Content",
+        float(0.0, 90.0, 0.5),
+        Def::F(4.0),
+    )
+    .tip("Degrees between two segments"),
+    p(
+        "thickness",
+        "Thickness",
+        "Style",
+        float(1.0, 512.0, 1.0),
+        Def::F(8.0),
+    ),
+    p(
+        "caps",
+        "Ends",
+        "Style",
+        PropType::Choice(CAPS),
+        Def::S("flat"),
+    ),
+    p(
+        "fill_color",
+        "Fill",
+        "Style",
+        PropType::Color,
+        Def::S("#4a9eff"),
+    ),
+    p(
+        "back_color",
+        "Background",
+        "Style",
+        PropType::Color,
+        Def::S("#2a2e38"),
     ),
 ];
 

@@ -40,6 +40,9 @@ shader, premultiplied alpha:
 - fills: solid, linear and radial gradients with several stops (a small ramp table)
 - soft shadow and glow by the analytic blurred rounded rectangle (no blur passes)
 - images with tint, corner radius, stretch modes, nine-slice
+- pieces of a ring (`KIND_ARC`): a track and the fill over it in one quad, flat or round
+  ends. `widget_asset::arc` decides where they are, for the editor's outline and the
+  shader alike
 - glyphs from the atlas, with outline and drop shadow
 - clipping per primitive (including a rounded clip), so clips never split batches
 - opacity and a 2D transform (translate, scale, rotation) per primitive
@@ -57,6 +60,18 @@ A node in `Slot::Display` after the tone map, at **output resolution**
 performance overlay (20). Layout is in logical units; one scale (design size against
 the viewport height, times the window's display scale where the project asks for it)
 maps them to physical pixels, and edges and glyphs snap to the pixel grid.
+
+#### On an object
+
+With `follow_object` a screen widget goes where the picture shows its object: its
+`screen_anchor` point sits on the object's projected point, moved by `screen_position`.
+The renderer hands the host part the view it draws with (`RenderHostPart::set_view`,
+a `pulsar_scene_model::drawn_view::DrawnView`), so the widget and the scene are of the
+same frame, and each editor viewport shows it with its own camera. It is hidden while
+the object is behind the camera; with `keep_on_screen` it stops at the edge on the side
+the object is on. The point is in whole pixels: while no followed point moves by one,
+nothing is built; when one does, that widget's primitives are, and nothing is laid out.
+In a headset a screen widget has no depth to match its object's: use a world widget.
 
 ### World space
 

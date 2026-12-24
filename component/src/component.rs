@@ -195,13 +195,24 @@ pub struct WidgetComponent {
     #[property(category = "Screen")]
     pub screen_position: [f32; 2],
     /// Screen: the widget's size in design units; zero on an axis fills the
-    /// viewport on it.
+    /// viewport on it (see `follow_object` for a widget that follows).
     #[property(category = "Screen")]
     pub screen_size: [f32; 2],
     /// Screen: a factor on top of the scale that fits the design height to
     /// the viewport.
     #[property(min = 0.05, max = 20.0, step = 0.05, category = "Screen")]
     pub screen_scale: f32,
+    /// Screen: stay on the object as the camera sees it. The widget's
+    /// `screen_anchor` point sits on the object's place in the picture, moved
+    /// by `screen_position`, and a size of zero is the widget's own design
+    /// size. It is drawn over the scene, keeps its size at any distance and is
+    /// hidden while the object is behind the camera.
+    #[property(category = "Screen")]
+    pub follow_object: bool,
+    /// Screen, following its object: stop at the edge of the picture instead of
+    /// leaving it, also for an object behind the camera (on the side it is on).
+    #[property(category = "Screen")]
+    pub keep_on_screen: bool,
     /// World: the widget's width in metres (its height follows the design
     /// size's proportions). With a constant screen size, its width one metre
     /// away.
@@ -272,6 +283,8 @@ impl Default for WidgetComponent {
             screen_position: [0.0, 0.0],
             screen_size: [0.0, 0.0],
             screen_scale: 1.0,
+            follow_object: false,
+            keep_on_screen: false,
             world_width: 2.0,
             face_camera: true,
             constant_screen_size: false,

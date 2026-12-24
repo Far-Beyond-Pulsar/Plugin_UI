@@ -42,6 +42,7 @@ pub fn default_canvas_size(kind: Kind) -> Option<Vec2> {
         Kind::Border => Vec2::new(240.0, 160.0),
         Kind::Slider => Vec2::new(220.0, 24.0),
         Kind::ProgressBar => Vec2::new(220.0, 14.0),
+        Kind::RingProgress => Vec2::new(96.0, 96.0),
         Kind::TextInput => Vec2::new(240.0, 36.0),
         Kind::ComboBox => Vec2::new(220.0, 36.0),
         Kind::Spacer => Vec2::new(32.0, 32.0),

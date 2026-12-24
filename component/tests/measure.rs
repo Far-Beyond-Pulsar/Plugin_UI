@@ -62,7 +62,7 @@ const FRAMES: u32 = 600;
 fn widget_frame(runtime: &WidgetRuntime, world: &World) {
     let mut scene = runtime.lock();
     scene.sync(world);
-    std::hint::black_box(scene.frame(VIEW, DVec3::ZERO, &no_images));
+    std::hint::black_box(scene.frame(VIEW, DVec3::ZERO, None, &no_images));
 }
 
 /// The mean time and allocations of `FRAMES` frames, each after `change`
@@ -177,7 +177,7 @@ fn main() {
     run("one number changing every frame", &runtime, &mut world, |world, i| {
         score(world, hud_entity, i);
     });
-    let primitives = runtime.lock().build_screen(VIEW, &no_images).batches[0]
+    let primitives = runtime.lock().build_screen(VIEW, None, &no_images).batches[0]
         .primitives
         .len();
     println!("the HUD is {primitives} primitives, one draw call");

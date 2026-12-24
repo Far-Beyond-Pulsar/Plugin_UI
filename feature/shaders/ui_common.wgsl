@@ -31,9 +31,11 @@ const KIND_IMAGE: u32 = 3u;
 const KIND_GLYPH: u32 = 4u;
 const KIND_FIELD_GLYPH: u32 = 5u;
 const KIND_STROKE: u32 = 6u;
+const KIND_ARC: u32 = 7u;
 const FLAG_LINEAR_GRADIENT: u32 = 256u;
 const FLAG_RADIAL_GRADIENT: u32 = 512u;
 const FLAG_MIDDLE_STOP: u32 = 1024u;
+const FLAG_ROUND_CAPS: u32 = 2048u;
 const NO_TEXTURE: u32 = 0xffffffffu;
 // The distance field's spread in atlas texels (`widget_text::msdf`).
 const FIELD_SPREAD: f32 = 4.0;
@@ -129,6 +131,33 @@ fn shadow_coverage(point: vec2<f32>, box_: vec4<f32>, radii: vec4<f32>, sigma: f
         y += step_;
     }
     return value;
+}
+
+// Distance to the band around an arc (negative inside): `from_centre` is the
+// point, `arc` the arc's middle (radians clockwise from the top) and half its
+// aperture; pi is the whole circle, which has no ends, and a negative one nothing.
+fn arc_band(from_centre: vec2<f32>, radius: f32, thickness: f32, arc: vec2<f32>, round_caps: bool) -> f32 {
+    if arc.y < 0.0 {
+        return 1e7;
+    }
+    let far = length(from_centre);
+    let band = abs(far - radius) - thickness * 0.5;
+    if arc.y >= 3.14149 {
+        return band;
+    }
+    // At the centre itself any angle will do; atan2(0, 0) is undefined.
+    let q = select(from_centre, vec2<f32>(0.0, -1.0), far < 1e-5);
+    let turned = atan2(q.x, -q.y) - arc.x;
+    // Angle from the arc's middle, the short way round, past its end.
+    let past = abs(turned - 6.283185307 * round(turned / 6.283185307)) - arc.y;
+    if round_caps {
+        if past <= 0.0 {
+            return band;
+        }
+        // The nearer end's disc, seen from that end.
+        return length(vec2<f32>(far * sin(past), far * cos(past) - radius)) - thickness * 0.5;
+    }
+    return max(band, far * sin(clamp(past, -1.570796, 1.570796)));
 }
 
 // Premultiplied, still in sRGB: gradients interpolate premultiplied.
@@ -298,6 +327,16 @@ fn shade(in: UiVarying) -> vec4<f32> {
         let t = clamp(dot(in.local - a, ab) / max(dot(ab, ab), 1e-5), 0.0, 1.0);
         let d = length(in.local - a - ab * t) - p.border_softness.x * 0.5;
         colour = premultiplied(p.colors.x) * coverage(d, pixel);
+    } else if kind == KIND_ARC {
+        let q = in.local - p.uv.xy;
+        let round_caps = (p.info.x & FLAG_ROUND_CAPS) != 0u;
+        let track = coverage(arc_band(q, p.uv.z, p.border_softness.x, p.params.xy, round_caps), pixel);
+        let filled = coverage(arc_band(q, p.uv.z, p.border_softness.x, p.params.zw, round_caps), pixel);
+        let fill = premultiplied(p.colors.x);
+        // The track shows beside the fill and through it, never as a fringe
+        // around the edge the two share.
+        let behind = max(track - filled, 0.0) + min(track, filled) * (1.0 - fill.a);
+        colour = fill * filled + premultiplied(p.colors.w) * behind;
     }
 
     // The clip, with its own rounded corners.

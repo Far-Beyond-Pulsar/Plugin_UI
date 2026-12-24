@@ -186,6 +186,7 @@ pub fn measure(node: &mut ResolvedNode, avail: Vec2, m: &dyn TextMetrics) {
                 Vec2::new(160.0, v.f32("thickness"))
             }
         }
+        Kind::RingProgress => Vec2::new(64.0, 64.0),
         Kind::TextInput => {
             let v = node.view();
             let p = v.insets("padding");

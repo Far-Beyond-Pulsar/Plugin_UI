@@ -24,7 +24,7 @@ pulsar_plugins::installed!("pulsar-plugin.toml", build);
 #[cfg(feature = "editor")]
 rust_i18n::i18n!("locales", fallback = "en");
 
-pub use widget_asset::{display, layout, library, model, resolve};
+pub use widget_asset::{arc, display, layout, library, model, resolve};
 pub use widget_component;
 
 mod event_source;
