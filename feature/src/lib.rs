@@ -4,12 +4,14 @@
 //! the performance overlay: the world widgets (`helio.pass.ui_world`, order
 //! 12), then the screen layer over them (`helio.pass.ui_screen`, order 15).
 //! Both draw at the output resolution, so a lowered render scale never blurs
-//! the UI. What they draw is the [`helio_ui_api::UI_FRAME`] payload.
+//! the UI. What they draw is the [`helio_ui_api::UI_FRAME`] payload; their images come
+//! from the materials' table (`helio_mats::MATERIAL_TABLE`) where one is
+//! published.
 
 pub mod heap;
 pub mod pass;
 
-pub use pass::{shader_source, SharedAtlas, UiLayerKind, UiPass};
+pub use pass::{shader_source, SharedAtlas, UiLayerKind, UiNodePorts, UiPass, UiPorts};
 
 use helio_feature_api::{pass_node, Feature, FeatureRegistrar, NodeBuild};
 use helio_frame_api::{FrameNode, Slot};
@@ -76,6 +78,7 @@ impl Feature for UiFeature {
                 "Widgets placed in the world, at output resolution, depth-tested against the scene.",
                 |build| build_pass(build, UiLayerKind::World),
             )
+            .with_ports::<UiNodePorts<true, false>>()
             .with_marker_after()
             .in_slot(Slot::Display, 12),
         );
@@ -87,6 +90,7 @@ impl Feature for UiFeature {
                 "The screen-space widget layer (HUD, menus), at output resolution.",
                 |build| build_pass(build, UiLayerKind::Screen),
             )
+            .with_ports::<UiNodePorts<false, false>>()
             .with_marker_after()
             .in_slot(Slot::Display, 15),
         );
@@ -102,6 +106,7 @@ impl Feature for UiFeature {
                 "The world widgets again at a fraction of the resolution, noting which mip of each image they read (texture streaming's demand) where the scene does not hide them. Draws no pixels.",
                 |build| build_feedback(build, UiLayerKind::World),
             )
+            .with_ports::<UiNodePorts<true, true>>()
             .in_slot(Slot::Feedback, 60),
         );
         registrar.node(
@@ -112,6 +117,7 @@ impl Feature for UiFeature {
                 "The screen-space widgets again at a fraction of the resolution, noting which mip of each image they read (texture streaming's demand). Draws no pixels.",
                 |build| build_feedback(build, UiLayerKind::Screen),
             )
+            .with_ports::<UiNodePorts<false, true>>()
             .in_slot(Slot::Feedback, 61),
         );
     }

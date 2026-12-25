@@ -5,8 +5,12 @@
 
 use std::sync::{Arc, Mutex};
 
-use helio_core::graph::ResourceBuilder;
-use helio_core::{PassContext, PrepareContext, RenderPass, Result as HelioResult};
+use helio_core::graph::ports::{Access, Io, Opt, Port, PortDecl, Ports, Texture, Value};
+use helio_core::{
+    DescriptorContext, PassContext, PortReads, PrepareContext, RenderPass, Result as HelioResult,
+};
+use helio_frame_api::gbuffer;
+use helio_mats::{MaterialTable, MATERIAL_TABLE};
 use helio_ui_api::{UiFrame, UiPlacement, UiPrimitive, UI_FRAME};
 
 use crate::heap::Heap;
@@ -99,6 +103,47 @@ pub enum UiLayerKind {
     World,
 }
 
+/// The ports of a UI pass.
+#[derive(Clone, Copy)]
+pub struct UiPorts {
+    frame: Opt<Value<UiFrame>>,
+    textures: Opt<Value<MaterialTable>>,
+    /// The surface the drawing passes draw over.
+    target: Option<Port<Texture>>,
+    /// The scene's depth: a world layer's test, and the feedback passes'
+    /// attachment.
+    depth: Option<Port<Texture>>,
+}
+
+impl UiPorts {
+    fn declare_for(io: &mut Io, world: bool, feedback: bool) -> Self {
+        let frame = io.payload(UI_FRAME);
+        let textures = io.maybe("materials", MATERIAL_TABLE);
+        let target = (!feedback).then(|| io.host_target("target", helio_core::host::TARGET));
+        let depth = match (world, feedback) {
+            (_, true) => Some(io.read_as("depth", gbuffer::DEPTH, Access::DepthAttachment)),
+            (true, false) => Some(io.read("depth", gbuffer::DEPTH)),
+            (false, false) => None,
+        };
+        Self {
+            frame,
+            textures,
+            target,
+            depth,
+        }
+    }
+}
+
+/// The ports of the node of one layer (`WORLD`) and role (`FEEDBACK`).
+#[derive(Clone, Copy)]
+pub struct UiNodePorts<const WORLD: bool, const FEEDBACK: bool>(pub UiPorts);
+
+impl<const WORLD: bool, const FEEDBACK: bool> Ports for UiNodePorts<WORLD, FEEDBACK> {
+    fn declare(io: &mut Io) -> Self {
+        Self(UiPorts::declare_for(io, WORLD, FEEDBACK))
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 struct Globals {
@@ -119,6 +164,8 @@ struct WorldBindings {
 
 /// See the module doc.
 pub struct UiPass {
+    decls: Vec<PortDecl>,
+    io: UiPorts,
     kind: UiLayerKind,
     /// What the pass is for: drawing the widgets, or the texture feedback pass
     /// that re-draws them at a reduced resolution to note which images they
@@ -279,6 +326,12 @@ impl UiPass {
         feedback_layout: helio_mats::FeedbackLayout,
     ) -> Self {
         let feedback = role == helio_mats::ProgramRole::Feedback;
+        let (decls, io) = match (kind == UiLayerKind::World, feedback) {
+            (false, false) => ports_of::<false, false>(),
+            (false, true) => ports_of::<false, true>(),
+            (true, false) => ports_of::<true, false>(),
+            (true, true) => ports_of::<true, true>(),
+        };
         let material_binding = helio_mats::MaterialBindingConfig::for_device(device);
         let source = shader_source(kind, material_binding, role);
         let label = match (kind, feedback) {
@@ -417,6 +470,8 @@ impl UiPass {
             },
         );
         Self {
+            decls,
+            io,
             kind,
             role,
             feedback_layout,
@@ -507,7 +562,16 @@ impl UiPass {
     }
 }
 
+fn ports_of<const WORLD: bool, const FEEDBACK: bool>() -> (Vec<PortDecl>, UiPorts) {
+    let (decls, ports) = UiNodePorts::<WORLD, FEEDBACK>::declared(Vec::new());
+    (decls, ports.0)
+}
+
 impl RenderPass for UiPass {
+    fn ports(&self) -> &[PortDecl] {
+        &self.decls
+    }
+
     fn name(&self) -> &'static str {
         match (self.kind, self.role) {
             (UiLayerKind::Screen, helio_mats::ProgramRole::Shading) => {
@@ -521,22 +585,8 @@ impl RenderPass for UiPass {
         }
     }
 
-    fn reads(&self) -> &'static [&'static str] {
-        match self.kind {
-            UiLayerKind::Screen => &[],
-            UiLayerKind::World => &[helio_frame_api::gbuffer::DEPTH],
-        }
-    }
-
-    fn declare_resources(&self, builder: &mut ResourceBuilder) {
-        builder.read_optional(helio_mats::MATERIAL_TEXTURES);
-        if self.kind == UiLayerKind::World {
-            builder.read(helio_frame_api::gbuffer::DEPTH);
-        }
-    }
-
     fn prepare(&mut self, ctx: &PrepareContext) -> HelioResult<()> {
-        let frame = ctx.scene_buffers.payload(&UI_FRAME);
+        let frame = ctx.try_value(self.io.frame);
         self.visible = false;
         let Some(frame) = frame else {
             return Ok(());
@@ -550,16 +600,16 @@ impl RenderPass for UiPass {
         Ok(())
     }
 
-    fn render_pass_descriptor_with_storage<'a>(
+    fn render_pass_descriptor<'a>(
         &'a self,
-        target: &'a wgpu::TextureView,
-        depth: &'a wgpu::TextureView,
-        resources: &'a helio_core::ResourceRegistry<'a>,
+        ctx: &DescriptorContext<'a>,
         storage: &'a mut helio_core::RenderFrameStorage,
     ) -> Option<wgpu::RenderPassDescriptor<'a>> {
         if self.role == helio_mats::ProgramRole::Feedback {
+            let depth = self.io.depth.expect("a feedback pass has depth");
+            let table = ctx.ports.try_value(self.io.textures);
             // A render the pass does not run in opens no render pass at all.
-            if helio_mats::feedback::skips(resources) {
+            if helio_mats::feedback::skips(ctx.ports.texture(depth), table.as_deref()) {
                 return None;
             }
             // No target: the frame's depth, read-only (a world layer samples
@@ -567,12 +617,15 @@ impl RenderPass for UiPass {
             return Some(wgpu::RenderPassDescriptor {
                 label: Some("UI Feedback Pass"),
                 color_attachments: &[],
-                depth_stencil_attachment: Some(helio_mats::feedback::depth_attachment(depth)),
+                depth_stencil_attachment: Some(helio_mats::feedback::depth_attachment(
+                    ctx.ports.view(depth),
+                )),
                 timestamp_writes: None,
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
         }
+        let target = ctx.ports.view(self.io.target.expect("a drawing pass has a target"));
         let attachments: &'a [Option<wgpu::RenderPassColorAttachment<'a>>] = storage
             .retain_boxed_slice(Box::new([Some(wgpu::RenderPassColorAttachment {
                 view: target,
@@ -597,10 +650,13 @@ impl RenderPass for UiPass {
         if !self.visible {
             return Ok(());
         }
-        let textures = ctx
-            .registry
-            .get::<helio_mats::MaterialTextureBindings<'_>>(helio_mats::material_textures())
-            .unwrap_or_else(|| self.stand_in.textures());
+        let table = ctx.try_value(self.io.textures);
+        let views = table.as_ref().map(|table| table.view_refs()).unwrap_or_default();
+        let textures = match &table {
+            Some(table) => table.bindings(&views),
+            None => self.stand_in.textures(),
+        };
+        let depth = self.io.depth.map(|depth| ctx.view(depth));
         let size = ctx.target.texture().size();
         let globals = Globals {
             output: [size.width as f32, size.height as f32],
@@ -615,7 +671,8 @@ impl RenderPass for UiPass {
         // feedback pass, the depth it was bound with.
         let bound_depth = (self.role == helio_mats::ProgramRole::Feedback
             && self.kind == UiLayerKind::World)
-            .then(|| ctx.depth.clone());
+            .then(|| depth.clone())
+            .flatten();
         if self.textures.as_ref().map(|t| (t.0, t.1.clone()))
             != Some((textures.version, bound_depth.clone())) {
             let mut entries = Vec::new();
@@ -639,7 +696,7 @@ impl RenderPass for UiPass {
                         &mut entries,
                         0,
                         &textures,
-                        ctx.depth,
+                        depth.as_ref().expect("a feedback pass has depth"),
                     ),
                 }
             }
@@ -675,10 +732,11 @@ impl RenderPass for UiPass {
             }));
         }
         if let Some(world) = &mut self.world {
+            let depth = depth.as_ref().expect("a world layer has depth");
             let stale = world
                 .group
                 .as_ref()
-                .is_none_or(|(depth, camera, _)| depth != ctx.depth || camera != ctx.camera);
+                .is_none_or(|(bound, camera, _)| bound != depth || camera != ctx.camera);
             if stale {
                 let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("UI World"),
@@ -694,16 +752,19 @@ impl RenderPass for UiPass {
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,
-                            resource: wgpu::BindingResource::TextureView(ctx.depth),
+                            resource: wgpu::BindingResource::TextureView(depth),
                         },
                     ],
                 });
-                world.group = Some((ctx.depth.clone(), ctx.camera.clone(), group));
+                world.group = Some((depth.clone(), ctx.camera.clone(), group));
             }
         }
         let count = self.heap.len();
         let origin = textures.feedback_origin;
-        if self.role == helio_mats::ProgramRole::Feedback && helio_mats::feedback::skips(ctx.registry) {
+        let depth_texture = self.io.depth.and_then(|depth| ctx.texture(depth));
+        if self.role == helio_mats::ProgramRole::Feedback
+            && helio_mats::feedback::skips(depth_texture.as_ref(), table.as_deref())
+        {
             // Not a render the feedback pass runs in (its cadence, off, or a multiview frame).
             return Ok(());
         }
@@ -722,7 +783,7 @@ impl RenderPass for UiPass {
                 origin,
             );
             rp.set_viewport(x, y, width, height, 0.0, 1.0);
-            helio_mats::feedback::note_drawn_at(ctx.registry, self.feedback_layout.divisor);
+            helio_mats::feedback::note_drawn_at(table.as_deref(), self.feedback_layout.divisor);
         }
         rp.set_pipeline(&self.pipeline);
         let (Some(group), Some((_, _, textures))) = (&self.group, &self.textures) else {
