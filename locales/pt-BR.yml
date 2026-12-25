@@ -310,3 +310,22 @@ UiEditor.Fix.FillSlot: "Preencher slot %{name}"
 UiEditor.Fix.Unassign: "Remover atribuição"
 UiEditor.Fix.UpdateName: "Atualizar nome"
 UiEditor.Fix.NewId: "Dar um novo id a este widget"
+
+
+
+
+# Property categories (keyed by the English text)
+"Parameters": "Parâmetros"
+"Screen": "Tela"
+"Widget": "Widget"
+"World": "Mundo"
+
+# Settings text (keyed by the English text)
+"Screen Scaling": "Escala de tela"
+"UI Scale": "Escala da interface"
+"How a screen widget's design size is fitted to the window": "Como o tamanho de design de um widget de tela é ajustado à janela"
+"A scale over every screen widget, on top of the fit and each component's own": "Uma escala sobre todos os widgets de tela, além do ajuste e da escala de cada componente"
+"Game UI": "Interface do jogo"
+"How screen widgets are shown": "Como os widgets de tela são exibidos"
+"Widget Editor": "Editor de widgets"
+"Widget assets and the visual editor for building user interfaces": "Recursos de widgets e o editor visual para criar interfaces de usuário"

@@ -20,10 +20,11 @@ impl EditorPlugin for UiEditorPlugin {
     fn metadata(&self) -> PluginMetadata {
         PluginMetadata {
             id: PluginId::new("com.pulsar.ui-editor"),
-            name: "Widget Editor".into(),
+            name: "Widget Editor".to_string(),
             version: "0.1.0".into(),
             author: "Pulsar Team".into(),
-            description: "Widget assets and the visual editor for building user interfaces".into(),
+            description: "Widget assets and the visual editor for building user interfaces"
+                .to_string(),
         }
     }
 
@@ -34,7 +35,7 @@ impl EditorPlugin for UiEditorPlugin {
     fn editors(&self) -> Vec<EditorMetadata> {
         vec![EditorMetadata {
             id: EditorId::new(editor::EDITOR_ID),
-            display_name: "Widget Editor".into(),
+            display_name: "Widget Editor".to_string(),
             supported_file_types: vec![FileTypeId::new(file_types::WIDGET_ID)],
         }]
     }
@@ -99,4 +100,3 @@ mod tests {
         assert!(editors[0].supported_file_types.contains(&types[0].id));
     }
 }
-
