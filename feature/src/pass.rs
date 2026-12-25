@@ -577,9 +577,7 @@ impl RenderPass for UiPass {
             (UiLayerKind::Screen, helio_mats::ProgramRole::Shading) => {
                 helio_ui_api::SCREEN_PASS_NAME
             }
-            (UiLayerKind::World, helio_mats::ProgramRole::Shading) => {
-                helio_ui_api::WORLD_PASS_NAME
-            }
+            (UiLayerKind::World, helio_mats::ProgramRole::Shading) => helio_ui_api::WORLD_PASS_NAME,
             (UiLayerKind::Screen, helio_mats::ProgramRole::Feedback) => "UiScreenFeedback",
             (UiLayerKind::World, helio_mats::ProgramRole::Feedback) => "UiWorldFeedback",
         }
@@ -625,7 +623,9 @@ impl RenderPass for UiPass {
                 multiview_mask: None,
             });
         }
-        let target = ctx.ports.view(self.io.target.expect("a drawing pass has a target"));
+        let target = ctx
+            .ports
+            .view(self.io.target.expect("a drawing pass has a target"));
         let attachments: &'a [Option<wgpu::RenderPassColorAttachment<'a>>] = storage
             .retain_boxed_slice(Box::new([Some(wgpu::RenderPassColorAttachment {
                 view: target,
@@ -651,7 +651,10 @@ impl RenderPass for UiPass {
             return Ok(());
         }
         let table = ctx.try_value(self.io.textures);
-        let views = table.as_ref().map(|table| table.view_refs()).unwrap_or_default();
+        let views = table
+            .as_ref()
+            .map(|table| table.view_refs())
+            .unwrap_or_default();
         let textures = match &table {
             Some(table) => table.bindings(&views),
             None => self.stand_in.textures(),
@@ -665,7 +668,12 @@ impl RenderPass for UiPass {
         };
         if self.shown_globals != Some(globals) {
             self.shown_globals = Some(globals);
-            helio_core::upload::write_buffer(ctx.queue, &self.globals, 0, bytemuck::bytes_of(&globals));
+            helio_core::upload::write_buffer(
+                ctx.queue,
+                &self.globals,
+                0,
+                bytemuck::bytes_of(&globals),
+            );
         }
         // The group follows the table's version and, for a world layer's
         // feedback pass, the depth it was bound with.
@@ -674,7 +682,8 @@ impl RenderPass for UiPass {
             .then(|| depth.clone())
             .flatten();
         if self.textures.as_ref().map(|t| (t.0, t.1.clone()))
-            != Some((textures.version, bound_depth.clone())) {
+            != Some((textures.version, bound_depth.clone()))
+        {
             let mut entries = Vec::new();
             self.material_binding.append_bind_group_entries(
                 &mut entries,

@@ -16,8 +16,8 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::Transform;
 use serde_json::json;
 use widget_asset::model::schema::ValueClass;
-use widget_component::runtime::{ensure_runtime, WidgetRuntime};
 use widget_component::WidgetComponent;
+use widget_component::runtime::{WidgetRuntime, ensure_runtime};
 
 struct Counting;
 
@@ -174,9 +174,14 @@ fn main() {
         }
     });
     assert_eq!(idle, 0, "a static HUD must allocate nothing");
-    run("one number changing every frame", &runtime, &mut world, |world, i| {
-        score(world, hud_entity, i);
-    });
+    run(
+        "one number changing every frame",
+        &runtime,
+        &mut world,
+        |world, i| {
+            score(world, hud_entity, i);
+        },
+    );
     let primitives = runtime.lock().build_screen(VIEW, None, &no_images).batches[0]
         .primitives
         .len();
@@ -192,9 +197,14 @@ fn main() {
     let runtime = ensure_runtime(&mut world).expect("widgets");
     let idle = run("100 static widgets", &runtime, &mut world, |_, _| {});
     assert_eq!(idle, 0, "static widgets must allocate nothing");
-    run("100 widgets, 5 numbers changing", &runtime, &mut world, |world, i| {
-        for k in 0..5 {
-            score(world, many[k * 17], i + k as u32);
-        }
-    });
+    run(
+        "100 widgets, 5 numbers changing",
+        &runtime,
+        &mut world,
+        |world, i| {
+            for k in 0..5 {
+                score(world, many[k * 17], i + k as u32);
+            }
+        },
+    );
 }

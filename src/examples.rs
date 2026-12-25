@@ -83,8 +83,12 @@ mod tests {
     fn every_example_parses_cleanly_and_has_a_distinct_id() {
         let mut ids = std::collections::HashSet::new();
         for (path, text) in widgets() {
-            let (widget, notes) = WidgetAsset::parse(text).unwrap_or_else(|e| panic!("{path}: {e}"));
-            assert!(notes.is_empty(), "{path}: the loader repaired it: {notes:?}");
+            let (widget, notes) =
+                WidgetAsset::parse(text).unwrap_or_else(|e| panic!("{path}: {e}"));
+            assert!(
+                notes.is_empty(),
+                "{path}: the loader repaired it: {notes:?}"
+            );
             assert!(!widget.needs_stamp(), "{path} has a valid id");
             assert!(!widget.description.is_empty(), "{path} is described");
             assert!(ids.insert(widget.id.clone()), "{path}: duplicate id");

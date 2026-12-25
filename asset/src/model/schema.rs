@@ -310,7 +310,10 @@ pub const BOX_STRETCH: &[Opt] = &[
     ("user", "Custom scale"),
 ];
 pub const SIZE_RULE: &[Opt] = &[("auto", "Auto"), ("fill", "Fill")];
-pub const FONT: &[Opt] = &[("sans", "Sans (IBM Plex)"), ("mono", "Monospace (JetBrains)")];
+pub const FONT: &[Opt] = &[
+    ("sans", "Sans (IBM Plex)"),
+    ("mono", "Monospace (JetBrains)"),
+];
 pub const TURN: &[Opt] = &[
     ("clockwise", "Clockwise"),
     ("counter_clockwise", "Counterclockwise"),

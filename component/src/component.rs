@@ -55,7 +55,9 @@ impl WidgetParams {
         self.0.iter().filter(move |(key, _)| {
             ParameterId::parse(key).is_some_and(|by_id| {
                 by_id.id == parameter.id
-                    && by_id.widget.is_none_or(|widget| widget == asset.id.as_str())
+                    && by_id
+                        .widget
+                        .is_none_or(|widget| widget == asset.id.as_str())
             })
         })
     }
@@ -311,16 +313,31 @@ impl WidgetComponent {
         value: &Json,
     ) -> Result<Json, Message> {
         let stored = class.coerce(value).ok_or_else(|| {
-            Message::new("UiEditor.Problem.NotAValue", "%{value} is not a %{class} value").with("value", value).with_part("class", class.message())
+            Message::new(
+                "UiEditor.Problem.NotAValue",
+                "%{value} is not a %{class} value",
+            )
+            .with("value", value)
+            .with_part("class", class.message())
         })?;
         let Some((_, widget)) = self.loaded() else {
             return Ok(stored);
         };
         let Some(parameter) = widget.asset.parameter_ref(name) else {
-            return Err(Message::new("UiEditor.Problem.NoParameterNamed", "the widget has no parameter `%{name}`").with("name", name));
+            return Err(Message::new(
+                "UiEditor.Problem.NoParameterNamed",
+                "the widget has no parameter `%{name}`",
+            )
+            .with("name", name));
         };
         if parameter.class != class {
-            return Err(Message::new("UiEditor.Problem.UsedAs", "parameter `%{name}` is %{is} and was used as %{used}").with("name", name).with_part("is", parameter.class.message()).with_part("used", class.message()));
+            return Err(Message::new(
+                "UiEditor.Problem.UsedAs",
+                "parameter `%{name}` is %{is} and was used as %{used}",
+            )
+            .with("name", name)
+            .with_part("is", parameter.class.message())
+            .with_part("used", class.message()));
         }
         Ok(stored)
     }
@@ -330,8 +347,17 @@ impl WidgetComponent {
         crate::report::once(
             format!("parameter|{asset}|{name}|{}", problem.english()),
             asset,
-            Message::new("UiEditor.Problem.ParameterTitle", "Widget %{path}, parameter `%{name}`: %{problem}").with("path", asset).with("name", name).with_part("problem", problem),
-            Message::new("UiEditor.Problem.ValueIgnored", "A script or a level sets a parameter the widget cannot take; the value was ignored."),
+            Message::new(
+                "UiEditor.Problem.ParameterTitle",
+                "Widget %{path}, parameter `%{name}`: %{problem}",
+            )
+            .with("path", asset)
+            .with("name", name)
+            .with_part("problem", problem),
+            Message::new(
+                "UiEditor.Problem.ValueIgnored",
+                "A script or a level sets a parameter the widget cannot take; the value was ignored.",
+            ),
         );
     }
 
@@ -406,9 +432,20 @@ impl WidgetComponent {
                 }
                 Some(p) => self.report(
                     name,
-                    Message::new("UiEditor.Problem.ReadAs", "it is %{is} and was read as %{used}").with_part("is", p.class.message()).with_part("used", class.message()),
+                    Message::new(
+                        "UiEditor.Problem.ReadAs",
+                        "it is %{is} and was read as %{used}",
+                    )
+                    .with_part("is", p.class.message())
+                    .with_part("used", class.message()),
                 ),
-                None => self.report(name, Message::new("UiEditor.Problem.NoSuchParameter", "the widget has no such parameter")),
+                None => self.report(
+                    name,
+                    Message::new(
+                        "UiEditor.Problem.NoSuchParameter",
+                        "the widget has no such parameter",
+                    ),
+                ),
             }
             return class.default_value();
         }
@@ -662,8 +699,16 @@ fn bind_widget(component: &mut WidgetComponent, view: &AssetView) {
             crate::report::once(
                 format!("load|{path}"),
                 path,
-                Message::new("UiEditor.Problem.NotLoaded", "Widget %{path} did not load: %{state}").with("path", path).with("state", format!("{:?}", view.state)),
-                Message::new("UiEditor.Problem.FileUnreadable", "The widget file is missing or unreadable."),
+                Message::new(
+                    "UiEditor.Problem.NotLoaded",
+                    "Widget %{path} did not load: %{state}",
+                )
+                .with("path", path)
+                .with("state", format!("{:?}", view.state)),
+                Message::new(
+                    "UiEditor.Problem.FileUnreadable",
+                    "The widget file is missing or unreadable.",
+                ),
             );
             component.asset = BoundWidget(None);
         }

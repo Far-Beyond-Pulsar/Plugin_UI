@@ -19,8 +19,14 @@ fn binding_of(source: &str, name: &str) -> Option<u32> {
 
 fn tiers() -> [MaterialBindingConfig; 2] {
     [
-        MaterialBindingConfig { mode: MaterialBindingMode::BindingArray, max_textures: 4 },
-        MaterialBindingConfig { mode: MaterialBindingMode::Expanded, max_textures: 4 },
+        MaterialBindingConfig {
+            mode: MaterialBindingMode::BindingArray,
+            max_textures: 4,
+        },
+        MaterialBindingConfig {
+            mode: MaterialBindingMode::Expanded,
+            max_textures: 4,
+        },
     ]
 }
 
@@ -28,12 +34,22 @@ fn tiers() -> [MaterialBindingConfig; 2] {
 fn the_feedback_programs_declare_their_bindings_where_the_layouts_bind_them() {
     for config in tiers() {
         let screen = shader_source(UiLayerKind::Screen, config, ProgramRole::Feedback);
-        assert_eq!(declared_demand_binding(&screen), Some((1, config.demand_binding(0))), "{:?}", config.mode);
+        assert_eq!(
+            declared_demand_binding(&screen),
+            Some((1, config.demand_binding(0))),
+            "{:?}",
+            config.mode
+        );
         // A screen widget has no depth test: nothing to guard.
         assert_eq!(binding_of(&screen, "var texture_feedback_depth:"), None);
 
         let world = shader_source(UiLayerKind::World, config, ProgramRole::Feedback);
-        assert_eq!(declared_demand_binding(&world), Some((1, config.demand_binding(0))), "{:?}", config.mode);
+        assert_eq!(
+            declared_demand_binding(&world),
+            Some((1, config.demand_binding(0))),
+            "{:?}",
+            config.mode
+        );
         assert_eq!(
             binding_of(&world, "var texture_feedback_depth:"),
             Some(config.feedback_depth_binding(0)),
