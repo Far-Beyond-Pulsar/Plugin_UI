@@ -310,3 +310,22 @@ UiEditor.Fix.FillSlot: "スロット %{name} に配置"
 UiEditor.Fix.Unassign: "割り当てを解除"
 UiEditor.Fix.UpdateName: "名前を更新"
 UiEditor.Fix.NewId: "このウィジェットに新しい ID を付与"
+
+
+
+
+# Property categories (keyed by the English text)
+"Parameters": "パラメーター"
+"Screen": "スクリーン"
+"Widget": "ウィジェット"
+"World": "ワールド"
+
+# Settings text (keyed by the English text)
+"Screen Scaling": "画面スケーリング"
+"UI Scale": "UI スケール"
+"How a screen widget's design size is fitted to the window": "スクリーンウィジェットのデザインサイズをウィンドウに合わせる方法"
+"A scale over every screen widget, on top of the fit and each component's own": "すべてのスクリーンウィジェットにかかる倍率。フィットと各コンポーネント自身の倍率に加えて適用されます"
+"Game UI": "ゲーム UI"
+"How screen widgets are shown": "スクリーンウィジェットの表示方法"
+"Widget Editor": "ウィジェットエディター"
+"Widget assets and the visual editor for building user interfaces": "ウィジェットアセットと、ユーザーインターフェイスを作成するビジュアルエディター"

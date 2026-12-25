@@ -310,3 +310,22 @@ UiEditor.Fix.FillSlot: "填入插槽 %{name}"
 UiEditor.Fix.Unassign: "取消分配"
 UiEditor.Fix.UpdateName: "更新名称"
 UiEditor.Fix.NewId: "为此控件分配新 ID"
+
+
+
+
+# Property categories (keyed by the English text)
+"Parameters": "参数"
+"Screen": "屏幕"
+"Widget": "控件"
+"World": "世界"
+
+# Settings text (keyed by the English text)
+"Screen Scaling": "屏幕缩放"
+"UI Scale": "界面缩放"
+"How a screen widget's design size is fitted to the window": "屏幕控件的设计尺寸如何适配窗口"
+"A scale over every screen widget, on top of the fit and each component's own": "应用于所有屏幕控件的缩放，叠加在适配缩放和各组件自身缩放之上"
+"Game UI": "游戏界面"
+"How screen widgets are shown": "屏幕控件的显示方式"
+"Widget Editor": "控件编辑器"
+"Widget assets and the visual editor for building user interfaces": "控件资源以及用于构建用户界面的可视化编辑器"

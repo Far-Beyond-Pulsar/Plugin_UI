@@ -53,6 +53,9 @@ mod render_tests;
 /// Everything the plugin registers (runtime always; the editor provider with
 /// `editor` and `builtin`).
 pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
+    // The property categories, translated where shown (`locales/`).
+    #[cfg(feature = "editor")]
+    pulsar_plugins::translations!(p);
     // The icon the editor shows beside this plugin (Extensions window).
     #[cfg(feature = "editor")]
     p.add(pulsar_plugins::PluginIcon {
