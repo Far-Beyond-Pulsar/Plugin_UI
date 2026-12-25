@@ -55,9 +55,9 @@ fn build_feedback(build: &mut NodeBuild<'_, '_>, kind: UiLayerKind) -> Result<()
         .env
         .shared(|| SharedAtlas::new(&device, ATLAS_SIDE))
         .clone();
-    build
-        .graph
-        .add_pass(Box::new(UiPass::feedback(&device, &queue, kind, format, atlas, layout)));
+    build.graph.add_pass(Box::new(UiPass::feedback(
+        &device, &queue, kind, format, atlas, layout,
+    )));
     Ok(())
 }
 
@@ -144,7 +144,10 @@ mod tests {
     #[test]
     fn the_shaders_are_valid() {
         use helio_mats::{MaterialBindingConfig, MaterialBindingMode, ProgramRole};
-        for mode in [MaterialBindingMode::BindingArray, MaterialBindingMode::Expanded] {
+        for mode in [
+            MaterialBindingMode::BindingArray,
+            MaterialBindingMode::Expanded,
+        ] {
             let binding = MaterialBindingConfig {
                 mode,
                 max_textures: 256,

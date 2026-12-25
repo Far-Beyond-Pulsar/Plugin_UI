@@ -8,10 +8,10 @@
 use helio_ui_api as api;
 use helio_ui_api::UiPrimitive;
 use widget_asset::arc;
-use widget_asset::display::{fit_image, Cmd, Fill, Justify};
+use widget_asset::display::{Cmd, Fill, Justify, fit_image};
 use widget_asset::layout::TextRequest;
 use widget_asset::model::geom::{Color, Rect, Vec2};
-use widget_text::{TextSystem, MAX_RASTER_PX};
+use widget_text::{MAX_RASTER_PX, TextSystem};
 
 /// How widget units map into the layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -481,15 +481,7 @@ pub fn primitives(
             } => {
                 if let Some(image) = images(path) {
                     if image.slot != api::NO_TEXTURE {
-                        painter.image(
-                            *rect,
-                            image,
-                            *tint,
-                            stretch,
-                            *radii,
-                            *slice,
-                            *slice_scale,
-                        );
+                        painter.image(*rect, image, *tint, stretch, *radii, *slice, *slice_scale);
                     }
                 }
             }

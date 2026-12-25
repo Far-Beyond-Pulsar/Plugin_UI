@@ -151,7 +151,11 @@ impl Painter<'_> {
     fn draw(&self, cmd: &Cmd, window: &mut Window, cx: &mut App) {
         let k = self.surface.scale;
         match cmd {
-            Cmd::PushClip(_) | Cmd::PopClip | Cmd::PushRotation { .. } | Cmd::PopRotation | Cmd::ClipRadii(_) => {}
+            Cmd::PushClip(_)
+            | Cmd::PopClip
+            | Cmd::PushRotation { .. }
+            | Cmd::PopRotation
+            | Cmd::ClipRadii(_) => {}
             Cmd::Shadow {
                 rect,
                 radii,
@@ -358,13 +362,12 @@ impl Painter<'_> {
         let image = (!path.is_empty()).then(|| {
             let full = pulsar_reflection::ImageRef::parse(path)
                 .and_then(|reference| {
-                    engine_fs::project_file_index_for_path(self.project_root)
-                        .and_then(|index| {
-                            index
-                                .path_for_asset_id_kind("image", reference.as_str())
-                                .ok()
-                                .flatten()
-                        })
+                    engine_fs::project_file_index_for_path(self.project_root).and_then(|index| {
+                        index
+                            .path_for_asset_id_kind("image", reference.as_str())
+                            .ok()
+                            .flatten()
+                    })
                 })
                 .unwrap_or_else(|| self.project_root.join(path));
             window.use_asset::<AssetLogger<ProjectImage>>(&full, cx)

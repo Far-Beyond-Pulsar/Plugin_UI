@@ -2,16 +2,16 @@
 //! as in a game.
 #![allow(dead_code)] // Each test binary uses its own part.
 
-use std::path::PathBuf;
-use std::sync::OnceLock;
-use std::time::{Duration, Instant};
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::{Transform, TransformValue};
 use serde_json::json;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 use widget_asset::model::schema::{Kind, SlotKind, ValueClass};
 use widget_asset::model::{Asset, NodeId, WidgetAsset};
-use widget_component::paint::Image;
 use widget_component::WidgetComponent;
+use widget_component::paint::Image;
 
 pub fn project() -> &'static PathBuf {
     static PROJECT: OnceLock<tempfile::TempDir> = OnceLock::new();
@@ -79,9 +79,20 @@ pub fn hud() -> WidgetAsset {
     let mut w = WidgetAsset::new();
     w.design_size = widget_asset::model::Vec2::new(1280.0, 720.0);
     let root = w.root.id;
-    let panel = add(&mut w, root, Kind::Border, "Panel", [20.0, 20.0, 300.0, 120.0]);
+    let panel = add(
+        &mut w,
+        root,
+        Kind::Border,
+        "Panel",
+        [20.0, 20.0, 300.0, 120.0],
+    );
     set(&mut w, panel, "background", json!("#102030cc"));
-    set(&mut w, panel, "corner_radius", json!([12.0, 12.0, 12.0, 12.0]));
+    set(
+        &mut w,
+        panel,
+        "corner_radius",
+        json!([12.0, 12.0, 12.0, 12.0]),
+    );
     set(&mut w, panel, "shadow_color", json!("#000000aa"));
     set(&mut w, panel, "shadow_blur", json!(16.0));
     set(&mut w, panel, "border_width", json!(2.0));
@@ -90,10 +101,36 @@ pub fn hud() -> WidgetAsset {
     set(&mut w, title, "weight", json!("bold"));
     let score = add(&mut w, root, Kind::Text, "Score", [36.0, 60.0, 260.0, 28.0]);
     parameter(&mut w, "score", ValueClass::Text, score, "text", json!("0"));
-    let bar = add(&mut w, root, Kind::ProgressBar, "Bar", [36.0, 100.0, 260.0, 12.0]);
-    parameter(&mut w, "health", ValueClass::Float, bar, "percent", json!(0.5));
-    parameter(&mut w, "bar", ValueClass::Color, bar, "fill_color", json!("#44cc66"));
-    let button = add(&mut w, root, Kind::Button, "PauseButton", [20.0, 160.0, 120.0, 40.0]);
+    let bar = add(
+        &mut w,
+        root,
+        Kind::ProgressBar,
+        "Bar",
+        [36.0, 100.0, 260.0, 12.0],
+    );
+    parameter(
+        &mut w,
+        "health",
+        ValueClass::Float,
+        bar,
+        "percent",
+        json!(0.5),
+    );
+    parameter(
+        &mut w,
+        "bar",
+        ValueClass::Color,
+        bar,
+        "fill_color",
+        json!("#44cc66"),
+    );
+    let button = add(
+        &mut w,
+        root,
+        Kind::Button,
+        "PauseButton",
+        [20.0, 160.0, 120.0, 40.0],
+    );
     set(&mut w, button, "action", json!("pause"));
     let mut label = w.new_node(Kind::Text);
     label.set_prop("text", json!("Pause"));

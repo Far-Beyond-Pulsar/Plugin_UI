@@ -16,7 +16,13 @@ fn request(text: &str) -> TextRequest {
 #[test]
 fn the_embedded_fonts_shape_text_beyond_ascii() {
     let text = TextSystem::new();
-    for sample in ["Score 120", "Žluťoučký kůň", "Привет мир", "Αθήνα", "£€ ½ — “x”"] {
+    for sample in [
+        "Score 120",
+        "Žluťoučký kůň",
+        "Привет мир",
+        "Αθήνα",
+        "£€ ½ — “x”",
+    ] {
         let shaped = text.shape(&request(sample));
         assert!(!shaped.glyphs.is_empty(), "{sample}");
         assert!(
@@ -53,7 +59,10 @@ fn wrapping_breaks_between_words_and_measuring_matches_drawing() {
     r.wrap_width = Some(single.x / 2.5);
     let wrapped = text.shape(&r);
     assert!(wrapped.line_widths.len() >= 3);
-    assert!(wrapped.line_widths.iter().all(|w| *w <= single.x / 2.5 + 0.5));
+    assert!(wrapped
+        .line_widths
+        .iter()
+        .all(|w| *w <= single.x / 2.5 + 0.5));
     assert_eq!(text.measure(&r).y, wrapped.size.y);
     // A box exactly as wide as measured keeps one line.
     let mut fitted = request("one two three four five six");
@@ -122,7 +131,10 @@ fn distance_fields_agree_with_the_rasteriser() {
                 if fx < 0.0 || fy < 0.0 || fx >= w || fy >= h {
                     continue;
                 }
-                let t = texel(field.uv[0] as u32 + fx as u32, field.uv[1] as u32 + fy as u32);
+                let t = texel(
+                    field.uv[0] as u32 + fx as u32,
+                    field.uv[1] as u32 + fy as u32,
+                );
                 let median = t[0].max(t[1]).min(t[0].min(t[1]).max(t[2]));
                 // Only texels clearly on one side: the raster is hinted
                 // vertically, so its edges sit up to a pixel from the outline.

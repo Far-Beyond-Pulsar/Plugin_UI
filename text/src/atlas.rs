@@ -52,7 +52,9 @@ impl Plot {
         let best = self
             .shelves
             .iter_mut()
-            .filter(|(_, h, x)| *h >= height && *h <= height + height / 2 + 2 && x + width <= PLOT_SIZE)
+            .filter(|(_, h, x)| {
+                *h >= height && *h <= height + height / 2 + 2 && x + width <= PLOT_SIZE
+            })
             .min_by_key(|(_, h, _)| *h);
         if let Some(shelf) = best {
             let at = (shelf.2, shelf.0);

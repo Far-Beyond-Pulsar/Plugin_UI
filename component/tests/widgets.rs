@@ -4,8 +4,8 @@
 
 mod common;
 
-use pulsar_world_registry::pulsar_scene_model::drawn_view::DrawnView;
 use pulsar_world_registry::pulsar_scene_model::TransformValue;
+use pulsar_world_registry::pulsar_scene_model::drawn_view::DrawnView;
 use std::sync::Arc;
 
 use common::*;
@@ -18,8 +18,8 @@ use widget_asset::model::schema::{Kind, ValueClass};
 use widget_asset::model::{Asset, ParameterId, Vec2, WidgetAsset};
 use widget_component::events::ButtonPhase;
 use widget_component::interaction::{self, Pointer};
-use widget_component::runtime::{ensure_runtime, PointerCamera, WidgetRuntime};
-use widget_component::{report, WidgetComponent};
+use widget_component::runtime::{PointerCamera, WidgetRuntime, ensure_runtime};
+use widget_component::{WidgetComponent, report};
 
 const VIEW: [u32; 2] = [1280, 720];
 
@@ -69,10 +69,7 @@ fn an_unchanged_widget_costs_nothing_and_a_change_costs_what_it_changes() {
     .expect("set");
     let coloured = frame(&runtime, &world).expect("a frame");
     let stats = runtime.lock().stats;
-    assert_eq!(
-        (stats.resolves, stats.layouts, stats.paints),
-        (20, 20, 21)
-    );
+    assert_eq!((stats.resolves, stats.layouts, stats.paints), (20, 20, 21));
     let changed = coloured
         .screen
         .batches
@@ -87,10 +84,7 @@ fn an_unchanged_widget_costs_nothing_and_a_change_costs_what_it_changes() {
     set_text(&mut world, widgets[3], "score", "1234567");
     frame(&runtime, &world).expect("a frame");
     let stats = runtime.lock().stats;
-    assert_eq!(
-        (stats.resolves, stats.layouts, stats.paints),
-        (20, 21, 22)
-    );
+    assert_eq!((stats.resolves, stats.layouts, stats.paints), (20, 21, 22));
 
     // Hiding the object removes its widget and touches no other.
     world.insert(
@@ -127,13 +121,19 @@ fn a_new_widget_is_disabled_and_draws_nothing_until_enabled() {
     let mut world = World::new();
     let path = write("hud_disabled.widget", &hud());
     let entity = spawn(&mut world, &path, [0.0; 3]);
-    world.get_mut::<WidgetComponent>(entity).expect("component").enabled = false;
+    world
+        .get_mut::<WidgetComponent>(entity)
+        .expect("component")
+        .enabled = false;
     let runtime = ensure_runtime(&mut world).expect("widgets");
     let drawn = |world: &World| {
         frame(&runtime, world).map_or(0, |f| f.screen.batches.len() + f.world.batches.len())
     };
     assert_eq!(drawn(&world), 0);
-    world.get_mut::<WidgetComponent>(entity).expect("component").enabled = true;
+    world
+        .get_mut::<WidgetComponent>(entity)
+        .expect("component")
+        .enabled = true;
     assert_eq!(drawn(&world), 1);
 }
 
@@ -199,13 +199,28 @@ fn a_button_is_hovered_pressed_and_clicked_and_claims_its_press() {
     let on_button = Vec2::new(80.0 * 2.0, 180.0 * 2.0);
     let on_panel = Vec2::new(40.0 * 2.0, 40.0 * 2.0);
     let outside = Vec2::new(900.0 * 2.0, 600.0 * 2.0);
-    assert!(interaction::claims(&world, f64::from(on_button.x), f64::from(on_button.y)));
-    assert!(!interaction::claims(&world, f64::from(on_panel.x), f64::from(on_panel.y)));
-    assert!(!interaction::claims(&world, f64::from(outside.x), f64::from(outside.y)));
+    assert!(interaction::claims(
+        &world,
+        f64::from(on_button.x),
+        f64::from(on_button.y)
+    ));
+    assert!(!interaction::claims(
+        &world,
+        f64::from(on_panel.x),
+        f64::from(on_panel.y)
+    ));
+    assert!(!interaction::claims(
+        &world,
+        f64::from(outside.x),
+        f64::from(outside.y)
+    ));
 
     let mut scene = runtime.lock();
     let hit = interaction::hit(&scene, on_button).expect("the button");
-    assert_eq!((hit.name.as_str(), hit.action.as_str()), ("PauseButton", "pause"));
+    assert_eq!(
+        (hit.name.as_str(), hit.action.as_str()),
+        ("PauseButton", "pause")
+    );
     interaction::handle(&mut scene, Pointer::Moved(on_button));
     assert_eq!(
         interaction::look(&scene, entity, &hit.node),
@@ -225,9 +240,15 @@ fn a_button_is_hovered_pressed_and_clicked_and_claims_its_press() {
     let raised = interaction::handle(&mut scene, Pointer::Moved(outside));
     assert_eq!(phases(&raised), [ButtonPhase::Unhovered]);
     let raised = interaction::handle(&mut scene, Pointer::Down(on_button));
-    assert_eq!(phases(&raised), [ButtonPhase::Hovered, ButtonPhase::Pressed]);
+    assert_eq!(
+        phases(&raised),
+        [ButtonPhase::Hovered, ButtonPhase::Pressed]
+    );
     let mut raised = interaction::handle(&mut scene, Pointer::Up(on_button));
-    assert_eq!(phases(&raised), [ButtonPhase::Released, ButtonPhase::Clicked]);
+    assert_eq!(
+        phases(&raised),
+        [ButtonPhase::Released, ButtonPhase::Clicked]
+    );
     let click = raised.pop().expect("a click");
     assert_eq!(click.widget, entity);
     let action = click.action.expect("the button names an action");
@@ -342,7 +363,13 @@ fn a_world_widget_stands_at_its_object_and_is_clicked_through_the_camera() {
     let mut sign = WidgetAsset::new();
     sign.design_size = Vec2::new(200.0, 100.0);
     let root = sign.root.id;
-    let button = add(&mut sign, root, Kind::Button, "Go", [0.0, 0.0, 200.0, 100.0]);
+    let button = add(
+        &mut sign,
+        root,
+        Kind::Button,
+        "Go",
+        [0.0, 0.0, 200.0, 100.0],
+    );
     set(&mut sign, button, "action", json!("go"));
     let path = write("sign.widget", &sign);
     let entity = world.spawn();
@@ -371,7 +398,9 @@ fn a_world_widget_stands_at_its_object_and_is_clicked_through_the_camera() {
     let origin = DVec3::new(1_000_000.0, 0.0, 0.0);
     let mut scene = runtime.lock();
     scene.sync(&world);
-    let first = scene.frame(VIEW, origin, None, &no_images).expect("a frame");
+    let first = scene
+        .frame(VIEW, origin, None, &no_images)
+        .expect("a frame");
     assert!(first.screen.batches.is_empty());
     assert_eq!(first.world.batches.len(), 1);
     let row = first.placements.rows[first.world.batches[0].placement as usize];
@@ -401,7 +430,9 @@ fn a_world_widget_stands_at_its_object_and_is_clicked_through_the_camera() {
         .position[0] += 1.5;
     let mut scene = runtime.lock();
     scene.sync(&world);
-    let moved = scene.frame(VIEW, origin, None, &no_images).expect("a frame");
+    let moved = scene
+        .frame(VIEW, origin, None, &no_images)
+        .expect("a frame");
     assert!(Arc::ptr_eq(&moved.world, &first.world));
     assert_eq!(scene.stats.paints, paints);
     let row = moved.placements.rows[moved.world.batches[0].placement as usize];
@@ -438,7 +469,13 @@ fn small_screen_text_is_a_pixel_raster_and_world_text_a_distance_field() {
 fn a_widget_that_instances_another_loads_it_and_cooks_with_its_files() {
     let mut inner = WidgetAsset::new();
     let root = inner.root.id;
-    let image = add(&mut inner, root, Kind::Image, "Icon", [0.0, 0.0, 32.0, 32.0]);
+    let image = add(
+        &mut inner,
+        root,
+        Kind::Image,
+        "Icon",
+        [0.0, 0.0, 32.0, 32.0],
+    );
     set(&mut inner, image, "source", json!("ui/coin.png"));
     write("ui/icon.widget", &inner);
     let mut outer = WidgetAsset::new();
@@ -539,7 +576,10 @@ fn a_parameter_is_set_and_read_by_its_id_across_a_rename() {
     let path = write("hud_ids_renamed.widget", &renamed);
     let entity = spawn(&mut world, &path, [0.0; 3]);
     set_text(&mut world, entity, &score, "9");
-    assert_eq!(value(&world, entity, "points", ValueClass::Text), json!("9"));
+    assert_eq!(
+        value(&world, entity, "points", ValueClass::Text),
+        json!("9")
+    );
 
     // A value the parameter already has writes nothing.
     let runtime = ensure_runtime(&mut world).expect("widgets");
@@ -571,7 +611,10 @@ fn a_value_set_by_id_before_the_widget_loads_is_resolved_when_it_does() {
     set_text(&mut world, entity, &score, "31");
     assert_eq!(value(&world, entity, &score, ValueClass::Text), json!("31"));
     load(&mut world, entity);
-    assert_eq!(value(&world, entity, "score", ValueClass::Text), json!("31"));
+    assert_eq!(
+        value(&world, entity, "score", ValueClass::Text),
+        json!("31")
+    );
     // The next set writes it under the name and drops what was held by id.
     set_text(&mut world, entity, &score, "32");
     let stored = world
@@ -580,7 +623,10 @@ fn a_value_set_by_id_before_the_widget_loads_is_resolved_when_it_does() {
         .parameters
         .clone();
     assert_eq!(stored.keys().collect::<Vec<_>>(), ["score"]);
-    assert_eq!(value(&world, entity, "score", ValueClass::Text), json!("32"));
+    assert_eq!(
+        value(&world, entity, "score", ValueClass::Text),
+        json!("32")
+    );
 }
 
 #[test]
@@ -597,14 +643,8 @@ fn an_id_the_widget_no_longer_has_is_reported_once_and_changes_nothing() {
     for _ in 0..3 {
         set_text(&mut world, entity, &score, "1");
         // A parameter of another widget is not this one's, whatever its id.
-        WidgetComponent::set_parameter(
-            &mut world,
-            entity,
-            &other,
-            ValueClass::Float,
-            json!(1.0),
-        )
-        .expect("set");
+        WidgetComponent::set_parameter(&mut world, entity, &other, ValueClass::Float, json!(1.0))
+            .expect("set");
     }
     let titles = report::titles();
     let about = |needle: &str| {
@@ -615,11 +655,13 @@ fn an_id_the_widget_no_longer_has_is_reported_once_and_changes_nothing() {
     };
     assert_eq!(about(&score), 1, "{titles:?}");
     assert_eq!(about(&other), 1, "{titles:?}");
-    assert!(world
-        .get::<WidgetComponent>(entity)
-        .expect("component")
-        .parameters
-        .is_empty());
+    assert!(
+        world
+            .get::<WidgetComponent>(entity)
+            .expect("component")
+            .parameters
+            .is_empty()
+    );
 }
 
 /// A 200 by 100 marker on an object at `position`, its bottom centre on it.
@@ -628,7 +670,13 @@ fn marker(world: &mut World, position: [f64; 3], keep_on_screen: bool) -> Entity
     // The design height is the view's: one unit is one pixel.
     marker.design_size = Vec2::new(1280.0, 720.0);
     let root = marker.root.id;
-    let button = add(&mut marker, root, Kind::Button, "Go", [0.0, 0.0, 200.0, 100.0]);
+    let button = add(
+        &mut marker,
+        root,
+        Kind::Button,
+        "Go",
+        [0.0, 0.0, 200.0, 100.0],
+    );
     set(&mut marker, button, "action", json!("go"));
     let path = write("marker.widget", &marker);
     let entity = spawn(world, &path, position);
@@ -705,14 +753,20 @@ fn a_widget_follows_its_object_across_the_picture() {
     let (_, rect, moved) = shown(&world, Some(&picture));
     assert_eq!(rect, Some([540.0, 80.0, 200.0, 100.0]));
     assert_eq!(moved.paints, stats.paints + 1);
-    assert_eq!((moved.layouts, moved.resolves), (stats.layouts, stats.resolves));
+    assert_eq!(
+        (moved.layouts, moved.resolves),
+        (stats.layouts, stats.resolves)
+    );
 
     // A camera that moved is as good as an object that did.
     let turned = DrawnView {
         eye: picture.eye + DVec3::new(0.0, 5.0, 0.0),
         ..picture
     };
-    assert_eq!(shown(&world, Some(&turned)).1, Some([540.0, 260.0, 200.0, 100.0]));
+    assert_eq!(
+        shown(&world, Some(&turned)).1,
+        Some([540.0, 260.0, 200.0, 100.0])
+    );
 
     // Behind the camera, and where nothing says what the picture shows, it is
     // hidden and takes no clicks.
@@ -753,7 +807,13 @@ fn a_ring_is_drawn_and_filled_by_a_parameter() {
     let mut ring = WidgetAsset::new();
     ring.design_size = Vec2::new(1280.0, 720.0);
     let root = ring.root.id;
-    let node = add(&mut ring, root, Kind::RingProgress, "Ring", [10.0, 20.0, 100.0, 100.0]);
+    let node = add(
+        &mut ring,
+        root,
+        Kind::RingProgress,
+        "Ring",
+        [10.0, 20.0, 100.0, 100.0],
+    );
     set(&mut ring, node, "thickness", json!(10.0));
     set(&mut ring, node, "caps", json!("round"));
     let id = ring.add_parameter("done", ValueClass::Float);
@@ -767,17 +827,26 @@ fn a_ring_is_drawn_and_filled_by_a_parameter() {
     let [arc] = drawn.screen.batches[0].primitives[..] else {
         panic!("one primitive");
     };
-    assert_eq!(arc.info[0], helio_ui_api::KIND_ARC | helio_ui_api::FLAG_ROUND_CAPS);
+    assert_eq!(
+        arc.info[0],
+        helio_ui_api::KIND_ARC | helio_ui_api::FLAG_ROUND_CAPS
+    );
     assert_eq!(arc.rect, [10.0, 20.0, 100.0, 100.0]);
     assert_eq!(arc.uv[..3], [60.0, 70.0, 45.0]);
     assert_eq!(arc.border_softness[0], 10.0);
     let quarter = std::f32::consts::FRAC_PI_4;
-    assert_eq!(arc.params, [std::f32::consts::PI, std::f32::consts::PI, quarter, quarter]);
+    assert_eq!(
+        arc.params,
+        [std::f32::consts::PI, std::f32::consts::PI, quarter, quarter]
+    );
     let before = runtime.lock().stats;
     WidgetComponent::set_parameter(&mut world, entity, "done", ValueClass::Float, json!(0.0))
         .expect("set");
     let empty = frame(&runtime, &world).expect("a frame");
     assert!(empty.screen.batches[0].primitives[0].params[3] < 0.0);
     let after = runtime.lock().stats;
-    assert_eq!((after.layouts, after.paints), (before.layouts, before.paints + 1));
+    assert_eq!(
+        (after.layouts, after.paints),
+        (before.layouts, before.paints + 1)
+    );
 }

@@ -548,7 +548,11 @@ impl WidgetScene {
 
     /// Look up where `drawn` shows the followed objects, in whole pixels;
     /// returns whether any differs from what `view` was built with.
-    fn follow(instances: &HashMap<Entity, Instance>, view: &mut View, drawn: Option<&DrawnView>) -> bool {
+    fn follow(
+        instances: &HashMap<Entity, Instance>,
+        view: &mut View,
+        drawn: Option<&DrawnView>,
+    ) -> bool {
         let mut moved = false;
         let mut seen = 0;
         for (entity, instance) in instances.iter().filter(|(_, i)| i.placing.follow) {
@@ -572,7 +576,12 @@ impl WidgetScene {
     /// Bring the screen layer for an output of `size` pixels up to date.
     /// `drawn`: where its picture shows the world, for the widgets that follow
     /// an object (hidden without it).
-    pub fn build_screen(&mut self, size: [u32; 2], drawn: Option<&DrawnView>, images: ImageSlots<'_>) -> Arc<UiLayer> {
+    pub fn build_screen(
+        &mut self,
+        size: [u32; 2],
+        drawn: Option<&DrawnView>,
+        images: ImageSlots<'_>,
+    ) -> Arc<UiLayer> {
         self.clock += 1;
         // Nothing changed: no work, no allocation.
         let epoch = crate::text_system().atlas().epoch();
@@ -879,7 +888,10 @@ fn followed_point(instance: &Instance, drawn: Option<&DrawnView>) -> Option<Vec2
     }
     // Far outside the picture is all the same place.
     let limit = 1.0e5;
-    let at = drawn.pixels(&seen).round().clamp(glam::Vec2::splat(-limit), glam::Vec2::splat(limit));
+    let at = drawn
+        .pixels(&seen)
+        .round()
+        .clamp(glam::Vec2::splat(-limit), glam::Vec2::splat(limit));
     Some(Vec2::new(at.x, at.y))
 }
 

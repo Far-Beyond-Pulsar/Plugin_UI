@@ -50,7 +50,9 @@ impl Curve {
             Curve::Line(..) => 1,
             _ => CURVE_STEPS,
         };
-        (0..=steps).map(|i| self.at(i as f32 / steps as f32)).collect()
+        (0..=steps)
+            .map(|i| self.at(i as f32 / steps as f32))
+            .collect()
     }
 }
 
@@ -325,7 +327,11 @@ pub fn generate(data: &[u8], index: u32, glyph: u16) -> Option<Field> {
             }
             let inside = winding(&contours, p) != 0;
             if nearest > 0.25 {
-                agree += if (nearest_signed > 0.0) == inside { 1 } else { -1 };
+                agree += if (nearest_signed > 0.0) == inside {
+                    1
+                } else {
+                    -1
+                };
             }
             raw.push((channel.map(|c| c.2), nearest.sqrt(), inside));
         }

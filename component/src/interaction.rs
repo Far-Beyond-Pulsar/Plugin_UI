@@ -11,8 +11,8 @@
 use std::sync::{Arc, Mutex};
 
 use glam::{Vec3, Vec4};
-use pulsar_events::gamma::{DynEvent, DynValue, Event, SubscribeOptions, SyncSubscription};
 use pulsar_events::EventHub;
+use pulsar_events::gamma::{DynEvent, DynValue, Event, SubscribeOptions, SyncSubscription};
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::SystemContext;
 use widget_asset::display::{self, PreviewState};
@@ -20,9 +20,9 @@ use widget_asset::model::schema::Kind;
 use widget_asset::model::{Vec2, WidgetId};
 use widget_asset::resolve::ResolvedNode;
 
-use crate::component::{queue_action, WidgetAction};
-use crate::events::{queue_button_event, ButtonPhase};
-use crate::runtime::{ensure_runtime, runtime_of, NodeKey, PointerCamera, WidgetScene};
+use crate::component::{WidgetAction, queue_action};
+use crate::events::{ButtonPhase, queue_button_event};
+use crate::runtime::{NodeKey, PointerCamera, WidgetScene, ensure_runtime, runtime_of};
 
 /// A button under the pointer.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,11 +54,7 @@ fn button_over(tree: &ResolvedNode, key: &NodeKey) -> Option<(NodeKey, String, S
 
 /// What is solid under `point` (the tree's layout units): the button it is
 /// part of, if any. `None` when nothing of this widget is there.
-fn hit_widget(
-    widget: Entity,
-    tree: &ResolvedNode,
-    point: Vec2,
-) -> Option<Option<ButtonHit>> {
+fn hit_widget(widget: Entity, tree: &ResolvedNode, point: Vec2) -> Option<Option<ButtonHit>> {
     let hit = display::hit_test(tree, point, &|_| true)?;
     Some(
         button_over(tree, &hit.key).map(|(node, name, action, enabled)| ButtonHit {
@@ -171,9 +167,8 @@ pub fn hit(scene: &WidgetScene, pointer: Vec2) -> Option<ButtonHit> {
 
 /// Whether a press at `(x, y)` is the widgets'.
 pub fn claims(world: &World, x: f64, y: f64) -> bool {
-    runtime_of(world).is_some_and(|runtime| {
-        hit(&runtime.lock(), Vec2::new(x as f32, y as f32)).is_some()
-    })
+    runtime_of(world)
+        .is_some_and(|runtime| hit(&runtime.lock(), Vec2::new(x as f32, y as f32)).is_some())
 }
 
 /// A pointer event, in output pixels.

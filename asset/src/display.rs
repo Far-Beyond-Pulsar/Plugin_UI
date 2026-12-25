@@ -265,7 +265,14 @@ fn paint(
 
     match node.kind {
         Kind::Border => paint_border(node, rect, k, alpha, out),
-        Kind::Button => paint_button(node, rect, k, alpha, state(node).or(node.own.then_some(o.state)), out),
+        Kind::Button => paint_button(
+            node,
+            rect,
+            k,
+            alpha,
+            state(node).or(node.own.then_some(o.state)),
+            out,
+        ),
         Kind::Text => paint_text(node, rect, k, alpha, out),
         Kind::Image => paint_image(node, rect, k, alpha, out),
         Kind::CheckBox => paint_check_box(node, rect, k, alpha, out),
@@ -458,7 +465,11 @@ fn paint_text(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec
     };
     let shadow = v.color("shadow_color").faded(alpha);
     if shadow.a > 0.0 {
-        out.push(cmd(rect.translate(v.vec2("shadow_offset") * k), shadow, None));
+        out.push(cmd(
+            rect.translate(v.vec2("shadow_offset") * k),
+            shadow,
+            None,
+        ));
     }
     out.push(cmd(rect, v.color("color").faded(alpha), outline));
 }
@@ -1091,7 +1102,13 @@ mod tests {
     fn a_ring_fits_its_box_and_shows_its_percent() {
         let mut w = WidgetAsset::new();
         let root = w.root.id;
-        let r = add(&mut w, root, Kind::RingProgress, "R", [0.0, 0.0, 200.0, 100.0]);
+        let r = add(
+            &mut w,
+            root,
+            Kind::RingProgress,
+            "R",
+            [0.0, 0.0, 200.0, 100.0],
+        );
         for (key, value) in [
             ("percent", json!(0.5)),
             ("segments", json!(4)),
@@ -1110,7 +1127,10 @@ mod tests {
                     fill,
                     ..
                 } => {
-                    assert_eq!((*center, *radius, *thickness), (Vec2::new(100.0, 50.0), 45.0, 10.0));
+                    assert_eq!(
+                        (*center, *radius, *thickness),
+                        (Vec2::new(100.0, 50.0), 45.0, 10.0)
+                    );
                     fill.is_some()
                 }
                 other => panic!("{other:?}"),
