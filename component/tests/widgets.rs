@@ -116,6 +116,28 @@ fn an_unchanged_widget_costs_nothing_and_a_change_costs_what_it_changes() {
     assert!(frame(&runtime, &world).is_none());
 }
 
+/// A renderer keeps the batch it drew while its key and revision stay, so a
+/// layer for another output size must not come with the old size's revision.
+#[test]
+fn a_new_output_size_gives_an_unchanged_widget_a_new_revision() {
+    let mut world = World::new();
+    let path = write("hud_resized.widget", &hud());
+    spawn(&mut world, &path, [0.0; 3]);
+    let runtime = ensure_runtime(&mut world).expect("widgets");
+    let batch = |size: [u32; 2]| {
+        let mut scene = runtime.lock();
+        scene.sync(&world);
+        let frame = scene.frame(size, DVec3::ZERO, None, &no_images);
+        frame.expect("a frame").screen.batches[0].clone()
+    };
+    let (small, large) = (batch(VIEW), batch([1920, 1200]));
+    assert_eq!(small.key, large.key);
+    assert!(small.primitives != large.primitives);
+    assert_ne!(small.revision, large.revision);
+    // Back at the first size, whose view is kept: its own again.
+    assert_eq!(batch(VIEW).revision, small.revision);
+}
+
 /// A widget shows only once something enables it.
 #[test]
 fn a_new_widget_is_disabled_and_draws_nothing_until_enabled() {

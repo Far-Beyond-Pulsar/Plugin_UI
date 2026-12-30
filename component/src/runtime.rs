@@ -225,6 +225,9 @@ pub struct ViewItem {
     /// Widget units to the view's layer.
     pub mapping: Mapping,
     built: u64,
+    /// The scene's count when `primitives` last changed. No two views share
+    /// one: a renderer keeps what it drew by batch key and revision, and its
+    /// next layer can be another view's.
     pub revision: u64,
     pub primitives: Arc<[helio_ui_api::UiPrimitive]>,
 }
@@ -718,6 +721,7 @@ impl WidgetScene {
                 evicted,
                 images,
                 &mut self.stats,
+                &mut self.next,
                 self.scaling,
             );
             shown.push((instance.placing.z_order, instance.key, *entity));
@@ -1051,6 +1055,7 @@ fn update_item(
     evicted: bool,
     images: ImageSlots<'_>,
     stats: &mut Stats,
+    next: &mut u64,
     scaling: ScreenScaling,
 ) {
     let Some((version, widget)) = &instance.widget else {
@@ -1152,7 +1157,8 @@ fn update_item(
     stats.paints += 1;
     if fresh || *item.primitives != *primitives {
         item.primitives = primitives.into();
-        item.revision += 1;
+        *next += 1;
+        item.revision = *next;
     }
 }
 
