@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 use crate::scaling::ScreenScaling;
 use glam::{DMat4, DVec3, Vec3};
 use helio_ui_api::{UiBatch, UiFrame, UiLayer, UiPlacement, UiPlacements};
+use physics_api::world::{Physics, PhysicsHere};
 use pulsar_keyframes::Tick;
 use pulsar_localization::Language;
 use pulsar_scenedb::gpu::TextureStore;
@@ -226,7 +227,7 @@ pub struct Instance {
     /// Names the widget in the layers.
     pub key: u64,
     /// The object the widget is on; the widget itself when it is on none.
-    owner: Entity,
+    pub(crate) owner: Entity,
     /// Its placement row, while it is a world widget.
     pub slot: u32,
     pub placing: Placing,
@@ -383,6 +384,9 @@ struct Cursors {
 #[derive(Default)]
 pub struct WidgetScene {
     cursors: Option<Cursors>,
+    /// The simulated scene as of the last `sync`, which world widgets are
+    /// hidden from the pointer by. `None` while nothing is simulated.
+    pub(crate) physics: Option<Arc<dyn Physics>>,
     /// How screen widgets are scaled (`set_scaling`).
     scaling: ScreenScaling,
     /// The screen widgets that don't stay are not shown.
@@ -485,6 +489,10 @@ impl WidgetScene {
     /// Take in what changed in `world` since the last call.
     pub fn sync(&mut self, world: &World) {
         self.follow_language(world);
+        self.physics = world
+            .query::<&PhysicsHere>()
+            .next()
+            .map(|(_, here)| Arc::clone(&here.0));
         let first = self.cursors.is_none();
         let mut cursors = self.cursors.take().unwrap_or_else(|| Cursors {
             widgets: world.open_change_cursor::<WidgetComponent>(),
