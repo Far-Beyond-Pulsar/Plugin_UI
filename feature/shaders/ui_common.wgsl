@@ -7,7 +7,8 @@
 struct UiGlobals {
     // Output size in pixels.
     output: vec2<f32>,
-    // 1 when the target is an sRGB format (the shader writes linear values).
+    // 1 when the target takes linear light: an sRGB format, or an HDR
+    // display's float one.
     linear_output: u32,
     _pad: u32,
 }
