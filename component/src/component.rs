@@ -244,8 +244,9 @@ pub struct WidgetComponent {
     /// The loaded images. Never authored.
     #[serde(skip)]
     pub images: BoundImages,
-    /// The values the player or a script gave the sliders, check boxes and
-    /// text inputs that no parameter is linked to. Never saved.
+    /// The values the player or a script gave the controls (sliders, check
+    /// boxes, text inputs, combo boxes and scroll boxes) that no parameter is
+    /// linked to. Never saved.
     #[serde(skip)]
     pub controls: ControlValues,
     /// What a script asked of the focus. Never saved.
@@ -664,6 +665,46 @@ impl WidgetComponent {
         self.control_value(&name, ControlKind::TextInput)
             .map(text_of)
             .unwrap_or_default()
+    }
+
+    /// Choose an option of the combo box with this name, by its number from 0;
+    /// -1 for none.
+    #[world_method(category = "Widget")]
+    pub fn set_selected_option(
+        world: &mut World,
+        entity: Entity,
+        name: String,
+        index: i64,
+    ) -> Result<(), String> {
+        Self::set_control(world, entity, &name, ControlKind::ComboBox, &json!(index))
+    }
+
+    /// The number of the chosen option of the combo box with this name, from
+    /// 0; -1 when none is.
+    #[reflect_method(side_effect_free, category = "Widget")]
+    pub fn get_selected_option(&self, name: String) -> i64 {
+        self.control_value(&name, ControlKind::ComboBox)
+            .and_then(|v| v.as_i64())
+            .unwrap_or(-1)
+    }
+
+    /// Scroll the scroll box with this name to a distance from its start.
+    #[world_method(category = "Widget")]
+    pub fn set_scroll_offset(
+        world: &mut World,
+        entity: Entity,
+        name: String,
+        offset: f64,
+    ) -> Result<(), String> {
+        Self::set_control(world, entity, &name, ControlKind::ScrollBox, &json!(offset))
+    }
+
+    /// How far the scroll box with this name is scrolled.
+    #[reflect_method(side_effect_free, category = "Widget")]
+    pub fn get_scroll_offset(&self, name: String) -> f64 {
+        self.control_value(&name, ControlKind::ScrollBox)
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0)
     }
 
     #[reflect_method(side_effect_free, category = "Widget")]

@@ -39,6 +39,9 @@ const FLAG_ROUND_CAPS: u32 = 2048u;
 const NO_TEXTURE: u32 = 0xffffffffu;
 // The distance field's spread in atlas texels (`widget_text::msdf`).
 const FIELD_SPREAD: f32 = 4.0;
+// How far, in atlas texels, a glyph's edge may lie from where its true distance
+// puts it (`widget_text::msdf`).
+const FIELD_CORNER: f32 = 0.35;
 
 struct UiVarying {
     @builtin(position) position: vec4<f32>,
@@ -212,6 +215,15 @@ fn median3(v: vec3<f32>) -> f32 {
     return max(min(v.x, v.y), min(max(v.x, v.y), v.z));
 }
 
+// How far inside the glyph a field sample is, in the channels' units, zero on the
+// edge. The three colour channels keep corners sharp, but blended between two
+// texels they can put an edge where the outline has none: a speck. The true
+// distance in the fourth says about where the edge is, and they place it there.
+fn field_inside(field: vec4<f32>) -> f32 {
+    let corner = FIELD_CORNER / (2.0 * FIELD_SPREAD);
+    return clamp(median3(field.rgb), field.a - corner, field.a + corner) - 0.5;
+}
+
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
     let low = c / 12.92;
     let high = pow((c + 0.055) / 1.055, vec3<f32>(2.4));
@@ -314,7 +326,7 @@ fn shade(in: UiVarying) -> vec4<f32> {
     } else if kind == KIND_FIELD_GLYPH {
         // The field's range in screen pixels.
         let range = max(2.0 * FIELD_SPREAD / max(max(texels_per_pixel.x, texels_per_pixel.y), 1e-5), 1.0);
-        let inside = clamp((median3(glyph.rgb) - 0.5) * range + 0.5, 0.0, 1.0);
+        let inside = clamp(field_inside(glyph) * range + 0.5, 0.0, 1.0);
         colour = premultiplied(p.colors.x) * inside;
         if p.border_softness.x > 0.0 {
             let width = min(p.border_softness.x / max(p.params.w, 1e-5), FIELD_SPREAD - 0.5);

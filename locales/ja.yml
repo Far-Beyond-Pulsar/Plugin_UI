@@ -300,7 +300,7 @@ UiEditor.Problem.ValueIgnored: "スクリプトまたはレベルが、ウィジ
 UiEditor.Problem.DefaultShown: "レベルまたはスクリプトが、ウィジェットの受け付けないパラメーターを設定しています。アセットの既定値を表示しています。"
 UiEditor.Problem.ControlTitle: "ウィジェット %{path}、コントロール `%{name}`: %{problem}"
 UiEditor.Problem.NoControlNamed: "この種類のコントロール `%{name}` はウィジェットにありません"
-UiEditor.Problem.ControlIgnored: "ウィジェットにないスライダー、チェックボックス、またはテキスト入力をスクリプトが読み取りまたは設定しようとしたため、無視されました。"
+UiEditor.Problem.ControlIgnored: "ウィジェットにないコントロールをスクリプトが読み取りまたは設定しようとしたため、無視されました。"
 UiEditor.Problem.NotLoaded: "ウィジェット %{path} を読み込めませんでした: %{state}"
 UiEditor.Problem.FileUnreadable: "ウィジェットファイルがないか、読み込めません。"
 UiEditor.Problem.PipelineTitle: "レンダーパイプラインがウィジェットを描画しません"

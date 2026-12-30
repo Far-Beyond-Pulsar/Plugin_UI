@@ -14,6 +14,7 @@
 //! | [`interaction`] | hover, press, click, focus and changed values, from the engine's input events |
 //! | [`field`] | typing into the text input that has the focus |
 //! | [`navigation`] | which button or control a key or a controller moves the focus to |
+//! | [`happened`] | the last frame's events, for game code in Rust |
 //! | [`events`] | each button's and control's own events (`widget::<widget>.<button>.<phase>`) |
 //! | `language` | the words of a widget in the game's language |
 //! | [`subtitle`] | the world's subtitle on screen |
@@ -27,6 +28,7 @@ pub mod controls;
 pub mod events;
 #[cfg(feature = "gpu")]
 pub mod field;
+pub mod happened;
 #[cfg(feature = "gpu")]
 pub mod host;
 #[cfg(feature = "gpu")]
@@ -50,6 +52,7 @@ pub use component::{
     register_texture_settings, seed_new,
 };
 pub use controls::{ControlKind, ControlValues};
+pub use happened::{Happened, WidgetEvent};
 
 #[cfg(feature = "gpu")]
 use std::sync::{Arc, OnceLock};

@@ -416,15 +416,10 @@ impl Shaper {
             attrs.letter_spacing_opt = Some(LetterSpacing(spacing / size));
         }
         let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(size, line_height));
+        // Text that stays on one line has no width to break at, and still wraps:
+        // with wrapping off, a number that starts a right-to-left line is lost.
         let wrap = key.wrap.map(f32::from_bits).filter(|w| *w > 0.0);
-        buffer.set_wrap(
-            &mut self.fonts,
-            if wrap.is_some() {
-                Wrap::WordOrGlyph
-            } else {
-                Wrap::None
-            },
-        );
+        buffer.set_wrap(&mut self.fonts, Wrap::WordOrGlyph);
         buffer.set_size(&mut self.fonts, wrap, None);
         // Every line from the box's start: whoever draws it justifies it by its
         // width. Left to itself, a right-to-left line starts at the far side.

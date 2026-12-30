@@ -31,7 +31,7 @@ use pulsar_world_registry::pulsar_scene_model::presentation::{self, LoadingScree
 use pulsar_world_registry::pulsar_scene_model::shown::is_shown;
 use pulsar_world_registry::pulsar_scene_model::{Parent, Transform, Visibility};
 use serde_json::Value as Json;
-use widget_asset::controls;
+use widget_asset::controls::{self, OpenList};
 use widget_asset::display::{self, DisplayOptions, PreviewState};
 use widget_asset::layout::{TextMetrics, layout, text_size};
 use widget_asset::model::schema::Kind;
@@ -42,6 +42,7 @@ use crate::assets::LoadedWidget;
 use crate::component::{BoundImages, FocusRequest, WidgetComponent, WidgetParams};
 use crate::controls::ControlValues;
 use crate::field::Field;
+use crate::happened::WidgetEvent;
 use crate::paint::{self, Mapping};
 
 /// A widget's loaded images, with how it wants them held.
@@ -109,6 +110,10 @@ const PAINT_ONLY: &[&str] = &[
     "stretch",
     "slice",
     "source",
+    "selected",
+    "highlight_color",
+    "scrollbar_visible",
+    "scrollbar_color",
     "action",
     "focus_color",
     "focus_outline_color",
@@ -319,6 +324,25 @@ pub struct PointerCamera {
     pub origin: DVec3,
 }
 
+/// An open list of a combo box.
+pub(crate) struct Open {
+    pub widget: Entity,
+    pub node: NodeKey,
+    pub list: OpenList,
+    /// The pointer, or the accept key or button, went down on an option.
+    pub pressed: bool,
+}
+
+/// A held scrollbar.
+pub(crate) struct Thumb {
+    pub widget: Entity,
+    pub node: NodeKey,
+    /// Where along the box it was taken hold of, and how far the box was
+    /// scrolled then.
+    pub grabbed: f32,
+    pub offset: f32,
+}
+
 struct Cursors {
     widgets: ChangeCursor,
     visibility: ChangeCursor,
@@ -373,6 +397,16 @@ pub struct WidgetScene {
     pub(crate) changed: HashMap<(Entity, NodeKey), Json>,
     /// The slider or text input the player is still changing.
     pub(crate) uncommitted: Option<(Entity, NodeKey)>,
+    /// The combo box whose list is open.
+    pub(crate) open: Option<Open>,
+    /// The scrollbar the pointer holds.
+    pub(crate) thumb: Option<Thumb>,
+    /// Where the pointer last was, in output pixels, and whether the game
+    /// holds the cursor there (it reports motion from the same place).
+    pub(crate) pointer: Option<Vec2>,
+    pub(crate) pointer_held: bool,
+    /// What the player did in the last frame, for game code in Rust.
+    pub(crate) happened: Vec<(Entity, WidgetEvent)>,
     /// What the focus was last checked against.
     pub(crate) focus_checked: Option<(u64, u64, u64, bool)>,
     /// A script let the focus go: no Focused First button takes it back until
@@ -858,6 +892,7 @@ impl WidgetScene {
                 self.scaling,
                 &self.language,
                 self.field.as_ref(),
+                self.open.as_ref(),
             );
             shown.push((instance.placing.z_order, instance.key, *entity));
         }
@@ -1258,6 +1293,7 @@ fn update_item(
     scaling: ScreenScaling,
     language: &Language,
     field: Option<&Field>,
+    open: Option<&Open>,
 ) {
     let Some((version, widget)) = &instance.widget else {
         return;
@@ -1333,10 +1369,13 @@ fn update_item(
         }
     }
     if item.controls != instance.controls {
-        // A control's value moves nothing around it.
+        // Only a scroll box's value moves anything.
         for (control, value) in instance.controls.of(widget) {
-            if let Some(node) = controls::find_mut(&mut item.tree, &control.key) {
-                drive(node, control.kind.prop(), value);
+            if let Some(node) = controls::find_mut(&mut item.tree, &control.key)
+                && drive(node, control.kind.prop(), value)
+                && node.kind == Kind::ScrollBox
+            {
+                dirty = Dirty::Layout;
             }
         }
         item.controls = instance.controls.clone();
@@ -1376,6 +1415,8 @@ fn update_item(
                 .filter(|f| f.widget == entity && f.node == node.key)
                 .map(|f| f.shown.clone())
         },
+        open.filter(|open| open.widget == entity)
+            .map(|open| (open.node.as_slice(), &open.list)),
         &mut commands,
     );
     let mut primitives = Vec::with_capacity(item.primitives.len());

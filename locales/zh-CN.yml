@@ -300,7 +300,7 @@ UiEditor.Problem.ValueIgnored: "脚本或关卡设置了控件无法接受的参
 UiEditor.Problem.DefaultShown: "关卡或脚本设置了控件无法接受的参数；显示资源的默认值。"
 UiEditor.Problem.ControlTitle: "控件 %{path}，操作项 `%{name}`：%{problem}"
 UiEditor.Problem.NoControlNamed: "该控件没有此类型的操作项 `%{name}`"
-UiEditor.Problem.ControlIgnored: "脚本读取或设置了控件中不存在的滑块、复选框或文本输入框，已忽略。"
+UiEditor.Problem.ControlIgnored: "脚本读取或设置了控件中不存在的操作项，已忽略。"
 UiEditor.Problem.NotLoaded: "控件 %{path} 未加载：%{state}"
 UiEditor.Problem.FileUnreadable: "控件文件缺失或无法读取。"
 UiEditor.Problem.PipelineTitle: "渲染管线不绘制控件"
