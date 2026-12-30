@@ -1,5 +1,6 @@
-//! The values the player gives the sliders, check boxes and text inputs of a
-//! widget, and how scripts read and set them.
+//! The values the player gives the controls of a widget (sliders, check boxes,
+//! text inputs, combo boxes and scroll boxes), and how scripts read and set
+//! them.
 //!
 //! A control linked to one of the widget's parameters has no value of its
 //! own: the player's change sets the parameter, so whatever else the parameter
@@ -281,7 +282,7 @@ impl WidgetComponent {
             .with_part("problem", problem),
             Message::new(
                 "UiEditor.Problem.ControlIgnored",
-                "A script reads or sets a slider, check box or text input the widget does not have; it was ignored.",
+                "A script reads or sets a control the widget does not have; it was ignored.",
             ),
         );
     }

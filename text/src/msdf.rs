@@ -2,7 +2,8 @@
 //! method): edges between a contour's corners are coloured so that two of the
 //! three channels cross at every corner, which keeps corners sharp at any
 //! magnification, where a single-channel field rounds them. The fourth
-//! channel holds the true distance, which outlines and glows read.
+//! channel holds the true distance, which outlines and glows read, and which
+//! the edge must stay near ([`CORNER_TEXELS`]).
 //!
 //! Curves are flattened to short segments (finer than a texel at the atlas
 //! size), so every distance is a point-to-segment distance. The sign comes
@@ -15,6 +16,11 @@ pub const EM_TEXELS: f32 = 40.0;
 /// The distance in texels mapped to a channel's full swing on each side of the
 /// edge.
 pub const SPREAD_TEXELS: f32 = 4.0;
+/// How far, in texels, the three channels may put the edge from where the true
+/// distance does. Two texels whose colours clash cross zero between them, away
+/// from the outline; a shader that holds the median this near the true distance
+/// draws no speck there and keeps corners sharp.
+pub const CORNER_TEXELS: f32 = 0.35;
 /// Segments a curve is flattened into.
 const CURVE_STEPS: usize = 12;
 
@@ -363,4 +369,96 @@ pub fn generate(data: &[u8], index: u32, glyph: u16) -> Option<Field> {
         texels,
         offset_em: [origin.0 / EM_TEXELS, origin.1 / EM_TEXELS],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The distance `field` draws at a point between its texels, in texels, as
+    /// `field_inside` in `ui_common.wgsl` works it out.
+    fn drawn(field: &Field, cell: (usize, usize), at: P) -> f32 {
+        let blend: [f32; 4] = std::array::from_fn(|channel| {
+            let texel = |x: usize, y: usize| {
+                let index = ((cell.1 + y) * field.width as usize + cell.0 + x) * 4 + channel;
+                (f32::from(field.texels[index]) / 255.0 - 0.5) * 2.0 * SPREAD_TEXELS
+            };
+            let row = |y| texel(0, y) + (texel(1, y) - texel(0, y)) * at.0;
+            row(0) + (row(1) - row(0)) * at.1
+        });
+        let [r, g, b, distance] = blend;
+        let median = r.max(g).min(r.min(g).max(b));
+        median.clamp(distance - CORNER_TEXELS, distance + CORNER_TEXELS)
+    }
+
+    /// Large text shows what lies between two texels. Nothing more than a texel
+    /// from the outline looks like an edge there.
+    #[test]
+    fn nothing_is_drawn_away_from_the_outline() {
+        for (font, letters) in [
+            (
+                include_bytes!("../../fonts/ja.ttf").as_slice(),
+                "うこそよ設定",
+            ),
+            (
+                include_bytes!("../fonts/IBMPlexSans-Regular.ttf").as_slice(),
+                "TWM&@gR",
+            ),
+        ] {
+            let face = ttf_parser::Face::parse(font, 0).unwrap();
+            for letter in letters.chars() {
+                let glyph = face.glyph_index(letter).unwrap();
+                let field = generate(font, 0, glyph.0).unwrap();
+                let mut outline = Outline {
+                    scale: EM_TEXELS / f32::from(face.units_per_em()),
+                    ..Default::default()
+                };
+                face.outline_glyph(glyph, &mut outline).unwrap();
+                outline.finish();
+                let contours: Vec<_> = outline.contours.iter().map(|c| color_contour(c)).collect();
+                for y in 0..field.height as usize - 1 {
+                    for x in 0..field.width as usize - 1 {
+                        for step in 0..16 {
+                            let at = ((step % 4) as f32 / 4.0, (step / 4) as f32 / 4.0);
+                            let p = (
+                                field.offset_em[0] * EM_TEXELS + x as f32 + 0.5 + at.0,
+                                field.offset_em[1] * EM_TEXELS + y as f32 + 0.5 + at.1,
+                            );
+                            let nearest = contours
+                                .iter()
+                                .flatten()
+                                .map(|edge| edge_distance(edge, p).0)
+                                .fold(f32::MAX, f32::min)
+                                .sqrt();
+                            if nearest < 1.0 {
+                                continue;
+                            }
+                            let side = if winding(&contours, p) != 0 {
+                                1.0
+                            } else {
+                                -1.0
+                            };
+                            let drawn = drawn(&field, (x, y), at) * side;
+                            assert!(drawn > 0.35, "{letter}: {drawn} at {p:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The shader reads the field with the numbers it was made with.
+    #[test]
+    fn the_shader_has_the_same_numbers() {
+        let shader = include_str!("../../feature/shaders/ui_common.wgsl");
+        for (name, value) in [
+            ("FIELD_SPREAD", SPREAD_TEXELS),
+            ("FIELD_CORNER", CORNER_TEXELS),
+        ] {
+            assert!(
+                shader.contains(&format!("const {name}: f32 = {value:?};")),
+                "{name}"
+            );
+        }
+    }
 }

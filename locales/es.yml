@@ -300,7 +300,7 @@ UiEditor.Problem.ValueIgnored: "Un script o un nivel establece un parámetro que
 UiEditor.Problem.DefaultShown: "Un nivel o un script establece un parámetro que el widget no admite; se muestra el valor predeterminado del recurso."
 UiEditor.Problem.ControlTitle: "Widget %{path}, control `%{name}`: %{problem}"
 UiEditor.Problem.NoControlNamed: "el widget no tiene ningún control `%{name}` de este tipo"
-UiEditor.Problem.ControlIgnored: "Un script lee o cambia un deslizador, una casilla o un campo de texto que el widget no tiene; se ha ignorado."
+UiEditor.Problem.ControlIgnored: "Un script lee o cambia un control que el widget no tiene; se ha ignorado."
 UiEditor.Problem.NotLoaded: "El widget %{path} no se cargó: %{state}"
 UiEditor.Problem.FileUnreadable: "El archivo del widget falta o no se puede leer."
 UiEditor.Problem.PipelineTitle: "La canalización de renderizado no dibuja widgets"
