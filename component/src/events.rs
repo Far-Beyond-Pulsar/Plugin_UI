@@ -22,7 +22,9 @@ use widget_asset::controls::ControlKind;
 use widget_asset::library::Library;
 use widget_asset::model::schema::Kind;
 use widget_asset::model::validate::WidgetSource;
-use widget_asset::model::{NodeId, WidgetAsset, WidgetId};
+use widget_asset::model::{Animation, AnimationId, NodeId, PlayMode, WidgetAsset, WidgetId};
+
+use crate::animation::Moment;
 
 /// The namespace of the events.
 pub const NAMESPACE: &str = "widget";
@@ -197,6 +199,41 @@ pub fn descriptor(
         .expect("widget is a valid namespace")
 }
 
+/// The event of an animation, without its namespace.
+fn animation_local_name(widget: &WidgetId, animation: AnimationId, moment: Moment) -> String {
+    let (widget, id) = (widget.as_str(), animation.0);
+    match moment {
+        Moment::Finished => format!("{widget}.anim.{id}.finished"),
+        Moment::Marker(marker) => format!("{widget}.anim.{id}.marker.{marker}"),
+    }
+}
+
+/// The name an animation's event is published under. It holds ids, so
+/// renaming the animation or the marker breaks no binding.
+pub fn animation_event_name(widget: &WidgetId, animation: AnimationId, moment: Moment) -> String {
+    let local = animation_local_name(widget, animation, moment);
+    format!("{NAMESPACE}::{local}")
+}
+
+/// The event's schema: what happened is the event itself.
+pub fn animation_descriptor(
+    widget: &WidgetId,
+    animation: AnimationId,
+    moment: Moment,
+) -> EventDescriptor {
+    let name = animation_local_name(widget, animation, moment);
+    EventDescriptor::dynamic_in(NAMESPACE, name, None::<(&str, FieldType)>)
+        .expect("widget is a valid namespace")
+}
+
+/// Every event `animation` raises.
+pub fn moments(animation: &Animation) -> impl Iterator<Item = Moment> + '_ {
+    // One that goes round has no end.
+    let ends = animation.mode == PlayMode::Once;
+    let markers = animation.markers.iter().map(|m| Moment::Marker(m.id));
+    ends.then_some(Moment::Finished).into_iter().chain(markers)
+}
+
 /// A scan made before a session starts, off the thread that starts it.
 static AHEAD: Mutex<Option<(PathBuf, Library)>> = Mutex::new(None);
 
@@ -213,7 +250,7 @@ fn take_ahead(root: &Path) -> Option<Library> {
         .map(|(_, library)| library)
 }
 
-/// Declare the button and control events of every widget of the project at `root` on
+/// Declare the button, control and animation events of every widget of the project at `root` on
 /// `hub` (idempotent), before any script links: a class can handle a button
 /// of a widget that has not been shown yet. Returns how many buttons and
 /// controls.
@@ -223,6 +260,17 @@ pub fn declare_project_events(hub: &EventHub, root: &Path) -> usize {
     let mut count = 0;
     for entry in library.entries() {
         let widget = &entry.widget;
+        for animation in &widget.animations {
+            for moment in moments(animation) {
+                let declared = hub.register(
+                    animation_descriptor(&widget.id, animation.id, moment),
+                    EventCategory::Custom("Widgets".into()),
+                );
+                if let Err(error) = declared {
+                    tracing::warn!(%error, animation = %animation.name, "an animation's event could not be declared");
+                }
+            }
+        }
         for node in operated(widget, &library) {
             count += 1;
             for &phase in ButtonPhase::of(node.kind) {

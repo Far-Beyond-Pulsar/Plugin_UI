@@ -5,6 +5,7 @@ use pulsar_findings::Message;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use super::animation::AnimationId;
 use super::id::{NodeId, ParamId, WidgetId};
 use super::node::{Arg, Node};
 use super::schema::{Children, Kind, SlotKind};
@@ -82,6 +83,10 @@ pub enum WidgetFix {
         node: NodeId,
         name: String,
     },
+    RemoveTrack {
+        animation: AnimationId,
+        track: u32,
+    },
     /// Needs the library; handled by the editor.
     NewWidgetId,
 }
@@ -93,6 +98,7 @@ impl WidgetFix {
                 format!("Rename to {name}")
             }
             WidgetFix::RemoveTarget { .. } => "Unlink".to_string(),
+            WidgetFix::RemoveTrack { .. } => "Remove track".to_string(),
             WidgetFix::RemoveOverride { .. } => "Remove value".to_string(),
             WidgetFix::ResetParameterDefault { .. } => "Reset default".to_string(),
             WidgetFix::AssignSlot { slot: Some(s), .. } => format!("Fill slot {s}"),
@@ -147,6 +153,7 @@ impl WidgetAsset {
         self.check_names(&mut issues);
         self.check_structure(&mut issues);
         self.check_parameters(&mut issues);
+        self.check_animations(&mut issues);
         self.check_instances(lib, &mut issues);
         issues.sort_by_key(|i| std::cmp::Reverse(i.severity));
         issues
@@ -379,6 +386,33 @@ impl WidgetAsset {
         }
     }
 
+    fn check_animations(&self, issues: &mut Vec<Issue<WidgetFix>>) {
+        for animation in &self.animations {
+            for track in &animation.tracks {
+                if self.track_fits(track) {
+                    continue;
+                }
+                let text = Message::new(
+                    "UiEditor.Problem.TrackGone",
+                    "The animation `%{name}` changes something this widget no longer has, or of another type; that track does nothing",
+                )
+                .with("name", &animation.name);
+                let issue = Issue::new(Severity::Warning, animation.name.clone(), text).with_fix(
+                    WidgetFix::RemoveTrack {
+                        animation: animation.id,
+                        track: track.id,
+                    },
+                );
+                issues.push(
+                    match track.target.node().filter(|n| self.node(*n).is_some()) {
+                        Some(node) => issue.on(node),
+                        None => issue,
+                    },
+                );
+            }
+        }
+    }
+
     fn check_instances(&self, lib: &dyn WidgetSource, issues: &mut Vec<Issue<WidgetFix>>) {
         let mut nodes = Vec::new();
         self.root.walk(&mut |n| {
@@ -519,6 +553,11 @@ impl WidgetAsset {
             WidgetFix::RemoveTarget { param, node, prop } => {
                 if let Some(p) = self.parameters.iter_mut().find(|p| p.id == *param) {
                     p.targets.retain(|t| !(t.node == *node && &t.prop == prop));
+                }
+            }
+            WidgetFix::RemoveTrack { animation, track } => {
+                if let Some(a) = self.animation_mut(*animation) {
+                    a.tracks.retain(|t| t.id != *track);
                 }
             }
             WidgetFix::RemoveOverride { node, param } => {

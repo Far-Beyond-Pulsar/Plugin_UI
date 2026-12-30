@@ -10,7 +10,7 @@ use ui::scroll::ScrollbarAxis;
 use ui::tag::Tag;
 use ui::{h_flex, v_flex, ActiveTheme, IconName, Sizable, StyledExt};
 
-use crate::model::{ParamId, ValueClass};
+use crate::model::{ParamId, TrackTarget, ValueClass};
 
 use super::commands::Ctx;
 use super::common::chrome::{empty_message, panel_header};
@@ -44,7 +44,14 @@ dock_panel!(
 
 impl ParametersPanel {
     pub fn new(ctx: Ctx, _window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let subscriptions = vec![cx.observe(&ctx.doc, |_, _, cx| cx.notify())];
+        let subscriptions = vec![
+            cx.observe(&ctx.doc, |_, _, cx| cx.notify()),
+            cx.observe(&ctx.motion, |_, motion, cx| {
+                if !motion.read(cx).clock.playing {
+                    cx.notify();
+                }
+            }),
+        ];
         let fields = Fields::new(ctx.lib.read(cx).root().to_path_buf());
         Self {
             ctx,
@@ -131,13 +138,17 @@ impl ParametersPanel {
             cx,
         );
 
-        let get = move |this: &Self, cx: &App| {
-            this.ctx.widget(cx).parameter(id).map(|p| p.default.clone())
-        };
+        let target = TrackTarget::Param { param: id };
+        let shown = self.ctx.shown(&target, cx).unwrap_or_default();
+        let key = self.ctx.key_button(vec![target.clone()], cx);
+        let get = move |this: &Self, cx: &App| this.ctx.shown(&target, cx);
         let set = move |this: &mut Self, value: Json, cx: &mut Context<Self>| {
-            this.edit_param(id, cx, |p| {
-                if let Some(v) = p.class.coerce(&value) {
-                    p.default = v;
+            let label = "UiEditor.Edit.EditParameter";
+            this.ctx.edit_values(label, Some("parameter"), cx, |w| {
+                if let Some(p) = w.parameters.iter_mut().find(|p| p.id == id) {
+                    if let Some(v) = p.class.coerce(&value) {
+                        p.default = v;
+                    }
                 }
             })
         };
@@ -145,7 +156,7 @@ impl ParametersPanel {
             &mut self.fields,
             &format!("pv:{}", id.0),
             type_for_class(class),
-            &param.default,
+            &shown,
             false,
             get,
             set,
@@ -245,7 +256,7 @@ impl ParametersPanel {
                                 rust_i18n::t!("UiEditor.Parameters.DefaultValue").to_string(),
                             ),
                         )
-                        .child(editor),
+                        .child(h_flex().gap_1().items_start().child(editor).children(key)),
                 )
                 .child(
                     v_flex()

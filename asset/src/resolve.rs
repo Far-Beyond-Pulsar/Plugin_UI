@@ -16,7 +16,7 @@ use serde_json::Value as Json;
 
 use crate::model::geom::{Affine, Rect, Vec2};
 use crate::model::node::{Arg, Props};
-use crate::model::schema::{Kind, SlotKind};
+use crate::model::schema::{Kind, PropDef, SlotKind};
 use crate::model::validate::WidgetSource;
 use crate::model::{NodeId, ParamId, WidgetAsset, WidgetId};
 
@@ -71,6 +71,9 @@ pub struct ResolvedNode {
     pub desired: Vec2,
     /// Where layout put it, in its parent's space.
     pub rect: Rect,
+    /// What its parent transforms it by (a scale box's scaling), in parent
+    /// space.
+    pub fitted: Affine,
     /// Its own render transform (and a scale box's scaling), in parent space.
     pub local: Affine,
     /// Parent space to widget space, set after layout.
@@ -133,18 +136,25 @@ fn drivers_of(widget: &WidgetAsset, sources: &Sources) -> Drivers {
 /// value is not valid for the property (which then keeps what it shows) or is
 /// what the property holds already.
 pub fn drive(node: &mut ResolvedNode, prop: &str, value: &Json) -> bool {
-    let Some(valid) = node
-        .kind
-        .info()
-        .def(prop)
-        .and_then(|def| def.ty.coerce(value))
-    else {
+    put(&mut node.props, node.kind.info().def(prop), value)
+}
+
+/// Set `prop` of the place `node` has in its parent, as [`drive`] does.
+pub fn drive_slot(node: &mut ResolvedNode, prop: &str, value: &Json) -> bool {
+    put(&mut node.slot, node.slot_kind.def(prop), value)
+}
+
+fn put(props: &mut Props, def: Option<&PropDef>, value: &Json) -> bool {
+    let Some((key, valid)) = def.and_then(|def| Some((def.key, def.ty.coerce(value)?))) else {
         return false;
     };
-    if node.props.0.get(prop) == Some(&valid) {
-        return false;
+    match props.0.get_mut(key) {
+        Some(held) if *held == valid => return false,
+        Some(held) => *held = valid,
+        None => {
+            props.0.insert(key.to_string(), valid);
+        }
     }
-    node.props.0.insert(prop.to_string(), valid);
     true
 }
 
@@ -244,6 +254,7 @@ fn expand(
         is_empty_slot: false,
         desired: Vec2::ZERO,
         rect: Rect::default(),
+        fitted: Affine::IDENTITY,
         local: Affine::IDENTITY,
         world: Affine::IDENTITY,
         drivers: frame.drivers.get(&node.id).cloned().unwrap_or_default(),

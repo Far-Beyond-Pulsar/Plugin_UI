@@ -3,7 +3,7 @@
 //! The designer (centre) draws the widget and is where it is edited by
 //! direct manipulation. Around it: the palette and library of things to add,
 //! the hierarchy, the details of whatever is selected, and below, the
-//! widget's parameters and problems. All of them share one
+//! widget's parameters, its animations and problems. All of them share one
 //! [`common::document::Document`], so every edit is undoable and every panel
 //! stays in step.
 
@@ -19,9 +19,11 @@ pub mod icons;
 pub mod issues;
 pub mod keys;
 pub mod menus;
+pub mod motion;
 pub mod palette;
 pub mod parameters;
 pub mod state;
+pub mod timeline;
 pub mod value_editor;
 
 use std::cell::RefCell;
@@ -54,6 +56,7 @@ use issues::IssuesPanel;
 use palette::{LibraryPanel, PalettePanel};
 use parameters::ParametersPanel;
 use state::{LibraryModel, Selection, View};
+use timeline::TimelinePanel;
 
 pub const EDITOR_ID: &str = "widget-editor";
 
@@ -68,6 +71,8 @@ pub struct WidgetEditor {
     pub(crate) ctx: Ctx,
     #[allow(dead_code)]
     pub(crate) designer: Entity<DesignerPanel>,
+    #[allow(dead_code)]
+    pub(crate) timeline: Entity<TimelinePanel>,
     workspace: Entity<Workspace>,
     focus_handle: FocusHandle,
     pub(crate) confirm: ConfirmHost,
@@ -99,6 +104,7 @@ impl WidgetEditor {
             sel: sel.clone(),
             view,
             lib,
+            motion: cx.new(|_| motion::Motion::default()),
             frame: Rc::new(RefCell::new(None)),
         };
 
@@ -120,6 +126,8 @@ impl WidgetEditor {
         let parameters = cx.new(|cx| ParametersPanel::new(ctx.clone(), window, cx));
         let issues = cx.new(|cx| IssuesPanel::new(ctx.clone(), cx));
 
+        let timeline = cx.new(|cx| TimelinePanel::new(ctx.clone(), cx));
+
         let layout = Layout {
             center: vec![as_panel(designer.clone())],
             left: Some(Dock::stacked(
@@ -130,17 +138,24 @@ impl WidgetEditor {
                 ],
             )),
             right: Some(Dock::new(350.0, vec![as_panel(details)])),
-            // Side by side rather than tabbed: both are glanceable while designing.
-            bottom: Some(Dock::grouped(
-                250.0,
-                vec![vec![as_panel(parameters)], vec![as_panel(issues)]],
-            )),
+            // The issues stay in view beside either tab. The timeline needs the room.
+            bottom: Some(
+                Dock::grouped(
+                    290.0,
+                    vec![
+                        vec![as_panel(parameters), as_panel(timeline.clone())],
+                        vec![as_panel(issues)],
+                    ],
+                )
+                .shares(vec![620.0, 280.0]),
+            ),
         };
         let workspace = build_workspace("widget-workspace", DOCK_CHANNEL, layout, window, cx);
 
         Self {
             ctx,
             designer,
+            timeline,
             workspace,
             focus_handle: cx.focus_handle(),
             confirm: ConfirmHost::new(cx),
