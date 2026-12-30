@@ -12,8 +12,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use gpui::*;
 use pulsar_keyframes::{ticks_to_seconds, Interp, Key, Tick};
 use ui::button::{Button, ButtonVariants};
-use ui::timeline::{alpha, flag, mix, Align, Canvas2d, CanvasSpec, HitKey, Lanes, Painter, Row};
-use ui::{v_flex, IconName, Sizable};
+use ui::timeline::{alpha, flag, mix, Canvas2d, CanvasSpec, HitKey, Lanes, Painter, Row, RULER};
+use ui::{v_flex, ActiveTheme, IconName, Sizable};
 use ui_common::chrome;
 
 use crate::model::{Animation, AnimationId, NodeId, TrackTarget};
@@ -215,12 +215,6 @@ impl TimelinePanel {
                 None => {}
             }
         });
-        if animation.tracks.is_empty() {
-            let x = ((lanes.gutter + p.w) * 0.5, (p.h + 50.0) * 0.5);
-            let color = p.look.dim;
-            let text = rust_i18n::t!("UiEditor.Timeline.NoTracks").to_string();
-            p.label(text, x, 12.0, color, false, Align::Center, None);
-        }
         self.lanes = lanes;
         self.scene = Some((animation, rows));
     }
@@ -298,6 +292,28 @@ impl TimelinePanel {
         p.hit(key, x - 6.0, y - 9.0, 12.0, 18.0, cursor)
     }
 
+    /// What to do next, over the lanes while there is no track.
+    fn no_tracks(cx: &App) -> Div {
+        div()
+            .absolute()
+            .left(px(GUTTER))
+            .right_0()
+            .bottom_0()
+            .top(px(RULER * 2.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .px_4()
+            .text_center()
+            .text_sm()
+            .text_color(cx.theme().muted_foreground)
+            .child(
+                div()
+                    .w_full()
+                    .child(rust_i18n::t!("UiEditor.Timeline.NoTracks").to_string()),
+            )
+    }
+
     fn new_animation(&self, cx: &mut App) {
         let mut made = None;
         let name = rust_i18n::t!("UiEditor.Timeline.NewName").to_string();
@@ -329,10 +345,19 @@ impl Render for TimelinePanel {
                 self.selected = self.ctx.motion.read(cx).selected.clone();
                 self.shown_at = self.ctx.motion.read(cx).clock.t;
                 let toolbar = self.toolbar(animation, window, cx);
+                let hint = animation.tracks.is_empty().then(|| Self::no_tracks(cx));
                 v_flex()
                     .size_full()
                     .child(toolbar)
-                    .child(div().flex_1().min_h_0().w_full().child(self.canvas.clone()))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .child(self.canvas.clone())
+                            .children(hint),
+                    )
                     .into_any_element()
             }
             None => chrome::empty_state(

@@ -71,7 +71,7 @@ impl TimelinePanel {
             .child(adding)
             .children(marker)
             .child(chrome::divider(cx))
-            .child(settings)
+            .children(settings)
             .into_any_element()
     }
 
@@ -358,12 +358,13 @@ impl TimelinePanel {
     }
 
     /// Length, frame rate, what happens at the end, and which time it runs on.
+    /// Each wraps on its own where the panel is narrow.
     fn settings(
         &mut self,
         animation: &Animation,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> [AnyElement; 5] {
         let id = animation.id;
         let read = move |this: &Self, cx: &App, f: fn(&Animation) -> f32| {
             this.ctx.widget(cx).animation(id).map(f)
@@ -409,67 +410,64 @@ impl TimelinePanel {
         let (modes, clocks, auto) = (self.ctx.clone(), self.ctx.clone(), self.ctx.clone());
         let (mode, clock) = (animation.mode, animation.clock);
         let text = |key: &str| rust_i18n::t!(key).to_string();
-        h_flex()
-            .flex_none()
-            .gap_2()
-            .child(labelled(
+        [
+            labelled(
                 text("UiEditor.Timeline.Length"),
                 div().w(px(96.0)).child(NumberInput::new(&length).small()),
                 cx,
-            ))
-            .child(labelled(
+            )
+            .into_any_element(),
+            labelled(
                 text("UiEditor.Timeline.Fps"),
                 div().w(px(80.0)).child(NumberInput::new(&fps).small()),
                 cx,
-            ))
-            .child(
-                Button::new("motion-mode")
-                    .label(mode_label(mode))
-                    .outline()
-                    .small()
-                    .tooltip(text("UiEditor.Timeline.ModeTip"))
-                    .popup_menu(move |mut menu, _, _| {
-                        for m in [PlayMode::Once, PlayMode::Loop, PlayMode::PingPong] {
-                            let ctx = modes.clone();
-                            let item = PopupMenuItem::new(mode_label(m)).checked(m == mode);
-                            menu = menu.item(item.on_click(move |_, _, cx| {
-                                let edit = "UiEditor.Edit.AnimationSetting";
-                                ctx.edit_animation(edit, None, cx, |a| a.mode = m);
-                            }));
-                        }
-                        menu
-                    }),
             )
-            .child(
-                Button::new("motion-clock")
-                    .label(clock_label(clock))
-                    .outline()
-                    .small()
-                    .tooltip(text("UiEditor.Timeline.ClockTip"))
-                    .popup_menu(move |mut menu, _, _| {
-                        for c in [AnimationClock::Game, AnimationClock::Real] {
-                            let ctx = clocks.clone();
-                            let item = PopupMenuItem::new(clock_label(c)).checked(c == clock);
-                            menu = menu.item(item.on_click(move |_, _, cx| {
-                                let edit = "UiEditor.Edit.AnimationSetting";
-                                ctx.edit_animation(edit, None, cx, |a| a.clock = c);
-                            }));
-                        }
-                        menu
-                    }),
-            )
-            .child(
-                Switch::new("motion-autoplay")
-                    .checked(animation.autoplay)
-                    .label(text("UiEditor.Timeline.Autoplay"))
-                    .tooltip(text("UiEditor.Timeline.AutoplayTip"))
-                    .on_click(move |on, _, cx| {
-                        let on = *on;
-                        let edit = "UiEditor.Edit.AnimationSetting";
-                        auto.edit_animation(edit, None, cx, |a| a.autoplay = on);
-                    }),
-            )
-            .into_any_element()
+            .into_any_element(),
+            Button::new("motion-mode")
+                .label(mode_label(mode))
+                .outline()
+                .small()
+                .tooltip(text("UiEditor.Timeline.ModeTip"))
+                .popup_menu(move |mut menu, _, _| {
+                    for m in [PlayMode::Once, PlayMode::Loop, PlayMode::PingPong] {
+                        let ctx = modes.clone();
+                        let item = PopupMenuItem::new(mode_label(m)).checked(m == mode);
+                        menu = menu.item(item.on_click(move |_, _, cx| {
+                            let edit = "UiEditor.Edit.AnimationSetting";
+                            ctx.edit_animation(edit, None, cx, |a| a.mode = m);
+                        }));
+                    }
+                    menu
+                })
+                .into_any_element(),
+            Button::new("motion-clock")
+                .label(clock_label(clock))
+                .outline()
+                .small()
+                .tooltip(text("UiEditor.Timeline.ClockTip"))
+                .popup_menu(move |mut menu, _, _| {
+                    for c in [AnimationClock::Game, AnimationClock::Real] {
+                        let ctx = clocks.clone();
+                        let item = PopupMenuItem::new(clock_label(c)).checked(c == clock);
+                        menu = menu.item(item.on_click(move |_, _, cx| {
+                            let edit = "UiEditor.Edit.AnimationSetting";
+                            ctx.edit_animation(edit, None, cx, |a| a.clock = c);
+                        }));
+                    }
+                    menu
+                })
+                .into_any_element(),
+            Switch::new("motion-autoplay")
+                .checked(animation.autoplay)
+                .label(text("UiEditor.Timeline.Autoplay"))
+                .tooltip(text("UiEditor.Timeline.AutoplayTip"))
+                .on_click(move |on, _, cx| {
+                    let on = *on;
+                    let edit = "UiEditor.Edit.AnimationSetting";
+                    auto.edit_animation(edit, None, cx, |a| a.autoplay = on);
+                })
+                .into_any_element(),
+        ]
     }
 }
 

@@ -138,14 +138,17 @@ impl WidgetEditor {
                 ],
             )),
             right: Some(Dock::new(350.0, vec![as_panel(details)])),
-            // The issues stay in view beside either tab.
-            bottom: Some(Dock::grouped(
-                250.0,
-                vec![
-                    vec![as_panel(parameters), as_panel(timeline.clone())],
-                    vec![as_panel(issues)],
-                ],
-            )),
+            // The issues stay in view beside either tab. The timeline needs the room.
+            bottom: Some(
+                Dock::grouped(
+                    290.0,
+                    vec![
+                        vec![as_panel(parameters), as_panel(timeline.clone())],
+                        vec![as_panel(issues)],
+                    ],
+                )
+                .shares(vec![620.0, 280.0]),
+            ),
         };
         let workspace = build_workspace("widget-workspace", DOCK_CHANNEL, layout, window, cx);
 
