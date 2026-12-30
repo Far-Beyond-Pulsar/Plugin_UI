@@ -3,7 +3,7 @@
 //! A widget is drawn as **primitives**, one instanced quad each
 //! ([`UiPrimitive`]), everything analytic in the fragment shader: rounded
 //! boxes with a border and a gradient, blurred rounded boxes (shadows and
-//! glows), images, glyphs and line strokes. The primitives of a layer share
+//! glows), images, glyphs, line strokes and paths. The primitives of a layer share
 //! one pipeline and one set of bindings, so clips, textures and fonts never
 //! split a batch.
 //!
@@ -38,6 +38,12 @@ pub const KIND_STROKE: u32 = 6;
 /// each as its middle (radians clockwise from the top) and half its aperture:
 /// pi is the whole circle, a negative one nothing.
 pub const KIND_ARC: u32 = 7;
+/// A square of a path's line, `border_softness[0]` wide. `radii` holds two runs
+/// of its pieces, each the first and how many; `info[3]` how many rows before
+/// this one the path's [`KIND_POINTS`] start. `uv` is the box its gradient spans.
+pub const KIND_PATH: u32 = 8;
+/// The next [`POINTS_PER_ROW`] points of a path ([`points_row`]): draws nothing.
+pub const KIND_POINTS: u32 = 9;
 pub const KIND_MASK: u32 = 0xff;
 
 pub const FLAG_LINEAR_GRADIENT: u32 = 1 << 8;
@@ -45,6 +51,12 @@ pub const FLAG_RADIAL_GRADIENT: u32 = 1 << 9;
 pub const FLAG_MIDDLE_STOP: u32 = 1 << 10;
 /// The ends of an arc are round, reaching past them by half its thickness.
 pub const FLAG_ROUND_CAPS: u32 = 1 << 11;
+
+/// The gradient of a path runs from its start to its end.
+pub const FLAG_ALONG_GRADIENT: u32 = 1 << 12;
+
+/// Points in one [`KIND_POINTS`] row.
+pub const POINTS_PER_ROW: usize = 8;
 
 /// An image with no texture yet.
 pub const NO_TEXTURE: u32 = u32::MAX;
@@ -77,7 +89,8 @@ pub struct UiPrimitive {
     /// Gradient angle in radians, middle stop position, dash length, and the
     /// distance field's layout units per atlas texel. Arcs: see [`KIND_ARC`].
     pub params: [f32; 4],
-    /// Kind and flags; texture slot; world widget placement row; unused.
+    /// Kind and flags; texture slot; world widget placement row; a path's
+    /// distance back to its points.
     pub info: [u32; 4],
 }
 
@@ -167,6 +180,32 @@ pub const WORLD_NODE: &str = "helio.pass.ui_world";
 
 /// The WGSL of the rows, which the passes' shaders include.
 pub const UI_WGSL: &str = include_str!("ui_rows.wgsl");
+
+/// A row of up to [`POINTS_PER_ROW`] points of a path. Each is its place, how
+/// far along the path it is (0 to 1), and 1 if a piece leads on to the next
+/// point plus 2 if the line ends there. The shader's `path_point` reads them.
+pub fn points_row(points: impl IntoIterator<Item = [f32; 4]>) -> UiPrimitive {
+    let mut row = UiPrimitive {
+        info: [KIND_POINTS, NO_TEXTURE, 0, 0],
+        ..Default::default()
+    };
+    for (index, point) in points.into_iter().take(POINTS_PER_ROW).enumerate() {
+        match index {
+            0 => row.rect = point,
+            1 => row.radii = point,
+            2 => row.uv = point,
+            3 => row.clip = point,
+            4 => row.clip_radii = point,
+            5 => row.transform = point,
+            6 => {
+                let [a, b, c, d] = point;
+                (row.translation, row.border_softness) = ([a, b], [c, d]);
+            }
+            _ => row.params = point,
+        }
+    }
+    row
+}
 
 /// `color` (straight-alpha sRGB, 0 to 1) as a row stores it.
 pub fn pack_color(color: [f32; 4]) -> u32 {

@@ -78,6 +78,8 @@ pub struct ResolvedNode {
     pub local: Affine,
     /// Parent space to widget space, set after layout.
     pub world: Affine,
+    /// Degrees it is turned by the path it follows, on top of its own rotation.
+    pub turned: f32,
     /// The properties of this node that a parameter of the *edited* widget
     /// drives, directly or through an instance's pass-through binding: setting
     /// that parameter changes exactly these, so a retained tree is updated in
@@ -98,6 +100,11 @@ impl ResolvedNode {
             props: &self.slot,
             table: crate::model::node::Table::Slot(self.slot_kind),
         }
+    }
+
+    /// Degrees clockwise it is drawn turned about its pivot.
+    pub fn angle(&self) -> f32 {
+        self.view().f32("angle") + self.turned
     }
 
     pub fn walk<'a>(&'a self, visit: &mut impl FnMut(&'a ResolvedNode)) {
@@ -257,6 +264,7 @@ fn expand(
         fitted: Affine::IDENTITY,
         local: Affine::IDENTITY,
         world: Affine::IDENTITY,
+        turned: 0.0,
         drivers: frame.drivers.get(&node.id).cloned().unwrap_or_default(),
     };
 

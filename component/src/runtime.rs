@@ -88,6 +88,11 @@ const PAINT_ONLY: &[&str] = &[
     "segments",
     "segment_gap",
     "caps",
+    "stroke_width",
+    "gradient_along",
+    "trim_start",
+    "trim_end",
+    "trim_offset",
     "value",
     "min",
     "max",
@@ -108,7 +113,6 @@ const PAINT_ONLY: &[&str] = &[
     "check_color",
     "box_color",
     "text_color",
-    "angle",
     "enabled",
     "stretch",
     "slice",
@@ -133,7 +137,15 @@ const PAINT_ONLY: &[&str] = &[
 
 /// Properties that move a node as it is drawn. Its layout stays, so only the
 /// transforms are worked out again.
-const TRANSFORM_ONLY: &[&str] = &["translate", "scale", "pivot"];
+const TRANSFORM_ONLY: &[&str] = &[
+    "translate",
+    "scale",
+    "pivot",
+    "angle",
+    "follow_path",
+    "follow_at",
+    "follow_turn",
+];
 
 /// What the runtime did, for tests and measurements.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

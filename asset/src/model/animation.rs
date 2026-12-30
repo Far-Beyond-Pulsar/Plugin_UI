@@ -299,6 +299,7 @@ pub fn can_animate(def: &PropDef) -> bool {
             | "focus_left"
             | "focus_right"
             | "default_focus"
+            | "follow_path"
     )
 }
 

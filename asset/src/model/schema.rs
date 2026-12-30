@@ -157,6 +157,8 @@ pub enum PropType {
     Offsets,
     Choice(&'static [Opt]),
     Image,
+    /// SVG path data ([`crate::path`]).
+    Path,
 }
 
 impl PropType {
@@ -165,7 +167,7 @@ impl PropType {
             PropType::Bool => ValueClass::Bool,
             PropType::Float { .. } => ValueClass::Float,
             PropType::Int { .. } => ValueClass::Int,
-            PropType::Text { .. } => ValueClass::Text,
+            PropType::Text { .. } | PropType::Path => ValueClass::Text,
             PropType::Color => ValueClass::Color,
             PropType::Vec2 => ValueClass::Vec2,
             PropType::Insets | PropType::Corners | PropType::Offsets => ValueClass::Quad,
@@ -378,6 +380,17 @@ pub const TURN: &[Opt] = &[
 ];
 pub const CAPS: &[Opt] = &[("flat", "Flat"), ("round", "Round")];
 pub const GRADIENT_KIND: &[Opt] = &[("linear", "Linear"), ("radial", "Radial")];
+/// How a path fills its box.
+pub const PATH_FIT: &[Opt] = &[
+    ("none", "As drawn"),
+    ("uniform", "Fit"),
+    ("fill", "Stretch"),
+];
+pub const PATH_GRADIENT: &[Opt] = &[
+    ("along", "Along the path"),
+    ("linear", "Linear"),
+    ("radial", "Radial"),
+];
 pub const BORDER_STYLE: &[Opt] = &[("solid", "Solid"), ("dashed", "Dashed")];
 
 // ── Kinds ──────────────────────────────────────────────────────────────────
@@ -403,6 +416,8 @@ pub enum Kind {
     RingProgress,
     TextInput,
     ComboBox,
+    /// A line along a drawn path.
+    Path,
     Spacer,
     /// A hole in a widget that whoever instances it can fill.
     NamedSlot,
@@ -414,7 +429,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 22] = [
+    pub const ALL: [Kind; 23] = [
         Kind::Canvas,
         Kind::VerticalBox,
         Kind::HorizontalBox,
@@ -434,6 +449,7 @@ impl Kind {
         Kind::RingProgress,
         Kind::TextInput,
         Kind::ComboBox,
+        Kind::Path,
         Kind::Spacer,
         Kind::NamedSlot,
         Kind::Instance,
@@ -460,6 +476,7 @@ impl Kind {
             Kind::RingProgress => "ring_progress",
             Kind::TextInput => "text_input",
             Kind::ComboBox => "combo_box",
+            Kind::Path => "path",
             Kind::Spacer => "spacer",
             Kind::NamedSlot => "named_slot",
             Kind::Instance => "widget",
@@ -766,6 +783,14 @@ fn describe(kind: Kind) -> Description {
             SlotKind::None,
             COMBO,
         ),
+        Kind::Path => (
+            "Path",
+            "Display",
+            "A line or curve, drawn point by point.",
+            None,
+            SlotKind::None,
+            PATH,
+        ),
         Kind::Spacer => (
             "Spacer",
             "Common",
@@ -866,6 +891,115 @@ pub const COMMON: &[PropDef] = &[
         Def::F(0.0),
     )
     .tip("Degrees clockwise about the pivot, when drawn; layout is unchanged"),
+    p(
+        "follow_path",
+        "Path",
+        "Follow path",
+        PropType::Text { multiline: false },
+        Def::T(""),
+    )
+    .optional()
+    .tip("The name of a path in this widget. The pivot is put on it, wherever the layout has the widget"),
+    p(
+        "follow_at",
+        "Position",
+        "Follow path",
+        UNIT,
+        Def::F(0.0),
+    )
+    .tip("How far along the path it is, from 0 to 1"),
+    p(
+        "follow_turn",
+        "Turn along",
+        "Follow path",
+        PropType::Bool,
+        Def::Bool(false),
+    )
+    .tip("Turns the widget to point where the path goes"),
+];
+
+const PATH: &[PropDef] = &[
+    p(
+        "path",
+        "Path",
+        "Content",
+        PropType::Path,
+        Def::T("M 0 0 L 100 0"),
+    )
+    .tip("SVG path data, as drawing programs copy it. Drag the points in the designer to change it"),
+    p(
+        "fit",
+        "Size",
+        "Content",
+        PropType::Choice(PATH_FIT),
+        Def::S("none"),
+    )
+    .tip("Whether the drawing keeps its size or is scaled to the widget's box"),
+    p("color", "Color", "Style", PropType::Color, Def::S("#ffffff")),
+    p(
+        "stroke_width",
+        "Width",
+        "Style",
+        float(0.0, 512.0, 0.5),
+        Def::F(4.0),
+    ),
+    p(
+        "caps",
+        "Ends",
+        "Style",
+        PropType::Choice(CAPS),
+        Def::S("round"),
+    ),
+    p(
+        "gradient_to",
+        "Gradient to",
+        "Style",
+        PropType::Color,
+        Def::S("#00000000"),
+    )
+    .optional()
+    .tip("Fades the color into this one"),
+    p(
+        "gradient_along",
+        "Gradient kind",
+        "Style",
+        PropType::Choice(PATH_GRADIENT),
+        Def::S("along"),
+    ),
+    p(
+        "gradient_angle",
+        "Gradient angle",
+        "Style",
+        float(0.0, 360.0, 5.0),
+        Def::F(90.0),
+    ),
+    p(
+        "gradient_mid",
+        "Middle color",
+        "Style",
+        PropType::Color,
+        Def::S("#00000000"),
+    )
+    .optional(),
+    p(
+        "gradient_mid_at",
+        "Middle at",
+        "Style",
+        UNIT,
+        Def::F(0.5),
+    ),
+    p("trim_start", "Start", "Trim", UNIT, Def::F(0.0))
+        .tip("Where along the path the line starts, from 0 to 1"),
+    p("trim_end", "End", "Trim", UNIT, Def::F(1.0))
+        .tip("Where along the path the line ends, from 0 to 1"),
+    p(
+        "trim_offset",
+        "Offset",
+        "Trim",
+        float(-100.0, 100.0, 0.01),
+        Def::F(0.0),
+    )
+    .tip("Moves both ends along the path; 1 is once round it"),
 ];
 
 const GRID: &[PropDef] = &[

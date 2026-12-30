@@ -8,9 +8,10 @@
 use helio_ui_api as api;
 use helio_ui_api::UiPrimitive;
 use widget_asset::arc;
-use widget_asset::display::{Cmd, Fill, Justify, fit_image};
+use widget_asset::display::{Cmd, Fill, Justify, PathFill, fit_image};
 use widget_asset::layout::TextRequest;
 use widget_asset::model::geom::{Color, Rect, Vec2};
+use widget_asset::path::Path;
 use widget_text::{MAX_RASTER_PX, TextSystem};
 
 /// How widget units map into the layer.
@@ -93,6 +94,43 @@ struct Painter<'a> {
 
 fn packed(color: Color) -> u32 {
     api::pack_color([color.r, color.g, color.b, color.a])
+}
+
+fn middle_stop(p: &mut UiPrimitive, mid: Option<(f32, Color)>) {
+    if let Some((at, color)) = mid {
+        p.info[0] |= api::FLAG_MIDDLE_STOP;
+        p.colors[1] = packed(color);
+        p.params[1] = at;
+    }
+}
+
+fn fill_with(p: &mut UiPrimitive, fill: Fill) {
+    match fill {
+        Fill::Solid(color) => p.colors[0] = packed(color),
+        Fill::Gradient { angle, from, to } => {
+            p.info[0] |= api::FLAG_LINEAR_GRADIENT;
+            p.colors[0] = packed(from);
+            p.colors[2] = packed(to);
+            p.params[0] = angle.to_radians();
+        }
+        Fill::Ramp {
+            radial,
+            angle,
+            from,
+            mid,
+            to,
+        } => {
+            p.info[0] |= if radial {
+                api::FLAG_RADIAL_GRADIENT
+            } else {
+                api::FLAG_LINEAR_GRADIENT
+            };
+            p.colors[0] = packed(from);
+            p.colors[2] = packed(to);
+            p.params[0] = angle.to_radians();
+            middle_stop(p, mid);
+        }
+    }
 }
 
 impl Painter<'_> {
@@ -181,36 +219,7 @@ impl Painter<'_> {
     ) {
         let mut p = self.new_primitive(api::KIND_BOX, self.rect(rect));
         p.radii = self.scaled(radii);
-        match fill {
-            Fill::Solid(color) => p.colors[0] = packed(color),
-            Fill::Gradient { angle, from, to } => {
-                p.info[0] |= api::FLAG_LINEAR_GRADIENT;
-                p.colors[0] = packed(from);
-                p.colors[2] = packed(to);
-                p.params[0] = angle.to_radians();
-            }
-            Fill::Ramp {
-                radial,
-                angle,
-                from,
-                mid,
-                to,
-            } => {
-                p.info[0] |= if radial {
-                    api::FLAG_RADIAL_GRADIENT
-                } else {
-                    api::FLAG_LINEAR_GRADIENT
-                };
-                p.colors[0] = packed(from);
-                p.colors[2] = packed(to);
-                p.params[0] = angle.to_radians();
-                if let Some((at, color)) = mid {
-                    p.info[0] |= api::FLAG_MIDDLE_STOP;
-                    p.colors[1] = packed(color);
-                    p.params[1] = at;
-                }
-            }
-        }
+        fill_with(&mut p, fill);
         if let Some((width, color)) = border {
             let mut width = width * self.map.scale;
             if self.map.pixels {
@@ -364,6 +373,50 @@ impl Painter<'_> {
         if spills {
             self.clips.pop();
         }
+    }
+
+    fn path(
+        &mut self,
+        path: &Path,
+        width: f32,
+        round: bool,
+        trim: &[(f32, f32)],
+        fill: PathFill,
+        rect: Rect,
+    ) {
+        // A sixteenth of a pixel; closer for a world widget, which can be seen
+        // larger than it is.
+        let tolerance = if self.map.pixels { 0.0625 } else { 0.02 };
+        let mut line = path.mapped(|p| self.point(p)).flatten(tolerance);
+        if *trim != [(0.0, 1.0)] {
+            line = line.trimmed(trim);
+        }
+        let mut p = self.new_primitive(api::KIND_PATH, [0.0; 4]);
+        match fill {
+            PathFill::Box(fill) => fill_with(&mut p, fill),
+            PathFill::Along { from, mid, to } => {
+                p.info[0] |= api::FLAG_ALONG_GRADIENT;
+                p.colors[0] = packed(from);
+                p.colors[2] = packed(to);
+                middle_stop(&mut p, mid);
+            }
+        }
+        if round {
+            p.info[0] |= api::FLAG_ROUND_CAPS;
+        }
+        let corner = self.point(rect.origin());
+        let size = rect.size() * self.map.scale;
+        p.uv = [corner.x, corner.y, size.x, size.y];
+        let mut width = width * self.map.scale;
+        if self.map.pixels && width < 1.0 {
+            // Thinner than a pixel is a pixel's line, fainter.
+            for color in &mut p.colors {
+                let alpha = (*color >> 24) as f32 * width;
+                *color = *color & 0x00ff_ffff | ((alpha + 0.5) as u32) << 24;
+            }
+            width = 1.0;
+        }
+        crate::path::push(&line, width, p, self.out);
     }
 
     /// A round-capped line between two widget points.
@@ -532,6 +585,14 @@ pub fn primitives(
                     painter.stroke(high, low, width, *color);
                 }
             }
+            Cmd::Path {
+                path,
+                width,
+                round,
+                trim,
+                fill,
+                rect,
+            } => painter.path(path, *width, *round, trim, *fill, *rect),
             // Design-time stand-ins are not part of the running widget.
             Cmd::Placeholder { .. } => {}
         }
