@@ -487,7 +487,7 @@ impl UiPass {
                 mapped_at_creation: false,
             }),
             shown_globals: None,
-            linear_output: target.has_srgb_suffix(),
+            linear_output: helio_core::output::takes_linear(target),
             primitives: primitive_buffer(device, FIRST_PRIMITIVES),
             capacity: FIRST_PRIMITIVES,
             heap: Heap::default(),
