@@ -21,6 +21,15 @@ pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
         new: || Box::new(widget_component::host::UiHostPart::default()),
     });
 
+    // The interface and subtitle sizes a player chooses
+    // (`project.accessibility`).
+    p.add(
+        pulsar_settings::project::rendering::SettingsGroupRegistration {
+            origin: p.origin(),
+            group: &widget_component::scaling::ACCESSIBILITY,
+        },
+    );
+
     // A press on an on-screen button is the widgets', not gameplay's.
     p.add(PointerClaimRegistration {
         origin: p.origin(),
