@@ -81,10 +81,9 @@ fn declare(cx: &mut SourceCx<'_>, asset: &str) -> ComponentEventCatalog {
     catalog
 }
 
-/// The component methods that write and read a parameter of `class`. `None`
-/// where scripts have no method for the class (margins).
-fn methods(class: ValueClass) -> Option<(&'static str, &'static str)> {
-    Some(match class {
+/// The component methods that write and read a parameter of `class`.
+fn methods(class: ValueClass) -> (&'static str, &'static str) {
+    match class {
         ValueClass::Float => ("set_number", "get_number"),
         ValueClass::Int => ("set_integer", "get_integer"),
         ValueClass::Bool => ("set_bool", "get_bool"),
@@ -93,8 +92,8 @@ fn methods(class: ValueClass) -> Option<(&'static str, &'static str)> {
         ValueClass::Image => ("set_image", "get_image"),
         ValueClass::Vec2 => ("set_vec2", "get_vec2"),
         ValueClass::Choice => ("set_choice", "get_choice"),
-        ValueClass::Quad => return None,
-    })
+        ValueClass::Quad => ("set_margins", "get_margins"),
+    }
 }
 
 /// A set and a get call for each parameter of the widget. The key and the
@@ -102,9 +101,7 @@ fn methods(class: ValueClass) -> Option<(&'static str, &'static str)> {
 fn calls(widget: &WidgetAsset, asset: &str) -> Vec<CatalogCall> {
     let mut calls = Vec::new();
     for parameter in &widget.parameters {
-        let Some((set, get)) = methods(parameter.class) else {
-            continue;
-        };
+        let (set, get) = methods(parameter.class);
         let shared = widget
             .parameters
             .iter()
@@ -369,7 +366,7 @@ mod tests {
     }
 
     #[test]
-    fn every_parameter_class_scripts_have_yields_its_set_and_get_calls() {
+    fn every_parameter_class_yields_its_set_and_get_calls() {
         let mut widget = WidgetAsset::new();
         let classes = [
             (ValueClass::Float, "number"),
@@ -380,15 +377,23 @@ mod tests {
             (ValueClass::Image, "image"),
             (ValueClass::Vec2, "vec2"),
             (ValueClass::Choice, "choice"),
+            (ValueClass::Quad, "margins"),
         ];
         for (class, name) in classes {
             widget.add_parameter(name, class);
         }
-        widget.add_parameter("margins", ValueClass::Quad);
         let offered = calls(&widget, "ui/Hud.widget");
-        assert_eq!(offered.len(), 2 * classes.len(), "margins has no method");
+        assert_eq!(offered.len(), 2 * classes.len());
+        let component = pulsar_world_registry::component_id_for_class("WidgetComponent").unwrap();
+        for call in &offered {
+            assert!(
+                pulsar_scenedb::find_component_method(component, &call.method).is_some(),
+                "{}",
+                call.method
+            );
+        }
         for (class, name) in classes {
-            let (set, get) = methods(class).unwrap();
+            let (set, get) = methods(class);
             assert_eq!(set, format!("set_{name}"));
             assert_eq!(get, format!("get_{name}"));
             let label = format!("Set {name}");

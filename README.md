@@ -30,9 +30,9 @@ A widget can declare **parameters** (typed values) that drive node properties.
 The parameters are what a script can reach: Blueprint offers a **Set** and a
 **Get** node for each, next to the events of the buttons and controls. A node holds the parameter's
 permanent id, so renaming it breaks nothing; removing or retyping it is a
-compile error. Margins have no script method, so they get no node, and the
-two-number getter is not yet visible to scripts, so there is only a Set node
-for it. Hand-written code names a parameter by name or by `#<id>`. A widget node
+compile error. A two-number parameter reads as a `Vec2`, and a margins
+parameter as a `Vec4` in the order the Details panel lists its four numbers
+(left, top, right and bottom for a padding). Hand-written code names a parameter by name or by `#<id>`. A widget node
 sets them per instance, or passes one of its own parameters through. A **named slot** is filled
 with the children of the widget node that uses it.
 

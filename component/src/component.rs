@@ -15,7 +15,7 @@ use engine_class_derive::{component_events, engine_class, world_component};
 use pulsar_reflection::{ReflectError, ReflectResult};
 use pulsar_scenedb::{AssetId, AssetView, Entity, World, component_methods};
 use serde_json::{Value as Json, json};
-use widget_asset::model::geom::Color;
+use widget_asset::model::geom::{Color, json_array2, json_array4};
 use widget_asset::model::schema::ValueClass;
 use widget_asset::model::{Parameter, ParameterId, WidgetAsset};
 
@@ -578,6 +578,22 @@ impl WidgetComponent {
         Self::set_parameter(world, entity, &name, ValueClass::Vec2, json!([x, y]))
     }
 
+    /// Set a margins parameter: its four numbers, as the Details panel lists
+    /// them (left, top, right and bottom for a padding).
+    #[world_method(category = "Widget")]
+    fn set_margins(
+        world: &mut World,
+        entity: Entity,
+        name: String,
+        left: f64,
+        top: f64,
+        right: f64,
+        bottom: f64,
+    ) -> Result<(), String> {
+        let value = json!([left, top, right, bottom]);
+        Self::set_parameter(world, entity, &name, ValueClass::Quad, value)
+    }
+
     /// Set a choice parameter to one of its values.
     #[world_method(category = "Widget")]
     fn set_choice(
@@ -704,9 +720,17 @@ impl WidgetComponent {
     }
 
     #[reflect_method(side_effect_free, category = "Widget")]
-    fn get_vec2(&self, name: String) -> [f32; 2] {
-        widget_asset::model::geom::json_array2(&self.parameter_value(&name, ValueClass::Vec2))
-            .unwrap_or_default()
+    fn get_vec2(&self, name: String) -> glam::Vec2 {
+        json_array2(&self.parameter_value(&name, ValueClass::Vec2))
+            .map_or(glam::Vec2::ZERO, glam::Vec2::from_array)
+    }
+
+    /// The four numbers of a margins parameter: left, top, right and bottom
+    /// of a padding are `x`, `y`, `z` and `w`.
+    #[reflect_method(side_effect_free, category = "Widget")]
+    fn get_margins(&self, name: String) -> glam::Vec4 {
+        json_array4(&self.parameter_value(&name, ValueClass::Quad))
+            .map_or(glam::Vec4::ZERO, glam::Vec4::from_array)
     }
 
     #[reflect_method(side_effect_free, category = "Widget")]
