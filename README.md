@@ -71,6 +71,12 @@ its content.
 Game code in Rust reads what happened in the last frame with `WidgetComponent::events`
 (`component/src/happened.rs`).
 
+A widget in the world is not pressed through walls: a collider (or ground) of the physics plugin
+between the camera and the widget takes the pointer, except the collider of the widget's own object,
+triggers and a collider the camera is inside of (`component/src/interaction/sight.rs`). Something
+drawn without a collider hides the widget but does not stop a press, and without a running
+simulation nothing does.
+
 ## Keyboard and gamepad
 
 One button or control of the game's widgets at a time can have the **focus**. It is drawn with its

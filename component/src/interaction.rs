@@ -60,6 +60,7 @@ use crate::runtime::{NodeKey, PointerCamera, WidgetScene, ensure_runtime, runtim
 
 mod lists;
 mod scrolling;
+mod sight;
 
 /// A button or control under the pointer.
 #[derive(Clone, Debug, PartialEq)]
@@ -92,6 +93,21 @@ fn operated_at(scene: &WidgetScene, at: &(Entity, NodeKey)) -> Option<ButtonHit>
     found
 }
 
+/// The ray under `pointer` in frame space (camera-relative): where it starts,
+/// on the near plane, and its unit direction.
+fn pointer_ray(camera: &PointerCamera, output: [u32; 2], pointer: Vec2) -> (Vec3, Vec3) {
+    let ndc_x = pointer.x / output[0].max(1) as f32 * 2.0 - 1.0;
+    let ndc_y = 1.0 - pointer.y / output[1].max(1) as f32 * 2.0;
+    // Reversed depth: 1 is the near plane; a smaller depth is farther.
+    let inverse = camera.view_proj.inverse();
+    let unproject = |z: f32| {
+        let p = inverse * Vec4::new(ndc_x, ndc_y, z, 1.0);
+        p.truncate() / p.w
+    };
+    let near = unproject(1.0);
+    (near, (unproject(0.5) - near).normalize_or_zero())
+}
+
 /// The point of a world widget's plane under the pointer, in widget units,
 /// and its distance along the ray.
 fn plane_point(
@@ -122,16 +138,7 @@ fn plane_point(
     if per_unit <= 0.0 {
         return None;
     }
-    let ndc_x = pointer.x / output[0].max(1) as f32 * 2.0 - 1.0;
-    let ndc_y = 1.0 - pointer.y / output[1].max(1) as f32 * 2.0;
-    // Reversed depth: 1 is the near plane; a smaller depth is farther.
-    let inverse = camera.view_proj.inverse();
-    let unproject = |z: f32| {
-        let p = inverse * Vec4::new(ndc_x, ndc_y, z, 1.0);
-        p.truncate() / p.w
-    };
-    let near = unproject(1.0);
-    let direction = (unproject(0.5) - near).normalize_or_zero();
+    let (near, direction) = pointer_ray(camera, output, pointer);
     let normal = right.cross(down);
     let along = direction.dot(normal);
     if along.abs() < 1e-6 {
@@ -174,7 +181,8 @@ pub fn hit(scene: &WidgetScene, pointer: Vec2) -> Option<ButtonHit> {
 }
 
 /// The innermost solid part of a widget under `pointer`: of the screen widgets
-/// from the top, then of the nearest world widget.
+/// from the top, then of the nearest world widget with nothing solid in front
+/// of it (`sight`).
 fn solid(scene: &WidgetScene, pointer: Vec2) -> Option<(Entity, NodeKey)> {
     let (output, camera) = scene.pointer_view?;
     let part = |tree: &ResolvedNode, local: Vec2| {
@@ -204,7 +212,9 @@ fn solid(scene: &WidgetScene, pointer: Vec2) -> Option<(Entity, NodeKey)> {
         if nearest.as_ref().is_some_and(|(best, ..)| *best <= t) {
             continue;
         }
-        if let Some(found) = part(&item.tree, local) {
+        if let Some(found) = part(&item.tree, local)
+            && !sight::blocked(scene, *entity, &camera, output, pointer, t)
+        {
             nearest = Some((t, *entity, found));
         }
     }
