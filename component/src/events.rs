@@ -35,15 +35,20 @@ pub enum ButtonPhase {
     /// The pointer came over the button.
     Hovered,
     Unhovered,
+    /// The keyboard and gamepad focus came to the button.
+    Focused,
+    Unfocused,
 }
 
 impl ButtonPhase {
-    pub const ALL: [ButtonPhase; 5] = [
+    pub const ALL: [ButtonPhase; 7] = [
         Self::Clicked,
         Self::Pressed,
         Self::Released,
         Self::Hovered,
         Self::Unhovered,
+        Self::Focused,
+        Self::Unfocused,
     ];
 
     /// The last part of the event's name.
@@ -54,6 +59,8 @@ impl ButtonPhase {
             Self::Released => "released",
             Self::Hovered => "hovered",
             Self::Unhovered => "unhovered",
+            Self::Focused => "focused",
+            Self::Unfocused => "unfocused",
         }
     }
 
@@ -64,6 +71,8 @@ impl ButtonPhase {
             Self::Released => "Released",
             Self::Hovered => "Hovered",
             Self::Unhovered => "Unhovered",
+            Self::Focused => "Focused",
+            Self::Unfocused => "Unfocused",
         }
     }
 

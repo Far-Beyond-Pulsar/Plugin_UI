@@ -19,6 +19,7 @@ use widget_asset::model::schema::{Kind, ValueClass};
 use widget_asset::model::{Asset, ParameterId, Vec2, WidgetAsset};
 use widget_component::events::ButtonPhase;
 use widget_component::interaction::{self, Pointer};
+use widget_component::navigation::{Direction, Nav};
 use widget_component::paint::Image;
 use widget_component::runtime::{PointerCamera, WidgetRuntime, ensure_runtime};
 use widget_component::{WidgetComponent, report};
@@ -992,4 +993,114 @@ fn a_new_texture_store_paints_unchanged_widgets_again() {
         (again.layouts, again.resolves),
         (stats.layouts, stats.resolves)
     );
+}
+
+/// A menu of two buttons, the second marked Focused First when asked.
+fn menu(name: &str, second_first: bool) -> String {
+    let mut w = WidgetAsset::new();
+    w.design_size = Vec2::new(1280.0, 720.0);
+    let root = w.root.id;
+    let play = add(
+        &mut w,
+        root,
+        Kind::Button,
+        "Play",
+        [20.0, 20.0, 120.0, 40.0],
+    );
+    set(&mut w, play, "action", json!("play"));
+    let quit = add(
+        &mut w,
+        root,
+        Kind::Button,
+        "Quit",
+        [20.0, 80.0, 120.0, 40.0],
+    );
+    set(&mut w, quit, "action", json!("quit"));
+    set(&mut w, quit, "default_focus", json!(second_first));
+    write(name, &w)
+}
+
+fn shown(world: &mut World, path: &str) -> (Entity, WidgetRuntime) {
+    let entity = spawn(world, path, [0.0; 3]);
+    let runtime = ensure_runtime(world).expect("widgets");
+    frame(&runtime, world);
+    runtime.lock().pointer_view = Some((
+        VIEW,
+        PointerCamera {
+            view_proj: Mat4::IDENTITY,
+            view: Mat4::IDENTITY,
+            origin: DVec3::ZERO,
+        },
+    ));
+    (entity, runtime)
+}
+
+fn focused_name(runtime: &WidgetRuntime, entity: Entity) -> Option<String> {
+    let scene = runtime.lock();
+    let (_, node) = interaction::focused(&scene)?;
+    let (_, loaded) = scene.instances[&entity].widget.as_ref()?;
+    widget_component::events::buttons(&loaded.asset, &loaded.library)
+        .into_iter()
+        .find(|b| b.key == node)
+        .map(|b| b.name)
+}
+
+#[test]
+fn the_focus_moves_accepts_as_a_click_and_goes_back() {
+    let mut world = World::new();
+    let path = menu("menu_focus.widget", false);
+    let (entity, runtime) = shown(&mut world, &path);
+    let down = Nav::Move(Direction::Down);
+    // In the game input mode nothing takes the focus.
+    {
+        let mut scene = runtime.lock();
+        assert!(interaction::settle(&mut scene, false).is_empty());
+        assert!(interaction::navigate(&mut scene, down, false).0.is_empty());
+        // In the UI input mode the first key gives it, the next moves it.
+        interaction::navigate(&mut scene, down, true);
+    }
+    assert_eq!(focused_name(&runtime, entity).as_deref(), Some("Play"));
+    interaction::navigate(&mut runtime.lock(), down, true);
+    assert_eq!(focused_name(&runtime, entity).as_deref(), Some("Quit"));
+
+    let mut scene = runtime.lock();
+    let (raised, _) = interaction::navigate(&mut scene, Nav::AcceptDown, true);
+    assert_eq!(raised[0].phase, ButtonPhase::Pressed);
+    let (raised, _) = interaction::navigate(&mut scene, Nav::AcceptUp, true);
+    let phases: Vec<_> = raised.iter().map(|r| r.phase).collect();
+    assert_eq!(phases, [ButtonPhase::Released, ButtonPhase::Clicked]);
+    assert_eq!(raised[1].action.as_ref().expect("an action").action, "quit");
+
+    let (_, back) = interaction::navigate(&mut scene, Nav::Back, true);
+    let (widget, back) = back.expect("back");
+    assert_eq!((widget, back.node.as_str()), (entity, "Quit"));
+}
+
+#[test]
+fn a_marked_button_takes_the_focus_and_a_script_moves_it() {
+    let mut world = World::new();
+    let path = menu("menu_first.widget", true);
+    let (entity, runtime) = shown(&mut world, &path);
+    interaction::settle(&mut runtime.lock(), true);
+    assert_eq!(focused_name(&runtime, entity).as_deref(), Some("Quit"));
+
+    WidgetComponent::ask_focus(&mut world, entity, Some("Play".into())).expect("set");
+    frame(&runtime, &world);
+    interaction::settle(&mut runtime.lock(), true);
+    assert_eq!(focused_name(&runtime, entity).as_deref(), Some("Play"));
+
+    WidgetComponent::ask_focus(&mut world, entity, None).expect("clear");
+    frame(&runtime, &world);
+    interaction::settle(&mut runtime.lock(), false);
+    assert_eq!(focused_name(&runtime, entity), None);
+
+    // A hidden widget keeps no focus.
+    interaction::settle(&mut runtime.lock(), true);
+    world
+        .get_mut::<WidgetComponent>(entity)
+        .expect("component")
+        .enabled = false;
+    frame(&runtime, &world);
+    interaction::settle(&mut runtime.lock(), true);
+    assert!(interaction::focused(&runtime.lock()).is_none());
 }

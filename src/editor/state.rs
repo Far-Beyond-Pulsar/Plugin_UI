@@ -81,6 +81,7 @@ pub fn preview_state_label(state: PreviewState) -> String {
         PreviewState::Normal => "UiEditor.State.Normal",
         PreviewState::Hovered => "UiEditor.State.Hovered",
         PreviewState::Pressed => "UiEditor.State.Pressed",
+        PreviewState::Focused => "UiEditor.State.Focused",
         PreviewState::Disabled => "UiEditor.State.Disabled",
     };
     rust_i18n::t!(key).to_string()
