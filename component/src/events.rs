@@ -1,30 +1,33 @@
-//! The events of a widget's buttons: every button of the widget a component
-//! shows raises its own events, so a script binds each one separately.
+//! The events of a widget's buttons and controls (sliders, check boxes and
+//! text inputs): each one of the widget a component shows raises its own
+//! events, so a script binds each one separately.
 //!
 //! Which events a component offers depends on the `.widget` asset it names
 //! (the root plugin registers the asset kind's source for the editor, see
 //! `ui_editor_plugin`). Their names are
-//! `widget::<widget id>.<button>.<phase>`: the widget's id and the button's
-//! node ids, so renaming the file, the button or its `action` breaks no
-//! binding. They are delivered on the component's channel and its object's,
+//! `widget::<widget id>.<node>.<phase>`: the widget's id and the button's or
+//! control's node ids, so renaming the file, the node or its `action` breaks no
+//! binding. `changed` and `committed` carry the control's value. They are delivered on the component's channel and its object's,
 //! as every component event is. A session declares the events of every
 //! widget of the project before scripts link ([`declare_project_events`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use pulsar_events::gamma::EventDescriptor;
+use pulsar_events::gamma::{DynValue, EventDescriptor, FieldType};
 use pulsar_events::{EventCategory, EventHub};
 use pulsar_scenedb::{Entity, World};
+use serde_json::Value as Json;
+use widget_asset::controls::{ControlKind, is_operated};
 use widget_asset::library::Library;
 use widget_asset::model::schema::Kind;
 use widget_asset::model::validate::WidgetSource;
 use widget_asset::model::{NodeId, WidgetAsset, WidgetId};
 
-/// The namespace of button events.
+/// The namespace of the events.
 pub const NAMESPACE: &str = "widget";
 
-/// What happens to a button.
+/// What happens to a button or a control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonPhase {
     /// Pressed and released over the button.
@@ -38,10 +41,16 @@ pub enum ButtonPhase {
     /// The keyboard and gamepad focus came to the button.
     Focused,
     Unfocused,
+    /// The player changed the control's value; a slider raises it all along a
+    /// drag and a text input at each character.
+    Changed,
+    /// The player is done changing the value: let go of the slider, pressed
+    /// Enter in the text input or left it.
+    Committed,
 }
 
 impl ButtonPhase {
-    pub const ALL: [ButtonPhase; 7] = [
+    pub const ALL: [ButtonPhase; 9] = [
         Self::Clicked,
         Self::Pressed,
         Self::Released,
@@ -49,7 +58,46 @@ impl ButtonPhase {
         Self::Unhovered,
         Self::Focused,
         Self::Unfocused,
+        Self::Changed,
+        Self::Committed,
     ];
+
+    /// What can happen to a node of `kind`.
+    pub fn of(kind: Kind) -> &'static [ButtonPhase] {
+        match ControlKind::of(kind) {
+            _ if kind == Kind::Button => &[
+                Self::Clicked,
+                Self::Pressed,
+                Self::Released,
+                Self::Hovered,
+                Self::Unhovered,
+                Self::Focused,
+                Self::Unfocused,
+            ],
+            // A tick is one change: there is nothing to be done with.
+            Some(ControlKind::CheckBox) => &[
+                Self::Changed,
+                Self::Hovered,
+                Self::Unhovered,
+                Self::Focused,
+                Self::Unfocused,
+            ],
+            Some(ControlKind::Slider | ControlKind::TextInput) => &[
+                Self::Changed,
+                Self::Committed,
+                Self::Hovered,
+                Self::Unhovered,
+                Self::Focused,
+                Self::Unfocused,
+            ],
+            None => &[],
+        }
+    }
+
+    /// Whether the event carries the control's value.
+    pub fn has_value(self) -> bool {
+        matches!(self, Self::Changed | Self::Committed)
+    }
 
     /// The last part of the event's name.
     pub fn key(self) -> &'static str {
@@ -61,6 +109,8 @@ impl ButtonPhase {
             Self::Unhovered => "unhovered",
             Self::Focused => "focused",
             Self::Unfocused => "unfocused",
+            Self::Changed => "changed",
+            Self::Committed => "committed",
         }
     }
 
@@ -73,6 +123,8 @@ impl ButtonPhase {
             Self::Unhovered => "Unhovered",
             Self::Focused => "Focused",
             Self::Unfocused => "Unfocused",
+            Self::Changed => "Changed",
+            Self::Committed => "Committed",
         }
     }
 
@@ -81,30 +133,32 @@ impl ButtonPhase {
     }
 }
 
-/// A button of a widget, instanced widgets' included.
+/// A button or control of a widget, instanced widgets' included.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ButtonDecl {
-    /// The chain of node ids from the widget down to the button.
+pub struct OperatedDecl {
+    /// The chain of node ids from the widget down to it.
     pub key: Vec<NodeId>,
     pub name: String,
+    pub kind: Kind,
 }
 
-/// Every button of `widget`, in tree order; `library` holds the widgets it
+/// Every button and control of `widget`, in tree order; `library` holds the widgets it
 /// instances.
-pub fn buttons(widget: &WidgetAsset, library: &dyn WidgetSource) -> Vec<ButtonDecl> {
+pub fn operated(widget: &WidgetAsset, library: &dyn WidgetSource) -> Vec<OperatedDecl> {
     let mut found = Vec::new();
     widget_asset::resolve::resolve(widget, library).walk(&mut |node| {
-        if node.kind == Kind::Button {
-            found.push(ButtonDecl {
+        if is_operated(node.kind) {
+            found.push(OperatedDecl {
                 key: node.key.clone(),
                 name: node.name.clone(),
+                kind: node.kind,
             });
         }
     });
     found
 }
 
-/// A button's stable part of its event names.
+/// A button's or control's stable part of its event names.
 pub fn button_id(key: &[NodeId]) -> String {
     key.iter()
         .map(|id| id.0.to_string())
@@ -122,15 +176,22 @@ pub fn event_name(widget: &WidgetId, key: &[NodeId], phase: ButtonPhase) -> Stri
     format!("{NAMESPACE}::{}", local_name(widget, key, phase))
 }
 
-/// The event's schema. It carries no values: which button and what happened
-/// are the event itself.
-pub fn descriptor(widget: &WidgetId, key: &[NodeId], phase: ButtonPhase) -> EventDescriptor {
-    EventDescriptor::dynamic_in(
-        NAMESPACE,
-        local_name(widget, key, phase),
-        Vec::<(String, pulsar_events::gamma::FieldType)>::new(),
-    )
-    .expect("widget is a valid namespace")
+/// The event's schema. A button's carries no values: which button and what
+/// happened are the event itself. A control's change carries its value.
+pub fn descriptor(
+    widget: &WidgetId,
+    key: &[NodeId],
+    kind: Kind,
+    phase: ButtonPhase,
+) -> EventDescriptor {
+    let value = match ControlKind::of(kind).filter(|_| phase.has_value()) {
+        Some(ControlKind::Slider) => Some(("value", FieldType::F64)),
+        Some(ControlKind::CheckBox) => Some(("checked", FieldType::Bool)),
+        Some(ControlKind::TextInput) => Some(("text", FieldType::Str)),
+        None => None,
+    };
+    EventDescriptor::dynamic_in(NAMESPACE, local_name(widget, key, phase), value)
+        .expect("widget is a valid namespace")
 }
 
 /// A scan made before a session starts, off the thread that starts it.
@@ -149,24 +210,25 @@ fn take_ahead(root: &Path) -> Option<Library> {
         .map(|(_, library)| library)
 }
 
-/// Declare the button events of every widget of the project at `root` on
+/// Declare the button and control events of every widget of the project at `root` on
 /// `hub` (idempotent), before any script links: a class can handle a button
-/// of a widget that has not been shown yet. Returns how many buttons.
+/// of a widget that has not been shown yet. Returns how many buttons and
+/// controls.
 pub fn declare_project_events(hub: &EventHub, root: &Path) -> usize {
     profiling::profile_scope!("Widget::declare_project_events");
     let library = take_ahead(root).unwrap_or_else(|| Library::scan(root));
     let mut count = 0;
     for entry in library.entries() {
         let widget = &entry.widget;
-        for button in buttons(widget, &library) {
+        for node in operated(widget, &library) {
             count += 1;
-            for phase in ButtonPhase::ALL {
+            for &phase in ButtonPhase::of(node.kind) {
                 let declared = hub.register(
-                    descriptor(&widget.id, &button.key, phase),
+                    descriptor(&widget.id, &node.key, node.kind, phase),
                     EventCategory::Custom("Widgets".into()),
                 );
                 if let Err(error) = declared {
-                    tracing::warn!(%error, button = %button.name, "a button event could not be declared");
+                    tracing::warn!(%error, node = %node.name, "a widget's event could not be declared");
                 }
             }
         }
@@ -188,5 +250,28 @@ pub fn queue_button_event(
         instance,
         event_name(widget, key, phase),
         Vec::new(),
+    );
+}
+
+/// Queue the event of a control that `value` was given to, as
+/// [`queue_button_event`] does; `phase` is one that carries a value.
+pub fn queue_value_event(
+    world: &mut World,
+    instance: Entity,
+    widget: &WidgetId,
+    key: &[NodeId],
+    phase: ButtonPhase,
+    value: &Json,
+) {
+    let value = match value {
+        Json::Bool(checked) => DynValue::Bool(*checked),
+        Json::String(text) => DynValue::Str(text.clone()),
+        number => DynValue::F64(number.as_f64().unwrap_or(0.0)),
+    };
+    pulsar_world_registry::queue_component_event(
+        world,
+        instance,
+        event_name(widget, key, phase),
+        vec![value],
     );
 }

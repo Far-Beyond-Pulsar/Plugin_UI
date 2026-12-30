@@ -11,9 +11,9 @@ use pulsar_findings::Message;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use serde_json::{Value as Json, json};
+use serde_json::{json, Value as Json};
 
-use super::geom::{Color, json_array2, json_array4, json_f32, num};
+use super::geom::{json_array2, json_array4, json_f32, num, Color};
 
 /// A `(value, label)` pair of a choice property.
 pub type Opt = (&'static str, &'static str);
@@ -278,6 +278,53 @@ const LOCALIZE: PropDef = p(
     Def::Bool(true),
 )
 .tip("Show the words in the player's language. Turn off for names and other text a player wrote");
+
+/// The look of the keyboard and gamepad focus, on each kind a player operates.
+const FOCUS_RING_COLOR: PropDef = p(
+    "focus_outline_color",
+    "Focus ring color",
+    "Style",
+    PropType::Color,
+    Def::S("#7cc4ff"),
+);
+const FOCUS_RING_WIDTH: PropDef = p(
+    "focus_outline_width",
+    "Focus ring width",
+    "Style",
+    float(0.0, 64.0, 0.5),
+    Def::F(2.0),
+);
+const FOCUSABLE: PropDef = p(
+    "focusable",
+    "Focusable",
+    "Navigation",
+    PropType::Bool,
+    Def::Bool(true),
+)
+.tip("Keyboard and gamepad navigation can move to this widget");
+const DEFAULT_FOCUS: PropDef = p(
+    "default_focus",
+    "Focused first",
+    "Navigation",
+    PropType::Bool,
+    Def::Bool(false),
+)
+.tip("Gets the focus when the widget is shown in the UI input mode");
+
+const fn way(key: &'static str, label: &'static str) -> PropDef {
+    p(
+        key,
+        label,
+        "Navigation",
+        PropType::Text { multiline: false },
+        Def::T(""),
+    )
+    .tip("The name of a button or other control, `stop` or `wrap`; empty picks the nearest one that way")
+}
+const FOCUS_UP: PropDef = way("focus_up", "Up");
+const FOCUS_DOWN: PropDef = way("focus_down", "Down");
+const FOCUS_LEFT: PropDef = way("focus_left", "Left");
+const FOCUS_RIGHT: PropDef = way("focus_right", "Right");
 
 // ── Choices ────────────────────────────────────────────────────────────────
 
@@ -1213,68 +1260,14 @@ const BUTTON: &[PropDef] = &[
         PropType::Color,
         Def::S("#4a5060"),
     ),
-    p(
-        "focus_outline_color",
-        "Focus ring color",
-        "Style",
-        PropType::Color,
-        Def::S("#7cc4ff"),
-    ),
-    p(
-        "focus_outline_width",
-        "Focus ring width",
-        "Style",
-        float(0.0, 64.0, 0.5),
-        Def::F(2.0),
-    ),
-    p(
-        "focusable",
-        "Focusable",
-        "Navigation",
-        PropType::Bool,
-        Def::Bool(true),
-    )
-    .tip("Keyboard and gamepad navigation can move to this button"),
-    p(
-        "default_focus",
-        "Focused first",
-        "Navigation",
-        PropType::Bool,
-        Def::Bool(false),
-    )
-    .tip("Gets the focus when the widget is shown in the UI input mode"),
-    p(
-        "focus_up",
-        "Up",
-        "Navigation",
-        PropType::Text { multiline: false },
-        Def::T(""),
-    )
-    .tip("A button's name, `stop` or `wrap`; empty picks the nearest button that way"),
-    p(
-        "focus_down",
-        "Down",
-        "Navigation",
-        PropType::Text { multiline: false },
-        Def::T(""),
-    )
-    .tip("A button's name, `stop` or `wrap`; empty picks the nearest button that way"),
-    p(
-        "focus_left",
-        "Left",
-        "Navigation",
-        PropType::Text { multiline: false },
-        Def::T(""),
-    )
-    .tip("A button's name, `stop` or `wrap`; empty picks the nearest button that way"),
-    p(
-        "focus_right",
-        "Right",
-        "Navigation",
-        PropType::Text { multiline: false },
-        Def::T(""),
-    )
-    .tip("A button's name, `stop` or `wrap`; empty picks the nearest button that way"),
+    FOCUS_RING_COLOR,
+    FOCUS_RING_WIDTH,
+    FOCUSABLE,
+    DEFAULT_FOCUS,
+    FOCUS_UP,
+    FOCUS_DOWN,
+    FOCUS_LEFT,
+    FOCUS_RIGHT,
 ];
 
 const CHECK_BOX: &[PropDef] = &[
@@ -1299,7 +1292,8 @@ const CHECK_BOX: &[PropDef] = &[
         "Behavior",
         PropType::Text { multiline: false },
         Def::T(""),
-    ),
+    )
+    .tip("The name `on_action` carries when the player changed the value"),
     p(
         "font_size",
         "Font size",
@@ -1342,6 +1336,14 @@ const CHECK_BOX: &[PropDef] = &[
         float(0.0, 64.0, 1.0),
         Def::F(8.0),
     ),
+    FOCUS_RING_COLOR,
+    FOCUS_RING_WIDTH,
+    FOCUSABLE,
+    DEFAULT_FOCUS,
+    FOCUS_UP,
+    FOCUS_DOWN,
+    FOCUS_LEFT,
+    FOCUS_RIGHT,
 ];
 
 const SLIDER: &[PropDef] = &[
@@ -1355,6 +1357,14 @@ const SLIDER: &[PropDef] = &[
     p("min", "Minimum", "Content", ANY, Def::F(0.0)),
     p("max", "Maximum", "Content", ANY, Def::F(1.0)),
     p(
+        "step",
+        "Step",
+        "Content",
+        float(0.0, 100_000.0, 0.01),
+        Def::F(0.0),
+    )
+    .tip("Values the player can pick are this far apart; 0 allows any, and a key or controller then moves a twentieth of the range"),
+    p(
         "orientation",
         "Orientation",
         "Content",
@@ -1367,7 +1377,8 @@ const SLIDER: &[PropDef] = &[
         "Behavior",
         PropType::Text { multiline: false },
         Def::T(""),
-    ),
+    )
+    .tip("The name `on_action` carries when the player changed the value"),
     p(
         "track_color",
         "Track",
@@ -1403,6 +1414,14 @@ const SLIDER: &[PropDef] = &[
         float(4.0, 128.0, 1.0),
         Def::F(16.0),
     ),
+    FOCUS_RING_COLOR,
+    FOCUS_RING_WIDTH,
+    FOCUSABLE,
+    DEFAULT_FOCUS,
+    FOCUS_UP,
+    FOCUS_DOWN,
+    FOCUS_LEFT,
+    FOCUS_RIGHT,
 ];
 
 const RING: &[PropDef] = &[
@@ -1554,12 +1573,24 @@ const TEXT_INPUT: &[PropDef] = &[
         Def::Bool(false),
     ),
     p(
+        "max_length",
+        "Longest text",
+        "Content",
+        PropType::Int {
+            min: 0,
+            max: 100_000,
+        },
+        Def::I(0),
+    )
+    .tip("How many characters the player can type; 0 for no limit"),
+    p(
         "action",
         "Action",
         "Behavior",
         PropType::Text { multiline: false },
         Def::T(""),
-    ),
+    )
+    .tip("The name `on_action` carries when the player changed the value"),
     p(
         "font_size",
         "Font size",
@@ -1616,6 +1647,14 @@ const TEXT_INPUT: &[PropDef] = &[
         PropType::Insets,
         Def::V4(10.0, 7.0, 10.0, 7.0),
     ),
+    FOCUS_RING_COLOR,
+    FOCUS_RING_WIDTH,
+    FOCUSABLE,
+    DEFAULT_FOCUS,
+    FOCUS_UP,
+    FOCUS_DOWN,
+    FOCUS_LEFT,
+    FOCUS_RIGHT,
 ];
 
 const COMBO: &[PropDef] = &[

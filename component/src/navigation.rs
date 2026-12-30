@@ -1,7 +1,8 @@
-//! Where the focus goes: the buttons of a laid-out widget that can have it, and
-//! which one a direction leads to.
+//! Where the focus goes: the buttons and controls (sliders, check boxes and text
+//! inputs) of a laid-out widget that can have it, and which one a direction
+//! leads to.
 //!
-//! A button is focusable while it is shown, enabled (and so is everything it is
+//! "Button" below is any of them. A button is focusable while it is shown, enabled (and so is everything it is
 //! in) and its Focusable property is on. Each of the four directions follows
 //! the button's own rule: empty picks the nearest button that way, `stop` stays,
 //! `wrap` comes back in from the far side when there is none, and anything else
@@ -15,6 +16,7 @@
 use std::time::{Duration, Instant};
 
 use pulsar_events::keycodes;
+use widget_asset::controls::is_operated;
 use widget_asset::display::screen_rect;
 use widget_asset::model::Rect;
 use widget_asset::model::schema::Kind;
@@ -33,10 +35,11 @@ pub enum Direction {
     Previous,
 }
 
-/// A button that can have the focus.
+/// A button or control that can have the focus.
 #[derive(Clone, Debug)]
 pub struct Focusable {
     pub key: NodeKey,
+    pub kind: Kind,
     pub name: String,
     /// Its `action`, for `on_action`.
     pub action: String,
@@ -48,7 +51,7 @@ pub struct Focusable {
     pub rules: [String; 4],
 }
 
-/// The focusable buttons of `tree`, in tree order.
+/// The focusable buttons and controls of `tree`, in tree order.
 pub fn focusables(tree: &ResolvedNode) -> Vec<Focusable> {
     fn go(node: &ResolvedNode, out: &mut Vec<Focusable>) {
         let view = node.view();
@@ -58,9 +61,10 @@ pub fn focusables(tree: &ResolvedNode) -> Vec<Focusable> {
         {
             return;
         }
-        if node.kind == Kind::Button && view.bool("focusable") {
+        if is_operated(node.kind) && view.bool("focusable") {
             out.push(Focusable {
                 key: node.key.clone(),
+                kind: node.kind,
                 name: node.name.clone(),
                 action: view.text("action"),
                 rect: screen_rect(node),
@@ -305,6 +309,11 @@ impl Devices {
         accept.then_some(Nav::AcceptUp)
     }
 
+    /// Whether a direction is held.
+    pub fn is_moving(&self) -> bool {
+        self.repeat.is_some()
+    }
+
     /// The held direction, when it is due again.
     pub fn repeat(&mut self, now: Instant) -> Option<Nav> {
         let (_, direction, due) = self.repeat.as_mut()?;
@@ -323,6 +332,7 @@ mod tests {
     fn button(name: &str, x: f32, y: f32) -> Focusable {
         Focusable {
             key: Vec::new(),
+            kind: Kind::Button,
             name: name.into(),
             action: String::new(),
             rect: Rect::new(x, y, 100.0, 30.0),

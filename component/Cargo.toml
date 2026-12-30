@@ -20,6 +20,8 @@ gpu = [
     "dep:helio-core",
     "dep:helio",
     "dep:wgpu",
+    "dep:unicode-segmentation",
+    "dep:arboard",
     "helio_component/gpu",
     "pulsar_scenedb/gpu",
     "engine_backend/render",
@@ -59,10 +61,16 @@ tracing = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 glam = { workspace = true }
+# Where the caret of a text input can stand.
+unicode-segmentation = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 gpui-ce = { workspace = true, optional = true }
 ui_common = { workspace = true, optional = true }
 ui = { workspace = true, optional = true }
+
+# Copy and paste in a text input, where the system has a clipboard.
+[target.'cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))'.dependencies]
+arboard = { version = "3.6.1", default-features = false, features = ["wayland-data-control"], optional = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

@@ -20,10 +20,12 @@ use widget_asset::model::schema::ValueClass;
 use widget_asset::model::{Parameter, ParameterId, WidgetAsset};
 
 use crate::assets::{LoadedWidget, WIDGET_ASSET_KIND, widget_asset_id};
+use crate::controls::{ControlKind, ControlValues};
 
 /// The class name scripts and level files use.
 pub const WIDGET_CLASS_NAME: &str = "WidgetComponent";
-/// The component event a clicked button with an action raises.
+/// The component event a clicked button or a changed control with an action
+/// raises.
 pub const ON_ACTION_EVENT: &str = "WidgetComponent.on_action";
 /// The component event back raises.
 pub const ON_BACK_EVENT: &str = "WidgetComponent.on_back";
@@ -242,10 +244,14 @@ pub struct WidgetComponent {
     /// The loaded images. Never authored.
     #[serde(skip)]
     pub images: BoundImages,
+    /// The values the player or a script gave the sliders, check boxes and
+    /// text inputs that no parameter is linked to. Never saved.
+    #[serde(skip)]
+    pub controls: ControlValues,
     /// What a script asked of the focus. Never saved.
     #[serde(skip)]
     pub focus_request: FocusRequest,
-    /// The button of this widget that has the focus, by name; empty when
+    /// The button or control of this widget that has the focus, by name; empty when
     /// none does. Written by the interaction system. Never saved.
     #[serde(skip)]
     pub focused_button: String,
@@ -256,7 +262,8 @@ pub struct WidgetComponent {
 pub struct FocusRequest {
     /// Counts up across every component, so the newest request wins.
     pub seq: u64,
-    /// The button to focus (empty: the widget's first); `None` to let go.
+    /// The button or control to focus (empty: the widget's first); `None` to
+    /// let go.
     pub button: Option<String>,
 }
 
@@ -327,6 +334,7 @@ impl Default for WidgetComponent {
             parameters: Default::default(),
             asset: Default::default(),
             images: Default::default(),
+            controls: Default::default(),
             focus_request: Default::default(),
             focused_button: Default::default(),
         }
@@ -581,8 +589,8 @@ impl WidgetComponent {
         Self::set_parameter(world, entity, &name, ValueClass::Choice, json!(value))
     }
 
-    /// Give the keyboard and gamepad focus to the button with this name, or to
-    /// the widget's first one when the name is empty.
+    /// Give the keyboard and gamepad focus to the button or control with this
+    /// name, or to the widget's first one when the name is empty.
     #[world_method(category = "Widget")]
     fn set_focus(world: &mut World, entity: Entity, button: String) -> Result<(), String> {
         Self::ask_focus(world, entity, Some(button))
@@ -594,10 +602,68 @@ impl WidgetComponent {
         Self::ask_focus(world, entity, None)
     }
 
-    /// The name of this widget's focused button; empty when none is.
+    /// The name of this widget's focused button or control; empty when none
+    /// is.
     #[reflect_method(side_effect_free, category = "Widget")]
     fn get_focus(&self) -> String {
         self.focused_button.clone()
+    }
+
+    /// Move the slider with this name to a value.
+    #[world_method(category = "Widget")]
+    pub fn set_slider_value(
+        world: &mut World,
+        entity: Entity,
+        name: String,
+        value: f64,
+    ) -> Result<(), String> {
+        Self::set_control(world, entity, &name, ControlKind::Slider, &json!(value))
+    }
+
+    /// The value of the slider with this name.
+    #[reflect_method(side_effect_free, category = "Widget")]
+    pub fn get_slider_value(&self, name: String) -> f64 {
+        self.control_value(&name, ControlKind::Slider)
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0)
+    }
+
+    /// Tick or untick the check box with this name.
+    #[world_method(category = "Widget")]
+    pub fn set_checked(
+        world: &mut World,
+        entity: Entity,
+        name: String,
+        checked: bool,
+    ) -> Result<(), String> {
+        Self::set_control(world, entity, &name, ControlKind::CheckBox, &json!(checked))
+    }
+
+    /// Whether the check box with this name is ticked.
+    #[reflect_method(side_effect_free, category = "Widget")]
+    pub fn is_checked(&self, name: String) -> bool {
+        self.control_value(&name, ControlKind::CheckBox)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+    }
+
+    /// Set what the text input with this name holds.
+    #[world_method(category = "Widget")]
+    pub fn set_input_text(
+        world: &mut World,
+        entity: Entity,
+        name: String,
+        text: String,
+    ) -> Result<(), String> {
+        Self::set_control(world, entity, &name, ControlKind::TextInput, &json!(text))
+    }
+
+    /// What the text input with this name holds.
+    #[reflect_method(side_effect_free, category = "Widget")]
+    pub fn get_input_text(&self, name: String) -> String {
+        self.control_value(&name, ControlKind::TextInput)
+            .map(text_of)
+            .unwrap_or_default()
     }
 
     #[reflect_method(side_effect_free, category = "Widget")]
@@ -676,14 +742,15 @@ fn text_of(value: Json) -> String {
 #[world_component]
 impl WidgetComponent {}
 
-/// What `on_action` carries: which button was clicked.
+/// What `on_action` carries: which button was clicked, or which control the
+/// player changed.
 #[engine_class(no_register)]
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WidgetAction {
-    /// The button's `action` property.
+    /// Its `action` property.
     #[property]
     pub action: String,
-    /// The button node's name.
+    /// Its name in the widget.
     #[property]
     pub node: String,
 }
@@ -779,7 +846,10 @@ fn bind_widget(component: &mut WidgetComponent, view: &AssetView) {
         return;
     }
     match view.payload::<LoadedWidget>() {
-        Some(widget) => component.asset = BoundWidget(Some((view.id, view.version, widget))),
+        Some(widget) => {
+            component.asset = BoundWidget(Some((view.id, view.version, widget)));
+            component.take_waiting_controls();
+        }
         None => {
             let path: &str = &component.widget_asset;
             crate::report::once(
