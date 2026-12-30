@@ -7,6 +7,9 @@ UiEditor.Edit.Wrap: Envolver
 UiEditor.Edit.Unwrap: Desfazer envoltório
 UiEditor.Edit.Move: Mover
 UiEditor.Edit.Resize: Redimensionar
+UiEditor.Edit.MovePoint: "Mover ponto"
+UiEditor.Edit.AddPoint: "Adicionar ponto"
+UiEditor.Edit.RemovePoint: "Remover ponto"
 UiEditor.Edit.SendBackward: Recuar
 UiEditor.Edit.BringForward: Avançar
 UiEditor.Edit.Nudge: Deslocar
@@ -93,6 +96,7 @@ UiEditor.Designer.Title: Designer
 UiEditor.Designer.MoveHere: Mover para cá
 UiEditor.Designer.AddKind: Adicionar %{name}
 UiEditor.Designer.DragMove: Mover
+UiEditor.Designer.PathTip: "Arraste um ponto para movê-lo, ou segure %{command} para curvar o traçado ali. Clique duas vezes na linha para adicionar um ponto e use %{alt}+clique em um ponto para removê-lo."
 UiEditor.Designer.DragAdd: Adicionar
 UiEditor.Designer.NoIdYet: Esse widget ainda não tem id. Abra-o uma vez no editor de widgets e depois arraste-o
 UiEditor.Designer.OnlyWidgetsAndImages: Só é possível soltar widgets e imagens aqui
@@ -271,6 +275,8 @@ UiEditor.Problem.TooDeep: "A árvore tem %{depth} níveis; aninhamento profundo 
 UiEditor.Problem.HoldsOne: "%{kind} comporta um widget, mas tem %{count}"
 UiEditor.Problem.HoldsNone: "%{kind} não pode conter widgets"
 UiEditor.Problem.EmptyText: "O texto está vazio"
+UiEditor.Problem.BadPath: "O traçado não pode ser lido a partir do caractere %{at}, por isso nada é desenhado"
+UiEditor.Problem.EmptyPath: "O traçado não tem linha, por isso nada é desenhado"
 UiEditor.Problem.NoImage: "Nenhuma imagem foi escolhida"
 UiEditor.Problem.NewerKind: "Criado por uma versão mais nova; é mantido, mas não pode ser exibido"
 UiEditor.Problem.NoCanvasSize: "Não tem tamanho na tela, então não pode ser visto"
@@ -280,6 +286,7 @@ UiEditor.Problem.ParameterNameShared: "Dois parâmetros têm este nome"
 UiEditor.Problem.BadDefault: "O valor padrão não é válido para o tipo do parâmetro"
 UiEditor.Problem.TargetGone: "Este parâmetro controla um widget que não existe mais"
 UiEditor.Problem.TrackGone: "A animação `%{name}` altera algo que este widget não tem mais ou que é de outro tipo; essa faixa não faz nada"
+UiEditor.Problem.NoPathToFollow: "Ele segue `%{name}`, mas nenhum traçado deste widget tem esse nome"
 UiEditor.Problem.NoAnimationNamed: "O widget %{path} não tem a animação `%{name}`"
 UiEditor.Problem.AnimationIgnored: "Um script reproduz ou lê uma animação que o widget não tem; ela foi ignorada."
 UiEditor.Problem.TargetNoProperty: "Este parâmetro controla `%{property}` em %{name}, que não tem essa propriedade"

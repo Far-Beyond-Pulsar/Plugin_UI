@@ -7,6 +7,9 @@ UiEditor.Edit.Wrap: Umschließen
 UiEditor.Edit.Unwrap: Auflösen
 UiEditor.Edit.Move: Verschieben
 UiEditor.Edit.Resize: Größe ändern
+UiEditor.Edit.MovePoint: "Punkt verschieben"
+UiEditor.Edit.AddPoint: "Punkt hinzufügen"
+UiEditor.Edit.RemovePoint: "Punkt entfernen"
 UiEditor.Edit.SendBackward: Eine Ebene nach hinten
 UiEditor.Edit.BringForward: Eine Ebene nach vorne
 UiEditor.Edit.Nudge: Schrittweise verschieben
@@ -93,6 +96,7 @@ UiEditor.Designer.Title: Designer
 UiEditor.Designer.MoveHere: Hierher verschieben
 UiEditor.Designer.AddKind: "%{name} hinzufügen"
 UiEditor.Designer.DragMove: Verschieben
+UiEditor.Designer.PathTip: "Ziehen Sie einen Punkt, um ihn zu verschieben; mit %{command} biegen Sie dort den Pfad. Doppelklick auf die Linie fügt einen Punkt hinzu, %{alt}+Klick entfernt einen."
 UiEditor.Designer.DragAdd: Hinzufügen
 UiEditor.Designer.NoIdYet: Dieses Widget hat noch keine ID. Öffnen Sie es einmal im Widget-Editor und ziehen Sie es dann hinein
 UiEditor.Designer.OnlyWidgetsAndImages: Hier lassen sich nur Widgets und Bilder ablegen
@@ -271,6 +275,8 @@ UiEditor.Problem.TooDeep: "Der Baum ist %{depth} Ebenen tief; tiefe Verschachtel
 UiEditor.Problem.HoldsOne: "%{kind} fasst ein Widget, hat aber %{count}"
 UiEditor.Problem.HoldsNone: "%{kind} kann keine Widgets enthalten"
 UiEditor.Problem.EmptyText: "Der Text ist leer"
+UiEditor.Problem.BadPath: "Der Pfad ist ab Zeichen %{at} nicht lesbar, daher wird nichts gezeichnet"
+UiEditor.Problem.EmptyPath: "Der Pfad hat keine Linie, daher wird nichts gezeichnet"
 UiEditor.Problem.NoImage: "Kein Bild ausgewählt"
 UiEditor.Problem.NewerKind: "Von einer neueren Version erstellt; es bleibt erhalten, kann aber nicht angezeigt werden"
 UiEditor.Problem.NoCanvasSize: "Es hat auf der Leinwand keine Größe und ist daher nicht sichtbar"
@@ -280,6 +286,7 @@ UiEditor.Problem.ParameterNameShared: "Zwei Parameter haben diesen Namen"
 UiEditor.Problem.BadDefault: "Der Standardwert passt nicht zum Typ des Parameters"
 UiEditor.Problem.TargetGone: "Dieser Parameter steuert ein Widget, das nicht mehr existiert"
 UiEditor.Problem.TrackGone: "Die Animation `%{name}` ändert etwas, das dieses Widget nicht mehr hat oder das einen anderen Typ hat; diese Spur bewirkt nichts"
+UiEditor.Problem.NoPathToFollow: "Es folgt `%{name}`, aber kein Pfad in diesem Widget heißt so"
 UiEditor.Problem.NoAnimationNamed: "Widget %{path} hat keine Animation `%{name}`"
 UiEditor.Problem.AnimationIgnored: "Ein Skript spielt oder liest eine Animation, die das Widget nicht hat; sie wurde ignoriert."
 UiEditor.Problem.TargetNoProperty: "Dieser Parameter steuert `%{property}` auf %{name}, das diese Eigenschaft nicht hat"

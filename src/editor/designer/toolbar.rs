@@ -369,6 +369,18 @@ impl DesignerPanel {
         let selected = self.ctx.sel.read(cx).len();
         let notice = view.notice.clone();
         let screen = view.screen_size(widget);
+        let tip = self
+            .frame
+            .as_ref()
+            .filter(|frame| notice.is_none() && self.drawn_path(frame, cx).is_some())
+            .map(|_| {
+                let (command, alt) = if cfg!(target_os = "macos") {
+                    ("Cmd", "Option")
+                } else {
+                    ("Ctrl", "Alt")
+                };
+                rust_i18n::t!("UiEditor.Designer.PathTip", command = command, alt = alt).to_string()
+            });
 
         h_flex()
             .absolute()
@@ -398,6 +410,18 @@ impl DesignerPanel {
                         )
                     }),
             )
+            .children(tip.map(|tip| {
+                div()
+                    .px_2()
+                    .py_0p5()
+                    .rounded(px(6.0))
+                    .bg(theme.popover.opacity(0.9))
+                    .border_1()
+                    .border_color(theme.border)
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(tip)
+            }))
             .children(notice.map(|message| {
                 h_flex()
                     .gap_1p5()

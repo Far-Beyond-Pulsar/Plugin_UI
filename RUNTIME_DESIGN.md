@@ -46,6 +46,10 @@ shader, premultiplied alpha:
 - pieces of a ring (`KIND_ARC`): a track and the fill over it in one quad, flat or round
   ends. `widget_asset::arc` decides where they are, for the editor's outline and the
   shader alike
+- the line of a path (`KIND_PATH`): the box is cut into cells of 64 units, and each cell the
+  line touches is one quad that takes the distance to the nearest piece near it, so a
+  translucent line is even where it crosses itself. The points ride in the batch before the
+  cells (`KIND_POINTS`, eight to a row), and `widget_component::path` bins them
 - glyphs from the atlas, with outline and drop shadow
 - clipping per primitive (including a rounded clip), so clips never split batches
 - opacity and a 2D transform (translate, scale, rotation) per primitive

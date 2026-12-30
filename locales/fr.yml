@@ -7,6 +7,9 @@ UiEditor.Edit.Wrap: Envelopper
 UiEditor.Edit.Unwrap: Désenvelopper
 UiEditor.Edit.Move: Déplacer
 UiEditor.Edit.Resize: Redimensionner
+UiEditor.Edit.MovePoint: "Déplacer le point"
+UiEditor.Edit.AddPoint: "Ajouter un point"
+UiEditor.Edit.RemovePoint: "Supprimer le point"
 UiEditor.Edit.SendBackward: Reculer
 UiEditor.Edit.BringForward: Avancer
 UiEditor.Edit.Nudge: Décaler
@@ -93,6 +96,7 @@ UiEditor.Designer.Title: Concepteur
 UiEditor.Designer.MoveHere: Déplacer ici
 UiEditor.Designer.AddKind: Ajouter %{name}
 UiEditor.Designer.DragMove: Déplacer
+UiEditor.Designer.PathTip: "Faites glisser un point pour le déplacer, ou maintenez %{command} pour y courber le tracé. Double-cliquez sur la ligne pour ajouter un point, %{alt}+clic sur un point pour le supprimer."
 UiEditor.Designer.DragAdd: Ajouter
 UiEditor.Designer.NoIdYet: Ce widget n'a pas encore d'identifiant. Ouvrez-le une fois dans l'éditeur de widgets, puis faites-le glisser ici
 UiEditor.Designer.OnlyWidgetsAndImages: Seuls des widgets et des images peuvent être déposés ici
@@ -271,6 +275,8 @@ UiEditor.Problem.TooDeep: "L'arbre a %{depth} niveaux ; une imbrication profonde
 UiEditor.Problem.HoldsOne: "%{kind} contient un seul widget mais en a %{count}"
 UiEditor.Problem.HoldsNone: "%{kind} ne peut pas contenir de widgets"
 UiEditor.Problem.EmptyText: "Le texte est vide"
+UiEditor.Problem.BadPath: "Le tracé est illisible à partir du caractère %{at}, donc rien n'est dessiné"
+UiEditor.Problem.EmptyPath: "Le tracé n'a pas de ligne, donc rien n'est dessiné"
 UiEditor.Problem.NoImage: "Aucune image n'est choisie"
 UiEditor.Problem.NewerKind: "Créé par une version plus récente ; il est conservé mais ne peut pas être affiché"
 UiEditor.Problem.NoCanvasSize: "Il n'a pas de taille sur le canevas et est donc invisible"
@@ -280,6 +286,7 @@ UiEditor.Problem.ParameterNameShared: "Deux paramètres portent ce nom"
 UiEditor.Problem.BadDefault: "La valeur par défaut n'est pas valide pour le type du paramètre"
 UiEditor.Problem.TargetGone: "Ce paramètre pilote un widget qui n'existe plus"
 UiEditor.Problem.TrackGone: "L'animation `%{name}` modifie quelque chose que ce widget n'a plus ou d'un autre type ; cette piste n'a aucun effet"
+UiEditor.Problem.NoPathToFollow: "Il suit `%{name}`, mais aucun tracé de ce widget ne porte ce nom"
 UiEditor.Problem.NoAnimationNamed: "Le widget %{path} n'a pas d'animation `%{name}`"
 UiEditor.Problem.AnimationIgnored: "Un script joue ou lit une animation que le widget n'a pas ; elle a été ignorée."
 UiEditor.Problem.TargetNoProperty: "Ce paramètre pilote `%{property}` sur %{name}, qui n'a pas cette propriété"

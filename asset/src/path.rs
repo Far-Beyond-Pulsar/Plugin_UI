@@ -55,6 +55,22 @@ impl Contour {
     }
 }
 
+/// One of the points of an anchor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// The point itself.
+    At,
+    Before,
+    After,
+}
+
+/// An anchor of a path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AnchorId {
+    pub contour: usize,
+    pub anchor: usize,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Path {
     pub contours: Vec<Contour>,
@@ -344,6 +360,133 @@ impl Path {
     }
 }
 
+// ── Editing ────────────────────────────────────────────────────────────────
+
+impl Path {
+    pub fn anchor(&self, id: AnchorId) -> Option<&Anchor> {
+        self.contours.get(id.contour)?.anchors.get(id.anchor)
+    }
+
+    fn anchor_mut(&mut self, id: AnchorId) -> Option<&mut Anchor> {
+        self.contours
+            .get_mut(id.contour)?
+            .anchors
+            .get_mut(id.anchor)
+    }
+
+    pub fn anchors(&self) -> impl Iterator<Item = (AnchorId, &Anchor)> + '_ {
+        self.contours.iter().enumerate().flat_map(|(contour, c)| {
+            let anchors = c.anchors.iter().enumerate();
+            anchors.map(move |(anchor, a)| (AnchorId { contour, anchor }, a))
+        })
+    }
+
+    /// Move one point to `to`. An anchor takes its control points along. A control
+    /// point turns the other one with it where the path went straight through the
+    /// anchor, unless `alone`.
+    pub fn drag(&mut self, id: AnchorId, part: Part, to: Vec2, alone: bool) {
+        let Some(anchor) = self.anchor_mut(id) else {
+            return;
+        };
+        let at = anchor.at;
+        let (this, other) = match part {
+            Part::At => {
+                let by = to - at;
+                *anchor = Anchor {
+                    at: to,
+                    before: anchor.before + by,
+                    after: anchor.after + by,
+                };
+                return;
+            }
+            Part::Before => (&mut anchor.before, &mut anchor.after),
+            Part::After => (&mut anchor.after, &mut anchor.before),
+        };
+        let (was, across) = (distance(at, *this), distance(at, *other));
+        let (a, b) = (*this - at, *other - at);
+        // Opposite, within about a degree.
+        let smooth = was * across > 0.0 && a.x * b.x + a.y * b.y < -0.9998 * was * across;
+        *this = to;
+        let now = distance(at, to);
+        if smooth && !alone && now > 0.0 {
+            *other = at - (to - at) * (across / now);
+        }
+    }
+
+    /// Bend the path at an anchor: its control points to `to` and as far on the
+    /// other side.
+    pub fn bend(&mut self, id: AnchorId, to: Vec2) {
+        if let Some(anchor) = self.anchor_mut(id) {
+            anchor.after = to;
+            anchor.before = anchor.at * 2.0 - to;
+        }
+    }
+
+    /// Where the path comes nearest to `p`: the anchor the curve there starts
+    /// at, how far along that curve, and how far it is from `p`.
+    pub fn nearest(&self, p: Vec2) -> Option<(AnchorId, f32, f32)> {
+        let mut found: Option<(AnchorId, f32, f32)> = None;
+        for (contour, c) in self.contours.iter().enumerate() {
+            for (from, to) in c.curves() {
+                let curve = Curve::new(&c.anchors[from], &c.anchors[to]);
+                let (t, far) = curve.nearest(p);
+                if found.is_none_or(|(_, _, best)| far < best) {
+                    let anchor = from;
+                    found = Some((AnchorId { contour, anchor }, t, far));
+                }
+            }
+        }
+        found
+    }
+
+    /// Add an anchor `t` of the way along the curve that starts at `id`, which
+    /// keeps its shape. Gives the new anchor.
+    pub fn insert(&mut self, id: AnchorId, t: f32) -> Option<AnchorId> {
+        let contour = self.contours.get_mut(id.contour)?;
+        let (from, to) = contour.curves().find(|(from, _)| *from == id.anchor)?;
+        let curve = Curve::new(&contour.anchors[from], &contour.anchors[to]);
+        let straight = curve.is_straight();
+        let (first, last) = curve.split(t);
+        let added = if straight {
+            Anchor::corner(first.0[3])
+        } else {
+            contour.anchors[from].after = first.0[1];
+            contour.anchors[to].before = last.0[2];
+            Anchor {
+                at: first.0[3],
+                before: first.0[2],
+                after: last.0[1],
+            }
+        };
+        contour.anchors.insert(from + 1, added);
+        Some(AnchorId {
+            anchor: from + 1,
+            ..id
+        })
+    }
+
+    /// Take an anchor out. A contour of one point goes too, but never the last
+    /// line of the path: whether it was taken out.
+    pub fn remove(&mut self, id: AnchorId) -> bool {
+        let mut left = self.clone();
+        let Some(contour) = left.contours.get_mut(id.contour) else {
+            return false;
+        };
+        if id.anchor >= contour.anchors.len() {
+            return false;
+        }
+        contour.anchors.remove(id.anchor);
+        if contour.anchors.len() < 2 {
+            left.contours.remove(id.contour);
+        }
+        if left.is_empty() {
+            return false;
+        }
+        *self = left;
+        true
+    }
+}
+
 fn distance(a: Vec2, b: Vec2) -> f32 {
     (b.x - a.x).hypot(b.y - a.y)
 }
@@ -372,6 +515,29 @@ impl Curve {
         let (abc, bcd) = (between(ab, bc, t), between(bc, cd, t));
         let middle = between(abc, bcd, t);
         (Self([a, ab, abc, middle]), Self([middle, bcd, cd, d]))
+    }
+
+    /// How far along it the point nearest to `p` is, and how far that is from `p`.
+    fn nearest(&self, p: Vec2) -> (f32, f32) {
+        const STEPS: usize = 32;
+        let far = |t: f32| distance(self.at(t), p);
+        let mut best = (0.0, f32::INFINITY);
+        for i in 0..=STEPS {
+            let t = i as f32 / STEPS as f32;
+            if far(t) < best.1 {
+                best = (t, far(t));
+            }
+        }
+        let mut step = 0.5 / STEPS as f32;
+        while step > 1.0e-4 {
+            for t in [best.0 - step, best.0 + step] {
+                if (0.0..=1.0).contains(&t) && far(t) < best.1 {
+                    best = (t, far(t));
+                }
+            }
+            step *= 0.5;
+        }
+        best
     }
 
     fn is_straight(&self) -> bool {
@@ -508,8 +674,8 @@ impl Line {
             length: self.length,
         };
         // Going round a closed path, the two ends meet where it starts.
-        let round = ranges.first().is_some_and(|r| r.0 <= 0.0)
-            && ranges.last().is_some_and(|r| r.1 >= 1.0);
+        let round =
+            ranges.first().is_some_and(|r| r.0 <= 0.0) && ranges.last().is_some_and(|r| r.1 >= 1.0);
         for (from, to) in ranges {
             let (from, to) = (from * self.length, to * self.length);
             let mut open = false;
@@ -576,7 +742,10 @@ impl Line {
 /// The ranges of the length a trim leaves: from `start` to `end`, both 0 to 1 and
 /// in either order, moved along by `offset` and going round past the end.
 pub fn trim_ranges(start: f32, end: f32, offset: f32) -> Vec<(f32, f32)> {
-    let (low, high) = (start.min(end).clamp(0.0, 1.0), start.max(end).clamp(0.0, 1.0));
+    let (low, high) = (
+        start.min(end).clamp(0.0, 1.0),
+        start.max(end).clamp(0.0, 1.0),
+    );
     if high - low >= 1.0 {
         return vec![(0.0, 1.0)];
     }

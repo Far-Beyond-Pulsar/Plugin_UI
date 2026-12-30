@@ -924,9 +924,11 @@ const PATH: &[PropDef] = &[
         "Path",
         "Content",
         PropType::Path,
-        Def::T("M 0 0 L 100 0"),
+        Def::T("M 0 40 C 40 0 80 80 120 40"),
     )
-    .tip("SVG path data, as drawing programs copy it. Drag the points in the designer to change it"),
+    .tip(
+        "SVG path data, as drawing programs copy it. Drag the points in the designer to change it",
+    ),
     p(
         "fit",
         "Size",
@@ -935,7 +937,13 @@ const PATH: &[PropDef] = &[
         Def::S("none"),
     )
     .tip("Whether the drawing keeps its size or is scaled to the widget's box"),
-    p("color", "Color", "Style", PropType::Color, Def::S("#ffffff")),
+    p(
+        "color",
+        "Color",
+        "Style",
+        PropType::Color,
+        Def::S("#ffffff"),
+    ),
     p(
         "stroke_width",
         "Width",
@@ -981,13 +989,7 @@ const PATH: &[PropDef] = &[
         Def::S("#00000000"),
     )
     .optional(),
-    p(
-        "gradient_mid_at",
-        "Middle at",
-        "Style",
-        UNIT,
-        Def::F(0.5),
-    ),
+    p("gradient_mid_at", "Middle at", "Style", UNIT, Def::F(0.5)),
     p("trim_start", "Start", "Trim", UNIT, Def::F(0.0))
         .tip("Where along the path the line starts, from 0 to 1"),
     p("trim_end", "End", "Trim", UNIT, Def::F(1.0))

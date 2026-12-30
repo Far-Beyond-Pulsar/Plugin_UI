@@ -393,13 +393,37 @@ impl WidgetAsset {
         Ok(p.children.remove(at))
     }
 
+    /// Rename a widget, and what names it: the widgets that follow it, if it is a
+    /// path.
     pub fn rename(&mut self, id: NodeId, name: &str) -> Result<(), OpError> {
         let name = name.trim();
         if name.is_empty() {
             return Err(OpError::BadName);
         }
-        self.node_mut(id).ok_or(OpError::NotFound)?.name = name.to_string();
+        let node = self.node_mut(id).ok_or(OpError::NotFound)?;
+        let old = std::mem::replace(&mut node.name, name.to_string());
+        let is_path = node.kind == Kind::Path;
+        // Another path of that name is the one that is followed.
+        if is_path && !self.has_path(&old) {
+            fn follow(node: &mut Node, old: &str, name: &str) {
+                if node.view().text("follow_path") == old {
+                    node.set_prop("follow_path", name.into());
+                }
+                for child in &mut node.children {
+                    follow(child, old, name);
+                }
+            }
+            follow(&mut self.root, &old, name);
+        }
         Ok(())
+    }
+
+    /// Whether a path is called `name`.
+    pub fn has_path(&self, name: &str) -> bool {
+        let mut found = false;
+        self.root
+            .walk(&mut |n| found |= n.kind == Kind::Path && n.name == name);
+        found
     }
 
     // ── Parameters ─────────────────────────────────────────────────────────

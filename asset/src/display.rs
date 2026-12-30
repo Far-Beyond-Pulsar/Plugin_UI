@@ -1029,10 +1029,7 @@ fn paint_list(root: &ResolvedNode, key: &[NodeId], open: &OpenList, out: &mut Ve
     let Some(node) = path.last() else {
         return;
     };
-    let turned: Vec<_> = path
-        .iter()
-        .filter(|n| n.angle() != 0.0)
-        .collect();
+    let turned: Vec<_> = path.iter().filter(|n| n.angle() != 0.0).collect();
     for around in &turned {
         out.push(Cmd::PushRotation {
             degrees: around.angle(),

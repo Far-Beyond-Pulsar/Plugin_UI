@@ -7,6 +7,9 @@ UiEditor.Edit.Wrap: ラップ
 UiEditor.Edit.Unwrap: ラップ解除
 UiEditor.Edit.Move: 移動
 UiEditor.Edit.Resize: サイズ変更
+UiEditor.Edit.MovePoint: "ポイントを移動"
+UiEditor.Edit.AddPoint: "ポイントを追加"
+UiEditor.Edit.RemovePoint: "ポイントを削除"
 UiEditor.Edit.SendBackward: 背面へ移動
 UiEditor.Edit.BringForward: 前面へ移動
 UiEditor.Edit.Nudge: 微移動
@@ -93,6 +96,7 @@ UiEditor.Designer.Title: デザイナー
 UiEditor.Designer.MoveHere: ここへ移動
 UiEditor.Designer.AddKind: "%{name} を追加"
 UiEditor.Designer.DragMove: 移動
+UiEditor.Designer.PathTip: "ポイントをドラッグすると移動します。%{command} を押しながらドラッグするとパスを曲げられます。線をダブルクリックするとポイントを追加し、%{alt} を押しながらクリックすると削除します。"
 UiEditor.Designer.DragAdd: 追加
 UiEditor.Designer.NoIdYet: そのウィジェットにはまだIDがありません。一度ウィジェットエディターで開いてからドラッグしてください
 UiEditor.Designer.OnlyWidgetsAndImages: ここにドロップできるのはウィジェットと画像だけです
@@ -271,6 +275,8 @@ UiEditor.Problem.TooDeep: "ツリーの深さは %{depth} 階層です。深い�
 UiEditor.Problem.HoldsOne: "%{kind} はウィジェットを 1 つしか持てませんが、%{count} 個あります"
 UiEditor.Problem.HoldsNone: "%{kind} はウィジェットを持てません"
 UiEditor.Problem.EmptyText: "テキストが空です"
+UiEditor.Problem.BadPath: "パスは %{at} 文字目以降を読み取れないため、何も描画されません"
+UiEditor.Problem.EmptyPath: "パスに線がないため、何も描画されません"
 UiEditor.Problem.NoImage: "画像が選択されていません"
 UiEditor.Problem.NewerKind: "新しいバージョンで作成されたため、保持されますが表示できません"
 UiEditor.Problem.NoCanvasSize: "キャンバス上のサイズがないため表示されません"
@@ -280,6 +286,7 @@ UiEditor.Problem.ParameterNameShared: "2 つのパラメーターがこの名前
 UiEditor.Problem.BadDefault: "既定値がパラメーターの型に対して無効です"
 UiEditor.Problem.TargetGone: "このパラメーターは存在しないウィジェットを操作しています"
 UiEditor.Problem.TrackGone: "アニメーション `%{name}` は、このウィジェットにもう存在しないもの、または型の異なるものを変更しています。そのトラックは何もしません"
+UiEditor.Problem.NoPathToFollow: "`%{name}` に沿うよう設定されていますが、このウィジェットにその名前のパスはありません"
 UiEditor.Problem.NoAnimationNamed: "ウィジェット %{path} にアニメーション `%{name}` はありません"
 UiEditor.Problem.AnimationIgnored: "スクリプトがウィジェットに存在しないアニメーションを再生または読み取ろうとしたため、無視されました。"
 UiEditor.Problem.TargetNoProperty: "このパラメーターは %{name} の `%{property}` を操作していますが、そのプロパティはありません"

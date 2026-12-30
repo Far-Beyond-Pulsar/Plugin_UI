@@ -10,6 +10,7 @@ use crate::display::{fit_image, Cmd, Fill, Justify, PlaceholderKind};
 use crate::model::{Color, Rect, Vec2};
 
 use super::metrics::paint_text;
+use super::stroke::Stroke;
 
 /// An image of the project, read through the project's filesystem. GPUI's own
 /// path loader reads this machine's disk, where a remote project has no files.
@@ -89,7 +90,7 @@ fn corners(r: [f32; 4], k: f32) -> Corners<Pixels> {
     }
 }
 
-fn background(fill: Fill) -> Background {
+pub(super) fn background(fill: Fill) -> Background {
     match fill {
         Fill::Solid(c) => hsla(c).into(),
         Fill::Gradient { angle, from, to } => linear_gradient(
@@ -107,6 +108,13 @@ fn background(fill: Fill) -> Background {
             linear_color_stop(hsla(to), 1.0),
         ),
     }
+}
+
+/// A filled circle `width` across.
+pub(super) fn dot(window: &mut Window, at: Point<Pixels>, width: f32, color: Hsla) {
+    let half = px(width * 0.5);
+    let bounds = Bounds::new(point(at.x - half, at.y - half), size(px(width), px(width)));
+    window.paint_quad(fill(bounds, color).corner_radii(half));
 }
 
 /// Everything a painter needs besides the commands.
@@ -306,6 +314,21 @@ impl Painter<'_> {
                     }
                 }
             }
+            Cmd::Path {
+                path,
+                width,
+                round,
+                trim,
+                fill,
+                rect: _,
+            } => Stroke {
+                path,
+                width: *width,
+                round: *round,
+                trim,
+                fill,
+            }
+            .paint(&self.surface, window),
             Cmd::Placeholder { rect, label, kind } => {
                 let color = if *kind == PlaceholderKind::Problem {
                     self.problem

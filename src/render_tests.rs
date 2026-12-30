@@ -580,3 +580,178 @@ fn the_timeline_draws_drags_and_plays(cx: &mut TestAppContext) {
         assert!(!e.ctx.motion.read(cx).clock.playing);
     });
 }
+
+/// Drag with the left button from one widget position to another, given in the
+/// designer's own space.
+fn drag(
+    editor: &gpui::Entity<WidgetEditor>,
+    from: Vec2,
+    to: Vec2,
+    modifiers: Modifiers,
+    cx: &mut VisualTestContext,
+) {
+    let (from, to) = (window_point(editor, from, cx), window_point(editor, to, cx));
+    cx.simulate_mouse_down(from, MouseButton::Left, modifiers);
+    draw(cx);
+    let half = point((from.x + to.x) * 0.5, (from.y + to.y) * 0.5);
+    for at in [half, to] {
+        cx.simulate_mouse_move(at, MouseButton::Left, modifiers);
+        draw(cx);
+    }
+    cx.simulate_mouse_up(to, MouseButton::Left, modifiers);
+    draw(cx);
+}
+
+fn window_point(
+    editor: &gpui::Entity<WidgetEditor>,
+    p: Vec2,
+    cx: &mut VisualTestContext,
+) -> gpui::Point<gpui::Pixels> {
+    let designer = editor.read_with(cx, |e, _| e.designer.clone());
+    let origin = designer.read_with(cx, |d, _| d.bounds.get().origin);
+    let canvas = editor.read_with(cx, |e, cx| e.ctx.view.read(cx).to_canvas(p));
+    point(origin.x + px(canvas.x), origin.y + px(canvas.y))
+}
+
+#[gpui::test]
+fn the_points_of_a_path_are_edited_on_the_canvas(cx: &mut TestAppContext) {
+    use crate::path::{AnchorId, Path};
+    cx.update(ui::init);
+    let mut w = WidgetAsset::new();
+    let root = w.root.id;
+    let mut line = w.new_node(Kind::Path);
+    line.set_prop("path", serde_json::json!("M 0 0 L 200 0 L 200 200"));
+    let id = line.id;
+    w.add(root, None, line).unwrap();
+    let offsets = serde_json::json!([800.0, 400.0, 200.0, 200.0]);
+    let node = w.node_mut(id).unwrap();
+    node.set_slot(SlotKind::Canvas, "offsets", offsets);
+    let file = temp_file("path.widget", &w.to_text());
+    let (editor, cx) = cx.add_window_view(|window, cx| WidgetEditor::new(file, None, window, cx));
+    draw(cx);
+    let ctx = editor.read_with(cx, |e, _| e.ctx.clone());
+    cx.update(|_, cx| {
+        ctx.view.update(cx, |v, _| v.snap = false);
+        ctx.select(vec![id], cx);
+    });
+    draw(cx);
+    let written = |cx: &mut VisualTestContext| {
+        editor.read_with(cx, |e, cx| {
+            e.ctx.widget(cx).node(id).unwrap().view().text("path")
+        })
+    };
+    // Where an anchor is on the canvas of the widget.
+    let shown = |anchor: usize, cx: &mut VisualTestContext| {
+        let frame = editor.read_with(cx, |e, cx| e.designer.read(cx).frame.clone());
+        let mut at = None;
+        frame.unwrap().tree.walk(&mut |n| {
+            if n.owner == id {
+                let id = AnchorId { contour: 0, anchor };
+                at = crate::path::placed(n).anchor(id).map(|a| a.at);
+            }
+        });
+        at.unwrap()
+    };
+    let near = |a: Vec2, b: Vec2| (a.x - b.x).abs() < 1.0 && (a.y - b.y).abs() < 1.0;
+    let undo = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| ctx.doc.update(cx, |d, cx| d.undo(cx)));
+        draw(cx);
+    };
+    let start = written(cx);
+
+    // An anchor on the corner of the box moves; the widget is not resized.
+    drag(
+        &editor,
+        Vec2::new(800.0, 400.0),
+        Vec2::new(740.0, 360.0),
+        Modifiers::none(),
+        cx,
+    );
+    assert!(
+        near(shown(0, cx), Vec2::new(740.0, 360.0)),
+        "{}",
+        written(cx)
+    );
+    assert!(near(shown(1, cx), Vec2::new(1000.0, 400.0)));
+    undo(cx);
+    assert_eq!(written(cx), start, "one step");
+
+    // The command key bends the path there.
+    let secondary = Modifiers::secondary_key();
+    drag(
+        &editor,
+        Vec2::new(1000.0, 400.0),
+        Vec2::new(1000.0, 480.0),
+        secondary,
+        cx,
+    );
+    assert!(written(cx).contains('C'), "{}", written(cx));
+    // Its control point is there to drag, and Escape gives the drag up.
+    let bent = written(cx);
+    let handle = window_point(&editor, Vec2::new(1000.0, 480.0), cx);
+    cx.simulate_mouse_down(handle, MouseButton::Left, Modifiers::none());
+    let away = point(handle.x + px(40.0), handle.y);
+    cx.simulate_mouse_move(away, MouseButton::Left, Modifiers::none());
+    draw(cx);
+    assert_ne!(written(cx), bent);
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    assert_eq!(written(cx), bent);
+    cx.simulate_mouse_up(away, MouseButton::Left, Modifiers::none());
+    undo(cx);
+    assert_eq!(written(cx), start);
+
+    // A double click adds a point, which Delete takes out again.
+    let position = window_point(&editor, Vec2::new(900.0, 400.0), cx);
+    cx.simulate_event(gpui::MouseDownEvent {
+        position,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_mouse_up(position, MouseButton::Left, Modifiers::none());
+    draw(cx);
+    let anchors = |cx: &mut VisualTestContext| {
+        let path = Path::parse(&written(cx)).unwrap();
+        path.contours[0].anchors.len()
+    };
+    assert_eq!(anchors(cx), 4);
+    cx.simulate_keystrokes("delete");
+    draw(cx);
+    assert_eq!(written(cx), start);
+    // An Alt click takes one out too, down to a line of two points.
+    for _ in 0..2 {
+        let first = shown(0, cx);
+        let at = window_point(&editor, first, cx);
+        cx.simulate_click(at, Modifiers::alt());
+        draw(cx);
+    }
+    assert_eq!(anchors(cx), 2);
+    undo(cx);
+    assert_eq!(written(cx), start);
+
+    // A drawing that fills its box takes the box along: the rest stays put.
+    cx.update(|_, cx| {
+        ctx.set_prop("fit", serde_json::json!("fill"), cx);
+        ctx.doc.update(cx, |d, cx| {
+            d.edit("UiEditor.Edit.Resize", None, cx, |w| {
+                let wide = serde_json::json!([800.0, 400.0, 400.0, 200.0]);
+                let node = w.node_mut(id).unwrap();
+                node.set_slot(SlotKind::Canvas, "offsets", wide);
+            })
+        });
+    });
+    draw(cx);
+    let (corner, end) = (shown(1, cx), shown(2, cx));
+    assert!(near(corner, Vec2::new(1200.0, 400.0)));
+    drag(
+        &editor,
+        Vec2::new(800.0, 400.0),
+        Vec2::new(700.0, 350.0),
+        Modifiers::none(),
+        cx,
+    );
+    assert!(near(shown(0, cx), Vec2::new(700.0, 350.0)));
+    assert!(near(shown(1, cx), corner) && near(shown(2, cx), end));
+}

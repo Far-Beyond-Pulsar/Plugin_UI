@@ -34,7 +34,9 @@ pub(crate) fn push(line: &Line, width: f32, like: UiPrimitive, out: &mut Vec<UiP
     };
     let first = out.len();
     for points in line.points.chunks(api::POINTS_PER_ROW) {
-        out.push(api::points_row(points.iter().map(|p| row_of(p, line.length))));
+        out.push(api::points_row(
+            points.iter().map(|p| row_of(p, line.length)),
+        ));
     }
 
     let mut size = CELL.max((width * 2.0).log2().ceil().exp2());
@@ -211,9 +213,8 @@ mod tests {
             for side in [-12.5, 0.0, 12.5] {
                 let x = 10.0 + dx * t - dy / long * side;
                 let y = 10.0 + dy * t + dx / long * side;
-                let within = |r: &&[f32; 4]| {
-                    x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]
-                };
+                let within =
+                    |r: &&[f32; 4]| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
                 assert_eq!(all.iter().filter(within).count(), 1, "{x} {y}");
             }
         }

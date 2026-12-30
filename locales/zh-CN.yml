@@ -7,6 +7,9 @@ UiEditor.Edit.Wrap: 包裹
 UiEditor.Edit.Unwrap: 解除包裹
 UiEditor.Edit.Move: 移动
 UiEditor.Edit.Resize: 调整大小
+UiEditor.Edit.MovePoint: "移动点"
+UiEditor.Edit.AddPoint: "添加点"
+UiEditor.Edit.RemovePoint: "删除点"
 UiEditor.Edit.SendBackward: 下移一层
 UiEditor.Edit.BringForward: 上移一层
 UiEditor.Edit.Nudge: 微移
@@ -93,6 +96,7 @@ UiEditor.Designer.Title: 设计器
 UiEditor.Designer.MoveHere: 移动到此处
 UiEditor.Designer.AddKind: 添加 %{name}
 UiEditor.Designer.DragMove: 移动
+UiEditor.Designer.PathTip: "拖动点可移动它，按住 %{command} 拖动可在该处弯曲路径。双击线条可添加点，按住 %{alt} 单击点可将其删除。"
 UiEditor.Designer.DragAdd: 添加
 UiEditor.Designer.NoIdYet: 该控件还没有 ID。请先在控件编辑器中打开一次，再拖入
 UiEditor.Designer.OnlyWidgetsAndImages: 此处只能放入控件和图像
@@ -271,6 +275,8 @@ UiEditor.Problem.TooDeep: "树深达 %{depth} 层；嵌套过深会拖慢布局"
 UiEditor.Problem.HoldsOne: "%{kind} 只能容纳一个控件，实际有 %{count} 个"
 UiEditor.Problem.HoldsNone: "%{kind} 不能容纳控件"
 UiEditor.Problem.EmptyText: "文本为空"
+UiEditor.Problem.BadPath: "从第 %{at} 个字符起无法读取路径，因此不会绘制任何内容"
+UiEditor.Problem.EmptyPath: "路径没有线条，因此不会绘制任何内容"
 UiEditor.Problem.NoImage: "未选择图像"
 UiEditor.Problem.NewerKind: "由更新版本创建；会保留但无法显示"
 UiEditor.Problem.NoCanvasSize: "它在画布上没有尺寸，因此不可见"
@@ -280,6 +286,7 @@ UiEditor.Problem.ParameterNameShared: "两个参数使用此名称"
 UiEditor.Problem.BadDefault: "默认值对参数类型无效"
 UiEditor.Problem.TargetGone: "此参数驱动的控件已不存在"
 UiEditor.Problem.TrackGone: "动画 `%{name}` 更改了此控件已不存在或类型不同的内容；该轨道不起作用"
+UiEditor.Problem.NoPathToFollow: "它沿 `%{name}` 移动，但此控件中没有该名称的路径"
 UiEditor.Problem.NoAnimationNamed: "控件 %{path} 没有动画 `%{name}`"
 UiEditor.Problem.AnimationIgnored: "脚本播放或读取了控件没有的动画；已忽略。"
 UiEditor.Problem.TargetNoProperty: "此参数驱动 %{name} 上的 `%{property}`，但它没有该属性"

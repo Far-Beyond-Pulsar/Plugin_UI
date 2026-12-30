@@ -11,6 +11,7 @@ use super::node::{Arg, Node};
 use super::schema::{Children, Kind, SlotKind};
 use super::widget::WidgetAsset;
 use super::{Issue, Severity};
+use crate::path::{BadPath, Path};
 
 /// Where other widgets come from: the project's library in the editor, a
 /// loaded set in tests or at runtime.
@@ -259,6 +260,23 @@ impl WidgetAsset {
                         .on(node.id),
                     );
                 }
+                Kind::Path => {
+                    let written = node.view().text("path");
+                    let problem = match Path::parse(&written) {
+                        Err(BadPath(at)) => Some(Message::new(
+                            "UiEditor.Problem.BadPath",
+                            "The path can't be read from character %{at} on, so nothing is drawn",
+                        )
+                        .with("at", written.get(..at).unwrap_or(&written).chars().count() + 1)),
+                        Ok(path) => path.is_empty().then(|| Message::new(
+                            "UiEditor.Problem.EmptyPath",
+                            "The path has no line, so nothing is drawn",
+                        )),
+                    };
+                    issues.extend(problem.map(|text| {
+                        Issue::new(Severity::Warning, node.name.clone(), text).on(node.id)
+                    }));
+                }
                 Kind::Unknown => {
                     issues.push(
                         Issue::new(
@@ -303,6 +321,23 @@ impl WidgetAsset {
             }
         }
         visit(&self.root, None, issues);
+        self.root.walk(&mut |n| {
+            let path = n.view().text("follow_path");
+            if !path.is_empty() && !self.has_path(&path) {
+                issues.push(
+                    Issue::new(
+                        Severity::Warning,
+                        n.name.clone(),
+                        Message::new(
+                            "UiEditor.Problem.NoPathToFollow",
+                            "It follows `%{name}`, but no path in this widget is called that",
+                        )
+                        .with("name", &path),
+                    )
+                    .on(n.id),
+                );
+            }
+        });
     }
 
     fn check_parameters(&self, issues: &mut Vec<Issue<WidgetFix>>) {

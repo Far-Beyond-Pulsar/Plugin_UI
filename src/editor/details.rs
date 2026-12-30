@@ -1448,6 +1448,7 @@ fn default_for_optional(ty: &PropType) -> Json {
         PropType::Color => json!("#ffffff"),
         PropType::Bool => json!(true),
         PropType::Int { .. } => json!(0),
+        PropType::Text { .. } | PropType::Path => json!(""),
         _ => json!(0),
     }
 }
