@@ -378,7 +378,13 @@ pub fn settle(scene: &mut WidgetScene, ui_mode: bool) -> Vec<Raised> {
             Some(_) => scene.focus_request = Some((widget, request)),
         }
     }
-    if ui_mode && focused(scene).is_none() && scene.focus_request.is_none() {
+    // A request for a widget the game shows, not laid out yet, is waited for;
+    // one for a widget it does not show holds nothing up.
+    let waiting = scene
+        .focus_request
+        .as_ref()
+        .is_some_and(|(widget, _)| scene.instances.get(widget).is_some_and(|i| i.is_shown()));
+    if ui_mode && focused(scene).is_none() && !waiting {
         let first = initial(scene, true);
         focus(scene, first, &mut raised);
     }
