@@ -141,6 +141,20 @@ fn right_to_left_lines_start_where_their_box_does() {
     }
 }
 
+/// Numbers read left to right within a right-to-left line, also where they
+/// start it, on one line or wrapped.
+#[test]
+fn a_number_that_starts_a_right_to_left_line_is_drawn() {
+    let system = text("ar");
+    for (line, letters) in [("3 قوارب", 7), ("٣ قوارب", 7), ("12 קבצים", 8)] {
+        let mut asked = request(line, "regular");
+        let single = system.shape(&asked);
+        assert_eq!(single.glyphs.len(), letters, "{line}");
+        asked.wrap_width = Some(1000.0);
+        assert_eq!(system.shape(&asked).size.x, single.size.x, "{line}");
+    }
+}
+
 #[test]
 fn both_forms_of_glyph_image_are_made() {
     let system = text("ja");
