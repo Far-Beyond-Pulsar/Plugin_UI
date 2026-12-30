@@ -436,7 +436,7 @@ pub fn stamp_file(path: &Path) -> Result<WidgetId, String> {
     if !widget.stamp() {
         return Ok(widget.id);
     }
-    engine_fs::virtual_fs::write_file(path, widget.to_text().as_bytes())
+    engine_fs::virtual_fs::save_file(path, widget.to_text().as_bytes())
         .map_err(|e| e.to_string())?;
     Ok(widget.id)
 }

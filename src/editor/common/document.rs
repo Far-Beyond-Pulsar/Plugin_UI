@@ -514,7 +514,7 @@ impl<A: Asset> Document<A> {
             cx,
             path,
             move |path| {
-                engine_fs::virtual_fs::write_file(path, text.as_bytes())
+                engine_fs::virtual_fs::save_file(path, text.as_bytes())
                     .map_err(|error| error.to_string())
             },
             move |doc, result, cx| doc.saved(&written, result, cx),
@@ -579,7 +579,7 @@ fn read_file<A: Asset>(path: &Path) -> FileRead<A> {
                 // disk before anything can refer to it.
                 if asset.stamp() {
                     if let Err(error) =
-                        engine_fs::virtual_fs::write_file(path, asset.to_text().as_bytes())
+                        engine_fs::virtual_fs::save_file(path, asset.to_text().as_bytes())
                     {
                         tracing::error!(
                             "couldn't write the new id into {}: {error}",
