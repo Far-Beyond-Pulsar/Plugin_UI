@@ -604,23 +604,26 @@ fn a_track_moves_the_letters_one_after_another(cx: &mut TestAppContext) {
         let widget = e.ctx.widget(cx);
         assert_eq!(targets.len(), 3);
         assert!(targets.iter().all(|t| widget.parts_of(t).len() == 3));
-        assert!(widget.parts_of(&e.ctx.selected_props("font_size", cx)[0]).is_empty());
+        assert!(widget
+            .parts_of(&e.ctx.selected_props("font_size", cx)[0])
+            .is_empty());
         made
     });
     assert_ne!(title, button);
     draw(cx);
     for part in [Part::Letter, Part::Word, Part::Line] {
         editor.update(cx, |e, cx| {
-            e.ctx.edit_animation("UiEditor.Edit.TrackParts", None, cx, |a| {
-                for track in &mut a.tracks {
-                    track.each = Some(Each {
-                        part,
-                        delay: 4_800,
-                        order: Order::Random,
-                        spread: true,
-                    });
-                }
-            });
+            e.ctx
+                .edit_animation("UiEditor.Edit.TrackParts", None, cx, |a| {
+                    for track in &mut a.tracks {
+                        track.each = Some(Each {
+                            part,
+                            delay: 4_800,
+                            order: Order::Random,
+                            spread: true,
+                        });
+                    }
+                });
             // One track's keys, as a click on its name selects them: the bar
             // then has its parts.
             let keys = &e.ctx.widget(cx).animations[0].tracks[0].keys;
@@ -720,6 +723,25 @@ fn the_points_of_a_path_are_edited_on_the_canvas(cx: &mut TestAppContext) {
         draw(cx);
     };
     let start = written(cx);
+
+    // The whole line shows under the points where only a part of it is drawn.
+    let pieces = |cx: &mut VisualTestContext| {
+        editor.read_with(cx, |e, cx| {
+            let designer = e.designer.read(cx);
+            let frame = designer.frame.as_ref().unwrap();
+            designer
+                .drawn_path(frame, cx)
+                .unwrap()
+                .marks(None)
+                .line
+                .len()
+        })
+    };
+    assert_eq!(pieces(cx), 0);
+    cx.update(|_, cx| ctx.set_prop("trim_end", serde_json::json!(0.25), cx));
+    draw(cx);
+    assert_eq!(pieces(cx), 2);
+    undo(cx);
 
     // An anchor on the corner of the box moves; the widget is not resized.
     drag(

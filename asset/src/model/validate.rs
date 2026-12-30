@@ -456,7 +456,12 @@ impl WidgetAsset {
     }
 
     /// Whether the last part of a widget that `track` moves gets to its last key.
-    fn check_parts(&self, animation: &Animation, track: &Track, issues: &mut Vec<Issue<WidgetFix>>) {
+    fn check_parts(
+        &self,
+        animation: &Animation,
+        track: &Track,
+        issues: &mut Vec<Issue<WidgetFix>>,
+    ) {
         let (Some(each), Some(last)) = (track.each, track.keys.last()) else {
             return;
         };

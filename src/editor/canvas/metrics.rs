@@ -117,7 +117,16 @@ pub fn paint_text(
     };
     let line_height = px(size * line_height);
     if let Some(moving) = moving.filter(|(moving, _)| !moving.parts.is_empty()) {
-        return paint_parts(window, bounds, text, &lines, line_height, color, align, moving);
+        return paint_parts(
+            window,
+            bounds,
+            text,
+            &lines,
+            line_height,
+            color,
+            align,
+            moving,
+        );
     }
     let mut origin = bounds.origin;
     for line in &lines {

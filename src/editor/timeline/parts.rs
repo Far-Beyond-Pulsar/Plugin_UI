@@ -153,7 +153,11 @@ fn parts_menu(
             spread: false,
         });
         let on = now.is_some_and(|each| each.part == part);
-        menu = menu.item(item(part_label(Some(part)), on, Some(Each { part, ..each })));
+        menu = menu.item(item(
+            part_label(Some(part)),
+            on,
+            Some(Each { part, ..each }),
+        ));
     }
     let Some(now) = now else {
         return menu;

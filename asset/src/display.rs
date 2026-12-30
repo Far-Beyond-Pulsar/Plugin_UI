@@ -786,7 +786,7 @@ fn paint_check_box(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mu
         font: "sans".into(),
         spacing: 0.0,
         outline: None,
-            moving: MovingText::default(),
+        moving: MovingText::default(),
     });
 }
 

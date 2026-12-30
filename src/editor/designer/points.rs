@@ -34,6 +34,8 @@ pub(crate) struct Drawn {
     /// From the path's units to layout space and the rectangle of the parent,
     /// where the box is kept around the drawing.
     fitted: Option<(Affine, Rect)>,
+    /// Its line is drawn in part, or without a width.
+    hidden: bool,
 }
 
 /// What a drag does with a point.
@@ -63,6 +65,8 @@ pub struct PointMarks {
     pub anchors: Vec<(Vec2, bool)>,
     /// The control points of the active one, each with the anchor it belongs to.
     pub controls: Vec<(Vec2, Vec2)>,
+    /// The whole line in straight pieces, where only a part of it is drawn.
+    pub line: Vec<(Vec2, Vec2)>,
 }
 
 impl Drawn {
@@ -109,6 +113,12 @@ impl Drawn {
                     .extend(self.path.anchor(id).map(|a| (at, self.place.apply(a.at)))),
             }
         }
+        if self.hidden {
+            let line = self.path.flatten(0.5);
+            let pieces = line.pieces();
+            let place = |at| self.place.apply(at);
+            marks.line = pieces.map(|(a, b)| (place(a.at), place(b.at))).collect();
+        }
         marks
     }
 }
@@ -128,7 +138,7 @@ fn restore(widget: &mut WidgetAsset, g: &PointGesture) {
 impl DesignerPanel {
     /// The path being edited: that of the only selected widget, unless it is
     /// locked or a parameter gives it.
-    pub(super) fn drawn_path(&self, frame: &Frame, cx: &App) -> Option<Drawn> {
+    pub(crate) fn drawn_path(&self, frame: &Frame, cx: &App) -> Option<Drawn> {
         let sel = self.ctx.sel.read(cx);
         let id = sel.primary().filter(|_| sel.len() == 1)?;
         let widget = self.ctx.widget(cx);
@@ -152,8 +162,11 @@ impl DesignerPanel {
             .parent_of(id)
             .filter(|_| how != "none" && widget.slot_kind_of(id) == SlotKind::Canvas)
             .and_then(|p| frame.layout.get(&p).copied());
+        let v = shown.view();
+        let whole = v.f32("trim_start") <= 0.0 && v.f32("trim_end") >= 1.0;
         Some(Drawn {
             id,
+            hidden: !whole || v.f32("stroke_width") <= 0.0,
             place: path::placement(shown, &path),
             fitted: parent.map(|p| (path::fit(&path, &how, shown.rect), p)),
             path,

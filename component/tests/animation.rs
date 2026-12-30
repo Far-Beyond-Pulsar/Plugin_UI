@@ -438,7 +438,10 @@ fn letters_fly_in_one_after_another_without_a_layout() {
     assert_eq!(game.shown(title, "translate"), json!([0.0, 0.0]));
     game.tick(1.0);
     for (now, rest) in tops(&game).iter().zip(&rest) {
-        assert!((now - rest).abs() < 0.01, "every letter ends where it stands");
+        assert!(
+            (now - rest).abs() < 0.01,
+            "every letter ends where it stands"
+        );
     }
     let after = game.stats();
     assert_eq!(after.layouts, before.layouts, "letters lay nothing out");
@@ -502,10 +505,12 @@ fn a_number_counts_up_in_the_text() {
     game.tick(0.5);
     let scene = game.runtime.lock();
     let mut said = String::new();
-    scene.screen_views[&VIEW].items[&game.entity].tree.walk(&mut |n| {
-        if n.key.last() == Some(&score) {
-            said = widget_asset::display::shown_text(&n.view());
-        }
-    });
+    scene.screen_views[&VIEW].items[&game.entity]
+        .tree
+        .walk(&mut |n| {
+            if n.key.last() == Some(&score) {
+                said = widget_asset::display::shown_text(&n.view());
+            }
+        });
     assert_eq!(said, "Score 2,500");
 }

@@ -18,8 +18,8 @@ use crate::model::geom::{Affine, Rect, Vec2};
 use crate::model::node::{Arg, Props};
 use crate::model::schema::{Kind, PropDef, SlotKind};
 use crate::model::validate::WidgetSource;
-use crate::parts::{Moving, Part};
 use crate::model::{NodeId, ParamId, WidgetAsset, WidgetId};
+use crate::parts::{Moving, Part};
 
 /// How deep instances can nest before resolving stops (a guard against a
 /// pathological library; real cycles are caught separately).

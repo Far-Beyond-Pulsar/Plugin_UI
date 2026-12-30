@@ -456,6 +456,10 @@ fn paint_points(window: &mut Window, surface: &Surface, points: &PointMarks, col
             border_style: BorderStyle::Solid,
         });
     };
+    for (from, to) in &points.line {
+        let (from, to) = (surface.point(*from), surface.point(*to));
+        line(window, from, to, 1.0, colors.warning.opacity(0.5));
+    }
     for (at, anchor) in &points.controls {
         line(
             window,

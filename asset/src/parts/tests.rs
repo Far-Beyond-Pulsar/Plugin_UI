@@ -53,7 +53,13 @@ fn moved(
 }
 
 fn title(prop: &str, keys: [Json; 2], part: Part) -> (WidgetAsset, NodeId, AnimationId) {
-    moved(Kind::Text, json!({"text": "Play now"}), prop, keys, Some(part))
+    moved(
+        Kind::Text,
+        json!({"text": "Play now"}),
+        prop,
+        keys,
+        Some(part),
+    )
 }
 
 fn found(tree: &ResolvedNode, id: NodeId) -> &ResolvedNode {
@@ -113,17 +119,26 @@ fn a_shared_delay_takes_as_long_for_any_text() {
 #[test]
 fn a_text_is_cut_into_letters_and_words_in_any_language() {
     let cut = |text: &'static str, part| -> Vec<&str> {
-        split(text, part, &[]).into_iter().map(|r| &text[r]).collect()
+        split(text, part, &[])
+            .into_iter()
+            .map(|r| &text[r])
+            .collect()
     };
     // An accent of its own and a joined emoji are one letter each.
     assert_eq!(
         cut("e\u{301}a 👩\u{200d}🚀", Part::Letter),
         ["e\u{301}", "a", "👩\u{200d}🚀"]
     );
-    assert_eq!(cut("Don't stop, \"now\"!", Part::Word), ["Don't", "stop,", "\"now\"!"]);
+    assert_eq!(
+        cut("Don't stop, \"now\"!", Part::Word),
+        ["Don't", "stop,", "\"now\"!"]
+    );
     assert_eq!(cut("a\nb", Part::Word), ["a", "b"]);
     let chinese = cut("开始游戏。", Part::Word);
-    assert!(chinese.len() > 1 && chinese.concat() == "开始游戏。", "{chinese:?}");
+    assert!(
+        chinese.len() > 1 && chinese.concat() == "开始游戏。",
+        "{chinese:?}"
+    );
 }
 
 #[test]
@@ -171,8 +186,13 @@ fn the_whole_text_keeps_its_own_value_while_its_letters_move() {
 #[test]
 fn children_take_turns_and_a_collapsed_one_has_none() {
     let keys = [json!(0.0), json!(1.0)];
-    let (mut w, stack, show) =
-        moved(Kind::VerticalBox, json!({}), "opacity", keys, Some(Part::Child));
+    let (mut w, stack, show) = moved(
+        Kind::VerticalBox,
+        json!({}),
+        "opacity",
+        keys,
+        Some(Part::Child),
+    );
     let mut rows = Vec::new();
     for visibility in ["visible", "collapsed", "visible"] {
         let mut row = w.new_node(Kind::Text);
@@ -191,9 +211,7 @@ fn children_take_turns_and_a_collapsed_one_has_none() {
 #[test]
 fn only_a_file_that_moves_parts_needs_this_build() {
     let keys = || [json!(0.0), json!(1.0)];
-    let format = |w: &WidgetAsset| {
-        w.to_json()["format"].as_u64().unwrap()
-    };
+    let format = |w: &WidgetAsset| w.to_json()["format"].as_u64().unwrap();
     let (whole, ..) = moved(Kind::Text, json!({}), "opacity", keys(), None);
     assert_eq!(format(&whole), 2);
     let (w, ..) = title("opacity", keys(), Part::Word);
@@ -212,7 +230,9 @@ fn an_animation_too_short_for_its_last_part_is_reported_and_made_longer() {
         let ends = "ends before the last";
         issues.into_iter().find(|i| i.message.contains(ends))
     };
-    let fix = cut(&w).and_then(|issue| issue.fix).expect("it can be fixed");
+    let fix = cut(&w)
+        .and_then(|issue| issue.fix)
+        .expect("it can be fixed");
     w.apply_fix(&fix);
     // Seven letters, so the last goes six tenths later.
     assert_eq!(w.animation(show).unwrap().duration, S + 6 * (S / 10));
@@ -239,6 +259,9 @@ fn a_number_is_written_as_the_text_asks() {
         written(json!({"number": -1234.56, "decimals": 1, "number_format": "period"})),
         "-1.234,6"
     );
-    assert_eq!(written(json!({"number": 100, "number_format": "comma"})), "100");
+    assert_eq!(
+        written(json!({"number": 100, "number_format": "comma"})),
+        "100"
+    );
     assert_eq!(written(json!({"number": -0.2})), "0");
 }

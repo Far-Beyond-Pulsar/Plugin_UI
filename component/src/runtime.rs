@@ -1256,12 +1256,10 @@ fn bind(asset: &WidgetAsset, playbacks: &[Playback], tree: &ResolvedNode) -> Vec
                 (TrackTarget::Param { param }, _) => asset
                     .parameter(*param)
                     .map(|p| BoundTo::Param(*param, p.class)),
-                (TrackTarget::Prop { node, .. }, Some(ty)) => {
-                    way(*node).map(|w| match moving {
-                        Some(moving) => BoundTo::Parts(w, moving),
-                        None => BoundTo::Prop(w, ty),
-                    })
-                }
+                (TrackTarget::Prop { node, .. }, Some(ty)) => way(*node).map(|w| match moving {
+                    Some(moving) => BoundTo::Parts(w, moving),
+                    None => BoundTo::Prop(w, ty),
+                }),
                 (TrackTarget::Slot { node, .. }, Some(ty)) => {
                     way(*node).map(|w| BoundTo::Slot(w, ty))
                 }
@@ -1282,7 +1280,8 @@ fn bind(asset: &WidgetAsset, playbacks: &[Playback], tree: &ResolvedNode) -> Vec
 }
 
 fn node_at<'a>(tree: &'a mut ResolvedNode, way: &[usize]) -> &'a mut ResolvedNode {
-    way.iter().fold(tree, |node, index| &mut node.children[*index])
+    way.iter()
+        .fold(tree, |node, index| &mut node.children[*index])
 }
 
 /// Put the parts of `node` where `moving` has them; returns what that needs.

@@ -319,8 +319,20 @@ impl Painter<'_> {
             };
             let turn = moved.map(|d| {
                 let (from, to) = (self.point(d.from), self.point(d.to));
-                let [x, w, u0, u1] = scaled_about(quad.rect[0], quad.rect[2], from.x, d.scale.x, [quad.uv[0], quad.uv[2]]);
-                let [y, h, v0, v1] = scaled_about(quad.rect[1], quad.rect[3], from.y, d.scale.y, [quad.uv[1], quad.uv[3]]);
+                let [x, w, u0, u1] = scaled_about(
+                    quad.rect[0],
+                    quad.rect[2],
+                    from.x,
+                    d.scale.x,
+                    [quad.uv[0], quad.uv[2]],
+                );
+                let [y, h, v0, v1] = scaled_about(
+                    quad.rect[1],
+                    quad.rect[3],
+                    from.y,
+                    d.scale.y,
+                    [quad.uv[1], quad.uv[3]],
+                );
                 quad.rect = [x + to.x, y + to.y, w, h];
                 quad.uv = [u0, v0, u1, v1];
                 Turn::about(to, d.angle)
