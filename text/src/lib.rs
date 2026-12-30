@@ -62,6 +62,23 @@ struct ShapeKey {
     mono: bool,
 }
 
+impl ShapeKey {
+    fn of(request: &TextRequest) -> Self {
+        Self {
+            text: request.text.clone(),
+            size: request.size.to_bits(),
+            // A box is often a fraction of a unit narrower than the text
+            // measured to size it; half a unit of slack keeps it on one line.
+            wrap: request.wrap_width.map(|w| (w + 0.5).to_bits()),
+            line_height: request.line_height.to_bits(),
+            spacing: request.spacing.to_bits(),
+            bold: matches!(request.weight.as_str(), "bold" | "semibold"),
+            italic: request.italic,
+            mono: request.font == "mono",
+        }
+    }
+}
+
 /// A glyph placed by shaping, in the text's own units with the origin at the
 /// top-left of its box (before justification).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,6 +109,17 @@ pub struct ShapedText {
 pub enum GlyphKey {
     Raster(CacheKey),
     Field(fontdb::ID, u16),
+}
+
+/// A place the caret can stand at in shaped text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CaretStop {
+    /// The byte of the text that follows it.
+    pub index: usize,
+    /// Where it is on its line, in the text's own units.
+    pub x: f32,
+    /// The line it is on, as broken.
+    pub line: u32,
 }
 
 struct Shaper {
@@ -181,18 +209,7 @@ impl TextSystem {
 
     /// Shape and break `request`, cached.
     pub fn shape(&self, request: &TextRequest) -> Arc<ShapedText> {
-        let key = ShapeKey {
-            text: request.text.clone(),
-            size: request.size.to_bits(),
-            // A box is often a fraction of a unit narrower than the text
-            // measured to size it; half a unit of slack keeps it on one line.
-            wrap: request.wrap_width.map(|w| (w + 0.5).to_bits()),
-            line_height: request.line_height.to_bits(),
-            spacing: request.spacing.to_bits(),
-            bold: matches!(request.weight.as_str(), "bold" | "semibold"),
-            italic: request.italic,
-            mono: request.font == "mono",
-        };
+        let key = ShapeKey::of(request);
         let mut shaper = lock(&self.shaper);
         shaper.clock += 1;
         let clock = shaper.clock;
@@ -210,6 +227,13 @@ impl TextSystem {
         shaper.shaped += 1;
         shaper.cache.insert(key, (shaped.clone(), clock));
         shaped
+    }
+
+    /// Where the caret can stand in `request`'s text, line by line. A place
+    /// where the text wraps is on both lines. Not cached: only the text input
+    /// being typed into asks.
+    pub fn caret_stops(&self, request: &TextRequest) -> Vec<CaretStop> {
+        lock(&self.shaper).caret_stops(&ShapeKey::of(request))
     }
 
     /// The hinted raster quad of `glyph` drawn at `scale` output pixels per
@@ -371,7 +395,8 @@ impl Shaper {
         self.cache.clear();
     }
 
-    fn shape(&mut self, key: &ShapeKey) -> ShapedText {
+    /// `key`'s text shaped and broken, with its font size and line height.
+    fn buffer(&mut self, key: &ShapeKey) -> (Buffer, f32, f32) {
         let size = f32::from_bits(key.size).max(1.0);
         let line_height = size * f32::from_bits(key.line_height).max(0.1);
         let spacing = f32::from_bits(key.spacing);
@@ -406,6 +431,66 @@ impl Shaper {
         let align = Some(Align::Left);
         buffer.set_text(&mut self.fonts, &key.text, &attrs, Shaping::Advanced, align);
         buffer.shape_until_scroll(&mut self.fonts, false);
+        (buffer, size, line_height)
+    }
+
+    fn caret_stops(&mut self, key: &ShapeKey) -> Vec<CaretStop> {
+        let (buffer, ..) = self.buffer(key);
+        // The byte each paragraph starts at.
+        let starts: Vec<usize> = buffer
+            .lines
+            .iter()
+            .scan(0, |at, line| {
+                let start = *at;
+                *at += line.text().len() + line.ending().as_str().len();
+                Some(start)
+            })
+            .collect();
+        let mut stops = Vec::new();
+        for (line, run) in (0u32..).zip(buffer.layout_runs()) {
+            let start = starts.get(run.line_i).copied().unwrap_or(0);
+            if run.glyphs.is_empty() {
+                stops.push(CaretStop {
+                    index: start,
+                    x: 0.0,
+                    line,
+                });
+            }
+            let mut stop = |index: usize, x: f32| {
+                let stop = CaretStop {
+                    index: start + index,
+                    x,
+                    line,
+                };
+                if stops.last() != Some(&stop) {
+                    stops.push(stop);
+                }
+            };
+            for glyph in run.glyphs {
+                // One glyph can be several characters ("fi"): the caret
+                // stands between them all the same.
+                let cluster = run.text.get(glyph.start..glyph.end).unwrap_or("");
+                let count = cluster.chars().count().max(1) as f32;
+                let ends = cluster
+                    .char_indices()
+                    .map(|(at, _)| at)
+                    .chain([cluster.len()]);
+                for (nth, at) in ends.enumerate() {
+                    let along = nth as f32 / count;
+                    let along = if glyph.level.is_rtl() {
+                        1.0 - along
+                    } else {
+                        along
+                    };
+                    stop(glyph.start + at, glyph.x + glyph.w * along);
+                }
+            }
+        }
+        stops
+    }
+
+    fn shape(&mut self, key: &ShapeKey) -> ShapedText {
+        let (buffer, size, line_height) = self.buffer(key);
         let mut out = ShapedText {
             font_size: size,
             ..Default::default()

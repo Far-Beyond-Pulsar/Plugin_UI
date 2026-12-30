@@ -28,7 +28,7 @@ Images are referenced by project-relative path: the engine has no id service for
 
 A widget can declare **parameters** (typed values) that drive node properties.
 The parameters are what a script can reach: Blueprint offers a **Set** and a
-**Get** node for each, next to the button events. A node holds the parameter's
+**Get** node for each, next to the events of the buttons and controls. A node holds the parameter's
 permanent id, so renaming it breaks nothing; removing or retyping it is a
 compile error. Margins have no script method, so they get no node, and the
 two-number getter is not yet visible to scripts, so there is only a Set node
@@ -49,16 +49,34 @@ language. Only the editor links them; packaging copies those of the game's
 languages. The page on translated games in the engine documentation
 (`gameplay/localization.md`) has the design and the sizes.
 
+## Controls
+
+A slider, a check box and a text input hold a value the player changes with the mouse, the
+keyboard or a gamepad (`asset/src/controls.rs`, `component/src/controls.rs`,
+`component/src/interaction.rs`, `component/src/field.rs`).
+
+| Control | Events | Script methods |
+|---------|--------|----------------|
+| Slider | **Changed** (`value`) all along a drag, **Committed** when let go | `set_slider_value`, `get_slider_value` |
+| Check box | **Changed** (`checked`) | `set_checked`, `is_checked` |
+| Text input | **Changed** (`text`) at each edit, **Committed** on Enter or when left | `set_input_text`, `get_input_text` |
+
+A control whose value is linked to a parameter sets that parameter. The value of any other is
+held by the component while it lives and is not saved. Setting one from a script raises no event.
+Combo boxes and scroll boxes do not respond to the player yet, and a text input has no input
+method editor (IME) support.
+
 ## Keyboard and gamepad
 
-One button of the game's widgets at a time can have the **focus**. It is drawn with the button's
-Focused colour and focus ring (the designer's preview state **Focused** shows both).
+One button or control of the game's widgets at a time can have the **focus**. It is drawn with its
+focus ring, and a button with its Focused colour (the designer's preview state **Focused** shows
+both).
 
 | Input | What |
 |-------|------|
-| Arrows, D-pad, left stick | move to the nearest button that way |
-| Tab, Shift+Tab | next and previous button in tree order |
-| Enter, Space, the bottom face button | press the focused button, like a click |
+| Arrows, D-pad, left stick | move to the nearest button or control that way; along a slider, move the slider |
+| Tab, Shift+Tab | next and previous button or control in tree order |
+| Enter, Space, the bottom face button | press the focused button or tick the focused check box, like a click |
 | Escape, the right face button | `on_back` of the widget |
 
 In the **UI** input mode (the *Set Input Mode* node) a button marked **Focused first** takes the
@@ -69,7 +87,8 @@ UI input mode.
 
 Each button says where a direction leads (**Up**, **Down**, **Left**, **Right**): another
 button's name, `stop`, `wrap` (come back in from the far side) or empty (the nearest one). A
-button with **Focusable** off is skipped. Buttons are the only widgets that can have the focus.
+button with **Focusable** off is skipped. Controls have the same settings. While a text input has
+the focus the keyboard types into it: only Tab, Escape, and Up and Down move on.
 
 Scripts use *Set Focus*, *Clear Focus* and *Get Focus* on the widget component, the button
 events **Focused** and **Unfocused**, and the component event *On Back*. Controllers are read by

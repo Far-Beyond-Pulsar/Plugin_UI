@@ -7,6 +7,7 @@
 //! same list answers "what did this draw" in tests.
 
 use crate::arc::{Arc, Ring, Segment};
+use crate::controls::{self, FieldEdit, SliderParts};
 use crate::layout::{self, draw_order, is_drawn, panels};
 use crate::model::geom::{Color, Rect, Vec2};
 use crate::model::schema::Kind;
@@ -202,7 +203,15 @@ impl Default for DisplayOptions {
 /// The drawing commands for a laid-out tree.
 pub fn build(root: &ResolvedNode, options: &DisplayOptions) -> Vec<Cmd> {
     let mut out = Vec::new();
-    paint(root, options, &|_| None, &|_| false, 1.0, &mut out);
+    paint(
+        root,
+        options,
+        &|_| None,
+        &|_| false,
+        &|_| None,
+        1.0,
+        &mut out,
+    );
     out
 }
 
@@ -214,15 +223,19 @@ pub type NodeState<'a> = &'a dyn Fn(&ResolvedNode) -> Option<PreviewState>;
 /// look the node is in (a focused button that is pressed keeps it).
 pub type NodeFocus<'a> = &'a dyn Fn(&ResolvedNode) -> bool;
 
-/// [`build`] with each node's own state and focus, appended to `out`.
+/// The caret and selection of the text input being typed into.
+pub type NodeEdit<'a> = &'a dyn Fn(&ResolvedNode) -> Option<FieldEdit>;
+
+/// [`build`] with each node's own state, focus and typing, appended to `out`.
 pub fn build_into(
     root: &ResolvedNode,
     options: &DisplayOptions,
     state: NodeState<'_>,
     focused: NodeFocus<'_>,
+    edit: NodeEdit<'_>,
     out: &mut Vec<Cmd>,
 ) {
-    paint(root, options, state, focused, 1.0, out);
+    paint(root, options, state, focused, edit, 1.0, out);
 }
 
 fn radii(v: [f32; 4], k: f32) -> [f32; 4] {
@@ -239,6 +252,7 @@ fn paint(
     o: &DisplayOptions,
     state: NodeState<'_>,
     focused: NodeFocus<'_>,
+    edit: NodeEdit<'_>,
     parent_alpha: f32,
     out: &mut Vec<Cmd>,
 ) {
@@ -290,7 +304,7 @@ fn paint(
         Kind::Slider => paint_slider(node, rect, k, alpha, out),
         Kind::ProgressBar => paint_progress(node, rect, k, alpha, o, out),
         Kind::RingProgress => paint_ring(node, rect, k, alpha, out),
-        Kind::TextInput => paint_text_input(node, rect, k, alpha, out),
+        Kind::TextInput => paint_text_input(node, rect, k, alpha, edit(node), out),
         Kind::ComboBox => paint_combo(node, rect, k, alpha, out),
         Kind::Instance => {
             if let Some(status) = &node.status {
@@ -313,8 +327,16 @@ fn paint(
         _ => {}
     }
 
+    // A button draws its own ring, under its content.
+    if node.kind != Kind::Button && controls::is_operated(node.kind) && v.bool("enabled") {
+        let shown = state(node).or(node.own.then_some(o.state));
+        if focused(node) || shown == Some(PreviewState::Focused) {
+            paint_control_focus(node, rect, k, alpha, out);
+        }
+    }
+
     for child in draw_order(node) {
-        paint(child, o, state, focused, alpha, out);
+        paint(child, o, state, focused, edit, alpha, out);
     }
 
     if node.kind == Kind::ScrollBox {
@@ -447,18 +469,47 @@ fn paint_button(
     });
     // The focus ring, over the outline.
     if state != PreviewState::Disabled && (focused || state == PreviewState::Focused) {
-        let ring = v.f32("focus_outline_width") * k;
-        let color = v.color("focus_outline_color").faded(alpha);
-        if ring > 0.0 && color.a > 0.0 {
-            out.push(Cmd::Quad {
-                rect,
-                radii: radii(v.quad("corner_radius"), k),
-                fill: Fill::Solid(Color::TRANSPARENT),
-                border: Some((ring, color)),
-                dash: 0.0,
-            });
-        }
+        focus_ring(&v, rect, radii(v.quad("corner_radius"), k), k, alpha, out);
     }
+}
+
+fn focus_ring(
+    v: &crate::model::node::View<'_>,
+    rect: Rect,
+    radii: [f32; 4],
+    k: f32,
+    alpha: f32,
+    out: &mut Vec<Cmd>,
+) {
+    let width = v.f32("focus_outline_width") * k;
+    let color = v.color("focus_outline_color").faded(alpha);
+    if width > 0.0 && color.a > 0.0 {
+        out.push(Cmd::Quad {
+            rect,
+            radii,
+            fill: Fill::Solid(Color::TRANSPARENT),
+            border: Some((width, color)),
+            dash: 0.0,
+        });
+    }
+}
+
+/// The focus ring of a control: on a text input's outline, and a little
+/// outside a check box or a slider, which have none.
+fn paint_control_focus(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec<Cmd>) {
+    let v = node.view();
+    if node.kind == Kind::TextInput {
+        let corners = radii(v.quad("corner_radius"), k);
+        return focus_ring(&v, rect, corners, k, alpha, out);
+    }
+    let gap = (v.f32("focus_outline_width") + 2.0) * k;
+    let around = Rect::new(
+        rect.x - gap,
+        rect.y - gap,
+        rect.w + gap * 2.0,
+        rect.h + gap * 2.0,
+    );
+    focus_ring(&v, around, [6.0 * k; 4], k, alpha, out);
 }
 
 fn paint_text(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec<Cmd>) {
@@ -596,34 +647,24 @@ fn paint_slider(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut V
     } else {
         0.0
     };
-    let thickness = v.f32("thickness") * k;
-    let handle = v.f32("handle_size") * k;
-    let vertical = v.choice("orientation") == "vertical";
+    let SliderParts {
+        track,
+        handle,
+        vertical,
+    } = SliderParts::of(node);
     let center = rect.center();
-    let (track, fill, handle_center) = if vertical {
-        let track = Rect::new(
-            center.x - thickness * 0.5,
-            rect.y + handle * 0.5,
-            thickness,
-            (rect.h - handle).max(0.0),
-        );
+    let (thickness, fill, handle_center) = if vertical {
         let y = track.bottom() - t * track.h;
         (
-            track,
-            Rect::new(track.x, y, thickness, track.bottom() - y),
+            track.w,
+            Rect::new(track.x, y, track.w, track.bottom() - y),
             Vec2::new(center.x, y),
         )
     } else {
-        let track = Rect::new(
-            rect.x + handle * 0.5,
-            center.y - thickness * 0.5,
-            (rect.w - handle).max(0.0),
-            thickness,
-        );
         let x = track.x + t * track.w;
         (
-            track,
-            Rect::new(track.x, track.y, x - track.x, thickness),
+            track.h,
+            Rect::new(track.x, track.y, x - track.x, track.h),
             Vec2::new(x, center.y),
         )
     };
@@ -770,40 +811,67 @@ fn field_frame(
     });
 }
 
-fn paint_text_input(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec<Cmd>) {
+fn paint_text_input(
+    node: &ResolvedNode,
+    rect: Rect,
+    k: f32,
+    alpha: f32,
+    edit: Option<FieldEdit>,
+    out: &mut Vec<Cmd>,
+) {
     let v = node.view();
     field_frame(&v, rect, k, alpha, out);
-    let p = v.insets("padding");
-    let inner = Rect::new(
-        rect.x + p.left * k,
-        rect.y + p.top * k,
-        (rect.w - p.horizontal() * k).max(0.0),
-        (rect.h - p.vertical() * k).max(0.0),
-    );
     let text = v.text("text");
     let (shown, color) = if text.is_empty() {
         (v.text("hint"), v.color("hint_color"))
     } else if v.bool("password") {
-        ("\u{2022}".repeat(text.chars().count()), v.color("color"))
+        (controls::masked(&text), v.color("color"))
     } else {
         (text, v.color("color"))
     };
-    if !shown.is_empty() {
+    if shown.is_empty() && edit.is_none() {
+        return;
+    }
+    let (inner, request) = controls::field_text(node, shown);
+    let edit = edit.unwrap_or_default();
+    let origin = inner.origin() - edit.scroll;
+    // Text longer than the box ends at its edge.
+    out.push(Cmd::PushClip(inner));
+    for part in &edit.selection {
+        out.push(Cmd::Quad {
+            rect: part.translate(origin),
+            radii: [0.0; 4],
+            fill: Fill::Solid(v.color("focus_outline_color").faded(alpha * 0.35)),
+            border: None,
+            dash: 0.0,
+        });
+    }
+    if !request.text.is_empty() {
         out.push(Cmd::Text {
-            rect: inner,
-            text: shown,
-            size: v.f32("font_size") * k,
-            weight: "regular".into(),
-            italic: false,
+            rect: Rect::new(origin.x, origin.y, inner.w, inner.h),
+            text: request.text,
+            size: request.size,
+            weight: request.weight,
+            italic: request.italic,
             color: color.faded(alpha),
             justify: Justify::Left,
-            wrap: v.bool("multiline"),
-            line_height: 1.25,
-            font: "sans".into(),
-            spacing: 0.0,
+            wrap: request.wrap_width.is_some(),
+            line_height: request.line_height,
+            font: request.font,
+            spacing: request.spacing,
             outline: None,
         });
     }
+    if let Some(caret) = edit.caret {
+        out.push(Cmd::Quad {
+            rect: caret.translate(origin),
+            radii: [0.0; 4],
+            fill: Fill::Solid(v.color("color").faded(alpha)),
+            border: None,
+            dash: 0.0,
+        });
+    }
+    out.push(Cmd::PopClip);
 }
 
 fn paint_combo(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec<Cmd>) {
@@ -910,15 +978,7 @@ pub fn hit_test<'a>(
             return None;
         }
         // A rotated node is hit where it is drawn: the point is turned back.
-        let angle = node.view().f32("angle");
-        let p = if angle != 0.0 {
-            let pivot = rotation_pivot(node);
-            let (sin, cos) = (-angle).to_radians().sin_cos();
-            let d = p - pivot;
-            pivot + Vec2::new(d.x * cos - d.y * sin, d.x * sin + d.y * cos)
-        } else {
-            p
-        };
+        let p = controls::unrotated(node, p);
         let rect = screen_rect(node);
         let clip = if node.view().bool("clip") || node.kind == Kind::ScrollBox {
             Some(clip.map_or(Some(rect), |c| c.intersection(&rect))?)
@@ -973,9 +1033,9 @@ fn is_solid(node: &ResolvedNode) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::{FixedMetrics, layout};
-    use crate::model::WidgetAsset;
+    use crate::layout::{layout, FixedMetrics};
     use crate::model::validate::NoWidgets;
+    use crate::model::WidgetAsset;
     use crate::resolve::resolve;
     use serde_json::json;
 
@@ -1022,10 +1082,9 @@ mod tests {
             matches!(&cmds[0], Cmd::Quad { rect, radii, fill: Fill::Solid(c), .. }
             if *rect == Rect::new(10.0, 10.0, 200.0, 100.0) && *radii == [8.0; 4] && c.to_hex() == "#336699")
         );
-        assert!(
-            cmds.iter()
-                .any(|c| matches!(c, Cmd::Text { text, .. } if text == "Hi"))
-        );
+        assert!(cmds
+            .iter()
+            .any(|c| matches!(c, Cmd::Text { text, .. } if text == "Hi")));
         assert!(
             cmds.iter()
                 .any(|c| matches!(c, Cmd::Quad { rect, .. } if rect.y == 200.0)),
@@ -1090,6 +1149,7 @@ mod tests {
                 &options,
                 &look,
                 &|n| focused && n.name == "Btn",
+                &|_| None,
                 &mut out,
             );
             out.iter().filter(|c| matches!(c, Cmd::Quad { .. })).count()
@@ -1226,16 +1286,14 @@ mod tests {
         assert!(
             matches!(&with[0], Cmd::Placeholder { label, kind: PlaceholderKind::Problem, .. } if label.contains("Ghost"))
         );
-        assert!(
-            build(
-                &tree,
-                &DisplayOptions {
-                    placeholders: false,
-                    ..Default::default()
-                }
-            )
-            .is_empty()
-        );
+        assert!(build(
+            &tree,
+            &DisplayOptions {
+                placeholders: false,
+                ..Default::default()
+            }
+        )
+        .is_empty());
     }
 
     #[test]
@@ -1310,5 +1368,60 @@ mod tests {
         let tree = laid(&w);
         assert!(hit_test(&tree, Vec2::new(25.0, 25.0), &any).is_none());
         assert!(hit_test(&tree, Vec2::new(325.0, 25.0), &any).is_some());
+    }
+
+    /// The quads `kind` draws, focused or not, and the clips it opens.
+    fn drawn(kind: Kind, focused: bool, edit: Option<FieldEdit>) -> Vec<Cmd> {
+        let mut w = WidgetAsset::new();
+        let root = w.root.id;
+        let id = add(&mut w, root, kind, "Control", [10.0, 10.0, 200.0, 40.0]);
+        if kind == Kind::TextInput {
+            w.node_mut(id).unwrap().set_prop("text", json!("Ada"));
+        }
+        let mut out = Vec::new();
+        build_into(
+            &laid(&w),
+            &DisplayOptions::default(),
+            &|_| None,
+            &|n| focused && n.name == "Control",
+            &|n| edit.clone().filter(|_| n.name == "Control"),
+            &mut out,
+        );
+        out
+    }
+
+    #[test]
+    fn a_focused_control_has_a_ring() {
+        for kind in [Kind::Slider, Kind::CheckBox, Kind::TextInput] {
+            let plain = drawn(kind, false, None);
+            let focused = drawn(kind, true, None);
+            assert_eq!(focused.len(), plain.len() + 1, "{kind:?}");
+            assert!(
+                focused
+                    .iter()
+                    .any(|c| matches!(c, Cmd::Quad { border: Some((2.0, color)), .. }
+                    if *color == Color::from_hex("#7cc4ff").unwrap())),
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_field_being_typed_into_shows_its_caret_and_scrolls() {
+        let edit = FieldEdit {
+            scroll: Vec2::new(5.0, 0.0),
+            selection: vec![Rect::new(0.0, 0.0, 8.0, 18.0)],
+            caret: Some(Rect::new(8.0, 0.0, 1.5, 18.0)),
+        };
+        let out = drawn(Kind::TextInput, true, Some(edit));
+        // The text starts at the padding (10, 7) in the box at (10, 10).
+        let text = out.iter().find_map(|c| match c {
+            Cmd::Text { rect, .. } => Some(rect.origin()),
+            _ => None,
+        });
+        assert_eq!(text, Some(Vec2::new(15.0, 17.0)));
+        assert!(out.iter().any(|c| matches!(c, Cmd::Quad { rect, .. }
+            if *rect == Rect::new(23.0, 17.0, 1.5, 18.0))));
+        assert!(out.contains(&Cmd::PopClip));
     }
 }

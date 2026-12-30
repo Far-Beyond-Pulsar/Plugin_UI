@@ -153,3 +153,28 @@ fn distance_fields_agree_with_the_rasteriser() {
         );
     }
 }
+
+#[test]
+fn the_caret_stands_between_characters_on_every_line() {
+    let text = TextSystem::new();
+    let stops = text.caret_stops(&request("fin\n\nb"));
+    let places: Vec<_> = stops.iter().map(|s| (s.index, s.line)).collect();
+    // "fi" may be one glyph; the caret still stands inside it.
+    assert_eq!(
+        places,
+        [(0, 0), (1, 0), (2, 0), (3, 0), (4, 1), (5, 2), (6, 2)]
+    );
+    assert!(stops[..4].windows(2).all(|w| w[0].x < w[1].x), "{stops:?}");
+    assert_eq!((stops[4].x, stops[5].x), (0.0, 0.0));
+
+    // A space at the end moves the caret on.
+    let end = |t: &str| text.caret_stops(&request(t)).last().unwrap().x;
+    assert!(end("a ") > end("a"));
+    assert_eq!(text.caret_stops(&request("")).len(), 1);
+
+    // Wrapped, the text goes on over the next line.
+    let mut narrow = request("one two");
+    narrow.wrap_width = Some(70.0);
+    let stops = text.caret_stops(&narrow);
+    assert_eq!(stops.last().map(|s| (s.index, s.line)), Some((7, 1)));
+}
