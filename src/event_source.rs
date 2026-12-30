@@ -585,7 +585,10 @@ mod tests {
         assert_eq!(renamed[0].bound, calls[0].bound);
         for (before, after) in events.iter().zip(animation_events(&widget)) {
             assert_eq!(before.descriptor.name, after.descriptor.name);
-            assert!(node_title(&before.descriptor.name).is_some());
+        }
+        for moment in events::moments(&widget.animations[0]) {
+            let event = events::animation_event_name(&widget.id, id, moment);
+            assert!(node_title(&event).is_some_and(|t| t.starts_with("On Animation")));
         }
     }
 
