@@ -954,6 +954,54 @@ fn a_subtitle_draws_over_the_bottom_of_the_safe_area_without_any_widget() {
     assert!(show(&world).is_none());
 }
 
+/// A loading screen covers the picture and every screen widget but those of the
+/// objects it names, which draw over it.
+#[test]
+fn a_loading_screen_covers_all_but_the_widgets_it_names() {
+    use pulsar_world_registry::pulsar_scene_model::presentation::{self, LoadingScreen};
+
+    let mut world = World::new();
+    let staged = presentation::of(&mut world);
+    let at = |progress, over: &[Entity]| LoadingScreen {
+        progress,
+        over: over.to_vec(),
+    };
+    let screen = staged.show_loading(at(0.0, &[]));
+    let runtime = ensure_runtime(&mut world).expect("a loading screen needs the runtime");
+    let show = |world: &World| {
+        runtime
+            .lock()
+            .set_loading(staged.loading_revision(), || staged.loading());
+        frame(&runtime, world)
+    };
+    let empty = show(&world).expect("a frame");
+    let [backdrop, track] = empty.screen.batches[0].primitives[..] else {
+        panic!("the backdrop and an empty bar");
+    };
+    assert_eq!(backdrop.rect, [0.0, 0.0, 1280.0, 720.0]);
+    assert!(Arc::ptr_eq(&empty, &show(&world).expect("a frame")));
+
+    screen.set(at(0.5, &[]));
+    let half = show(&world).expect("a frame");
+    let bar = half.screen.batches[0].primitives[2];
+    assert_eq!(bar.rect[0], track.rect[0]);
+    assert!((bar.rect[2] - track.rect[2] * 0.5).abs() < 0.01);
+
+    let path = write("loading_hud.widget", &hud());
+    spawn(&mut world, &path, [0.0; 3]);
+    let own = spawn(&mut world, &path, [0.0; 3]);
+    let count =
+        |frame: Option<Arc<helio_ui_api::UiFrame>>| frame.expect("a frame").screen.batches.len();
+    assert_eq!(count(show(&world)), 1, "both widgets are under it");
+    screen.set(at(0.5, &[own]));
+    let over = show(&world).expect("a frame");
+    assert_eq!(over.screen.batches.len(), 2);
+    assert_eq!(over.screen.batches[0].primitives[0].rect, backdrop.rect);
+
+    drop(screen);
+    assert_eq!(count(show(&world)), 2, "the widgets, and no loading screen");
+}
+
 /// A replaced GPU device comes with a new texture store, where an image has
 /// another slot, though the widget that shows it did not change.
 #[test]
