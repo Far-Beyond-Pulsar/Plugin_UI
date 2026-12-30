@@ -9,6 +9,10 @@
 //! names the button to go to (a name no button has counts as empty). Next and
 //! Previous follow tree order and go round.
 //!
+//! What a scroll box has scrolled out of sight is reached from inside that box
+//! only: there the way it scrolls leads through its content before it leads
+//! out. From elsewhere a button counts as far as the box shows it.
+//!
 //! How others do it: Slate's widget navigation has the same escape, stop, wrap
 //! and explicit rules per direction; Unity's automatic navigation picks the
 //! nearest selectable that way.
@@ -45,15 +49,25 @@ pub struct Focusable {
     pub action: String,
     /// Where it is drawn, in the widget's units.
     pub rect: Rect,
+    /// The scroll boxes it is in, the outermost first.
+    pub boxes: Vec<Around>,
     /// Its Focused First property.
     pub first: bool,
     /// Its rules for up, down, left and right.
     pub rules: [String; 4],
 }
 
+/// A scroll box around a button.
+#[derive(Clone, Debug)]
+pub struct Around {
+    key: NodeKey,
+    rect: Rect,
+    horizontal: bool,
+}
+
 /// The focusable buttons and controls of `tree`, in tree order.
 pub fn focusables(tree: &ResolvedNode) -> Vec<Focusable> {
-    fn go(node: &ResolvedNode, out: &mut Vec<Focusable>) {
+    fn go(node: &ResolvedNode, boxes: &mut Vec<Around>, out: &mut Vec<Focusable>) {
         let view = node.view();
         if widget_asset::layout::is_collapsed(node)
             || view.choice("visibility") == "hidden"
@@ -68,17 +82,29 @@ pub fn focusables(tree: &ResolvedNode) -> Vec<Focusable> {
                 name: node.name.clone(),
                 action: view.text("action"),
                 rect: screen_rect(node),
+                boxes: boxes.clone(),
                 first: view.bool("default_focus"),
                 rules: ["focus_up", "focus_down", "focus_left", "focus_right"]
                     .map(|key| view.text(key)),
             });
         }
+        let scrolls = node.kind == Kind::ScrollBox;
+        if scrolls {
+            boxes.push(Around {
+                key: node.key.clone(),
+                rect: screen_rect(node),
+                horizontal: view.choice("orientation") == "horizontal",
+            });
+        }
         for child in &node.children {
-            go(child, out);
+            go(child, boxes, out);
+        }
+        if scrolls {
+            boxes.pop();
         }
     }
     let mut out = Vec::new();
-    go(tree, &mut out);
+    go(tree, &mut Vec::new(), &mut out);
     out
 }
 
@@ -138,29 +164,73 @@ fn measure(from: Rect, rect: Rect, direction: Direction) -> (f32, f32) {
     }
 }
 
-/// The closest button ahead; one in line counts before one off to the side.
+/// The part of `rect` inside `around`; without size at the nearest edge when it
+/// is outside.
+fn confined(rect: Rect, around: Rect) -> Rect {
+    let x = rect.x.clamp(around.x, around.right());
+    let y = rect.y.clamp(around.y, around.bottom());
+    let right = rect.right().clamp(around.x, around.right());
+    let bottom = rect.bottom().clamp(around.y, around.bottom());
+    Rect::new(x, y, right - x, bottom - y)
+}
+
+/// `of`'s place as `other` sees it: as far as the scroll boxes that only `of`
+/// is in show it.
+fn seen_from(of: &Focusable, other: &Focusable) -> Rect {
+    of.boxes
+        .iter()
+        .filter(|around| !other.boxes.iter().any(|b| b.key == around.key))
+        .fold(of.rect, |rect, around| confined(rect, around.rect))
+}
+
+/// How far the button at `index` is from the one at `from` ([`measure`]);
+/// `None` when it is scrolled out of sight.
+fn distance(
+    list: &[Focusable],
+    from: usize,
+    index: usize,
+    direction: Direction,
+) -> Option<(f32, f32)> {
+    let (origin, target) = (&list[from], &list[index]);
+    let rect = seen_from(target, origin);
+    let hidden = |now: f32, whole: f32| now <= 0.0 && whole > 0.0;
+    if index == from || hidden(rect.w, target.rect.w) || hidden(rect.h, target.rect.h) {
+        return None;
+    }
+    Some(measure(seen_from(origin, target), rect, direction))
+}
+
+/// The closest button ahead; one in line counts before one off to the side,
+/// and one in the same scroll box before any outside it along the way it
+/// scrolls.
 fn nearest(list: &[Focusable], from: usize, direction: Direction) -> Option<usize> {
-    let origin = list[from].rect;
-    list.iter()
-        .enumerate()
-        .filter(|(i, _)| *i != from)
-        .filter_map(|(i, f)| {
-            let (ahead, across) = measure(origin, f.rect, direction);
-            (ahead > 0.5).then_some((i, ahead + across * 2.0))
-        })
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(i, _)| i)
+    let sideways = matches!(direction, Direction::Left | Direction::Right);
+    let closest = |within: Option<&Around>| {
+        list.iter()
+            .enumerate()
+            .filter(|(_, f)| within.is_none_or(|a| f.boxes.iter().any(|b| b.key == a.key)))
+            .filter_map(|(i, _)| {
+                let (ahead, across) = distance(list, from, i, direction)?;
+                (ahead > 0.5).then_some((i, ahead + across * 2.0))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+    };
+    list[from]
+        .boxes
+        .iter()
+        .rev()
+        .filter(|around| around.horizontal == sideways)
+        .find_map(|around| closest(Some(around)))
+        .or_else(|| closest(None))
 }
 
 /// Where `wrap` comes back in: of the buttons behind, the most in line, then
 /// the farthest.
 fn farthest(list: &[Focusable], from: usize, direction: Direction) -> Option<usize> {
-    let origin = list[from].rect;
-    list.iter()
-        .enumerate()
-        .filter(|(i, _)| *i != from)
-        .filter_map(|(i, f)| {
-            let (ahead, across) = measure(origin, f.rect, direction);
+    (0..list.len())
+        .filter_map(|i| {
+            let (ahead, across) = distance(list, from, i, direction)?;
             (ahead < -0.5).then_some((i, across, ahead))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.total_cmp(&b.2)))
@@ -328,6 +398,7 @@ impl Devices {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use widget_asset::model::NodeId;
 
     fn button(name: &str, x: f32, y: f32) -> Focusable {
         Focusable {
@@ -336,6 +407,7 @@ mod tests {
             name: name.into(),
             action: String::new(),
             rect: Rect::new(x, y, 100.0, 30.0),
+            boxes: Vec::new(),
             first: false,
             rules: Default::default(),
         }
@@ -364,6 +436,44 @@ mod tests {
         assert_eq!(name_after(&list, 3, Direction::Left), Some("Options"));
         assert_eq!(name_after(&list, 0, Direction::Up), None);
         assert_eq!(name_after(&list, 1, Direction::Left), None);
+    }
+
+    /// A box 100 high at 100 that shows 40 of each row, scrolled by `offset`,
+    /// between a button above and one right below it.
+    fn scrolled(offset: f32) -> Vec<Focusable> {
+        let mut list = vec![button("Above", 0.0, 0.0), button("Under", 0.0, 40.0)];
+        for row in 0..5 {
+            let mut inside = button(
+                &format!("Row{row}"),
+                0.0,
+                100.0 + row as f32 * 40.0 - offset,
+            );
+            inside.boxes.push(Around {
+                key: vec![NodeId(1)],
+                rect: Rect::new(0.0, 100.0, 100.0, 100.0),
+                horizontal: false,
+            });
+            list.push(inside);
+        }
+        list.push(button("Below", 0.0, 201.0));
+        list
+    }
+
+    #[test]
+    fn what_is_scrolled_out_of_sight_is_reached_from_its_box_only() {
+        // Row0 and Row1 are drawn nowhere, where Above and Under are.
+        let list = scrolled(100.0);
+        assert_eq!(name_after(&list, 0, Direction::Down), Some("Under"));
+        assert_eq!(name_after(&list, 1, Direction::Down), Some("Row2"));
+        assert_eq!(name_after(&list, 4, Direction::Up), Some("Row1"));
+        assert_eq!(name_after(&list, 2, Direction::Up), Some("Under"));
+        assert_eq!(name_after(&list, 7, Direction::Up), Some("Row4"));
+        // Its content before what is right below the box.
+        let list = scrolled(0.0);
+        assert_eq!(name_after(&list, 4, Direction::Down), Some("Row3"));
+        // Also when the last row is itself scrolled away.
+        assert_eq!(name_after(&list, 6, Direction::Down), Some("Below"));
+        assert_eq!(name_after(&list, 7, Direction::Up), Some("Row2"));
     }
 
     #[test]

@@ -749,6 +749,19 @@ fn a_scroll_box_follows_the_focus_and_the_page_keys() {
 }
 
 #[test]
+fn the_arrows_pass_over_what_is_scrolled_out_of_sight() {
+    let mut game = Game::show("controls/scroll_hidden.widget", &lists());
+    game.drag(150.0, 350.0);
+    game.wheel(-100.0);
+    // Level4 is nearer to the combo box, but above the scroll box now.
+    game.focus("Quality");
+    game.key("ArrowDown");
+    assert_eq!(game.focused(), "Level8");
+    game.key("ArrowUp");
+    assert_eq!(game.focused(), "Level7");
+}
+
+#[test]
 fn a_rust_class_reads_what_happened_for_one_frame() {
     let mut game = Game::options("controls/rust.widget");
     game.press(128.0, SLIDER);

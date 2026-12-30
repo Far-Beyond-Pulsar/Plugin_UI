@@ -633,9 +633,17 @@ fn paint_check_box(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mu
         });
     }
     let label_x = rect.x + size + v.f32("spacing") * k;
+    let label = v.text("label");
+    // In the middle, as the box is.
+    let height = v.f32("font_size") * k * 1.25 * label.lines().count().max(1) as f32;
     out.push(Cmd::Text {
-        rect: Rect::new(label_x, rect.y, (rect.right() - label_x).max(0.0), rect.h),
-        text: v.text("label"),
+        rect: Rect::new(
+            label_x,
+            rect.y + (rect.h - height) * 0.5,
+            (rect.right() - label_x).max(0.0),
+            height,
+        ),
+        text: label,
         size: v.f32("font_size") * k,
         weight: "regular".into(),
         italic: false,
@@ -1482,6 +1490,19 @@ mod tests {
                 "{kind:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_label_of_a_check_box_is_in_the_middle_of_it() {
+        let out = drawn(Kind::CheckBox, false, None);
+        let middles: Vec<f32> = out
+            .iter()
+            .filter_map(|c| match c {
+                Cmd::Quad { rect, .. } | Cmd::Text { rect, .. } => Some(rect.center().y),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(middles, [30.0, 30.0]);
     }
 
     #[test]
