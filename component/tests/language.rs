@@ -8,7 +8,7 @@ use pulsar_localization::{Files, Localization};
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::presentation;
 use serde_json::json;
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 use widget_asset::model::WidgetAsset;
 use widget_asset::model::schema::{Kind, ValueClass};
 use widget_asset::resolve::ResolvedNode;
@@ -19,14 +19,18 @@ const VIEW: [u32; 2] = [1280, 720];
 
 /// `world` in a game that has German.
 fn german(world: &World) -> Arc<Localization> {
-    let folder = project().join("localization");
-    std::fs::create_dir_all(&folder).expect("folder");
-    let texts = json!({
-        "Pause": "Anhalten", "0": "Null", "Lives": "Leben", "Sound": "Ton",
-        "Your name": "Dein Name", "Easy": "Leicht", "Hard": "Schwer",
-        "Hello there": "Hallo", "Ada": "ADA",
+    // Once: another test may be reading it.
+    static WRITTEN: Once = Once::new();
+    WRITTEN.call_once(|| {
+        let folder = project().join("localization");
+        std::fs::create_dir_all(&folder).expect("folder");
+        let texts = json!({
+            "Pause": "Anhalten", "0": "Null", "Lives": "Leben", "Sound": "Ton",
+            "Your name": "Dein Name", "Easy": "Leicht", "Hard": "Schwer",
+            "Hello there": "Hallo", "Ada": "ADA",
+        });
+        std::fs::write(folder.join("de.json"), texts.to_string()).expect("file");
     });
-    std::fs::write(folder.join("de.json"), texts.to_string()).expect("file");
     let localization = pulsar_localization::of(world);
     localization.install(Files::of(project()), "en", ["de"]);
     localization
