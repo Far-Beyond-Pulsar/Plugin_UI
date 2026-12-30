@@ -36,6 +36,19 @@ for it. Hand-written code names a parameter by name or by `#<id>`. A widget node
 sets them per instance, or passes one of its own parameters through. A **named slot** is filled
 with the children of the widget node that uses it.
 
+## Languages
+
+The texts of widgets and subtitles are looked up in the game's translations
+(`pulsar_localization`) as a widget is resolved (`component/src/language.rs`):
+a text, a check box's label, an input's hint and each option of a combo box. The
+file and the component's parameters keep the text as written. Each of these
+nodes has **Translate** to leave its text alone.
+
+`fonts/` has a font for each script the fonts in `text/fonts/` lack, named by
+language. Only the editor links them; packaging copies those of the game's
+languages. The page on translated games in the engine documentation
+(`gameplay/localization.md`) has the design and the sizes.
+
 ## The editor
 
 | Panel | What |

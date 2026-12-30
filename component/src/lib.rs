@@ -12,6 +12,7 @@
 //! | [`host`] | each renderer's part: lays the widgets out for its view and publishes the frame the UI passes draw |
 //! | [`interaction`] | hover, press and click, from the engine's input events |
 //! | [`events`] | each button's own events (`widget::<widget>.<button>.<phase>`) |
+//! | `language` | the words of a widget in the game's language |
 //! | [`subtitle`] | the world's subtitle on screen |
 //!
 //! This crate registers nothing but its type's attachments; the plugin's root
@@ -24,6 +25,8 @@ pub mod events;
 pub mod host;
 #[cfg(feature = "gpu")]
 pub mod interaction;
+#[cfg(feature = "gpu")]
+mod language;
 #[cfg(feature = "gpu")]
 pub mod paint;
 pub mod report;

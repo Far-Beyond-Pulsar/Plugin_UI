@@ -7,6 +7,7 @@
 //! resolution.
 
 use helio_ui_api::UiPrimitive;
+use pulsar_localization::Language;
 use pulsar_world_registry::pulsar_scene_model::presentation::Subtitle;
 use widget_asset::display::{Cmd, Fill, Justify};
 use widget_asset::layout::TextRequest;
@@ -57,9 +58,11 @@ fn command(request: TextRequest, rect: Rect, color: Color) -> Cmd {
 }
 
 /// The primitives of `subtitle` on a picture of `output` pixels, `scale` being
-/// the project's screen scale. Nothing for an empty line.
+/// the project's screen scale, its words in `language`. Nothing for an empty
+/// line.
 pub fn primitives(
     subtitle: &Subtitle,
+    language: &Language,
     output: [u32; 2],
     scale: f32,
     text: &TextSystem,
@@ -72,10 +75,21 @@ pub fn primitives(
     let view = Vec2::new(output[0] as f32 / pixels, output[1] as f32 / pixels);
     let safe = Vec2::new(view.x * subtitle.safe_area, view.y * subtitle.safe_area);
     let wrap = (view.x - 2.0 * (safe.x + PAD.x)).clamp(1.0, MAX_LINE);
-    let line = request(&subtitle.text, TEXT_SIZE, "regular", wrap);
+    let line = request(
+        language.translate(&subtitle.text),
+        TEXT_SIZE,
+        "regular",
+        wrap,
+    );
     let line_size = text.shape(&line).size;
-    let speaker = (!subtitle.speaker.is_empty())
-        .then(|| request(&subtitle.speaker, SPEAKER_SIZE, "bold", wrap));
+    let speaker = (!subtitle.speaker.is_empty()).then(|| {
+        request(
+            language.translate(&subtitle.speaker),
+            SPEAKER_SIZE,
+            "bold",
+            wrap,
+        )
+    });
     let speaker_size = speaker
         .as_ref()
         .map_or(Vec2::ZERO, |request| text.shape(request).size);

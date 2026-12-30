@@ -268,6 +268,17 @@ const ANY: PropType = float(-100_000.0, 100_000.0, 1.0);
 const SIZE: PropType = float(0.0, 100_000.0, 1.0);
 const UNIT: PropType = float(0.0, 1.0, 0.01);
 
+/// On each kind that shows words: whether they are looked up in the game's
+/// translations (`pulsar_localization`).
+const LOCALIZE: PropDef = p(
+    "localize",
+    "Translate",
+    "Content",
+    PropType::Bool,
+    Def::Bool(true),
+)
+.tip("Show the words in the player's language. Turn off for names and other text a player wrote");
+
 // ── Choices ────────────────────────────────────────────────────────────────
 
 pub const VISIBILITY: &[Opt] = &[
@@ -1007,6 +1018,7 @@ const TEXT: &[PropDef] = &[
         PropType::Text { multiline: true },
         Def::T("Text"),
     ),
+    LOCALIZE,
     p(
         "font_size",
         "Size",
@@ -1204,6 +1216,7 @@ const CHECK_BOX: &[PropDef] = &[
         PropType::Text { multiline: false },
         Def::T("Check box"),
     ),
+    LOCALIZE,
     p(
         "checked",
         "Checked",
@@ -1456,6 +1469,7 @@ const TEXT_INPUT: &[PropDef] = &[
         PropType::Text { multiline: false },
         Def::T("Type here"),
     ),
+    LOCALIZE,
     p(
         "password",
         "Password",
@@ -1544,6 +1558,7 @@ const COMBO: &[PropDef] = &[
         Def::T("Option 1\nOption 2\nOption 3"),
     )
     .tip("One option per line"),
+    LOCALIZE,
     p(
         "selected",
         "Selected",

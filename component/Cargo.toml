@@ -44,6 +44,8 @@ engine_state = { workspace = true }
 pulsar_settings = { workspace = true }
 helio_component = { workspace = true }
 pulsar_events = { workspace = true }
+# The language the game's words are shown in.
+pulsar_localization = { workspace = true }
 pulsar_findings = { workspace = true }
 pulsar_plugins = { workspace = true }
 pulsar_reflection = { workspace = true }
@@ -72,6 +74,10 @@ workspace = true
 [[test]]
 name = "widgets"
 path = "tests/widgets.rs"
+
+[[test]]
+name = "language"
+path = "tests/language.rs"
 
 [[test]]
 name = "measure"
