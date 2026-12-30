@@ -262,6 +262,68 @@ fn winding(contours: &[Vec<Edge>], p: P) -> i32 {
     wind
 }
 
+fn median(c: [f32; 3]) -> f32 {
+    c[0].max(c[1]).min(c[0].min(c[1]).max(c[2]))
+}
+
+/// Steps a cell between four texels is checked in, each way.
+const CHECK_STEPS: usize = 4;
+
+/// Give texels whose channels clash with a neighbour's the true distance.
+///
+/// Each texel's median is right, but the median of two texels blended can cross
+/// zero where neither does, which draws a speck away from the outline. `texels`
+/// holds the three channels and the true distance, inside positive.
+fn remove_clashes(texels: &mut [[f32; 4]], width: usize) {
+    let height = texels.len() / width;
+    // A mended texel can clash with the next one, which the next pass finds;
+    // every pass but the last mends one at least.
+    loop {
+        let mut mended = false;
+        for y in 0..height - 1 {
+            for x in 0..width - 1 {
+                let corner = y * width + x;
+                let cell = [corner, corner + 1, corner + width, corner + width + 1];
+                if !clashes(cell.map(|i| texels[i])) {
+                    continue;
+                }
+                for i in cell {
+                    let distance = texels[i][3];
+                    mended |= texels[i] != [distance; 4];
+                    texels[i] = [distance; 4];
+                }
+            }
+        }
+        if !mended {
+            return;
+        }
+    }
+}
+
+/// Whether blending the four texels of a cell puts an edge where the outline
+/// has none.
+fn clashes(cell: [[f32; 4]; 4]) -> bool {
+    let all = |test: fn(f32) -> bool| cell.iter().flatten().all(|&d| test(d));
+    if all(|d| d > 0.5) || all(|d| d < -0.5) {
+        return false;
+    }
+    let mix = |a: [f32; 4], b: [f32; 4], t: f32| -> [f32; 4] {
+        std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+    };
+    (0..=CHECK_STEPS).any(|row| {
+        let v = row as f32 / CHECK_STEPS as f32;
+        let (left, right) = (mix(cell[0], cell[2], v), mix(cell[1], cell[3], v));
+        (0..=CHECK_STEPS).any(|column| {
+            let [r, g, b, distance] = mix(left, right, column as f32 / CHECK_STEPS as f32);
+            // On the outline's side, how far the median says the edge is.
+            let side = median([r, g, b]) * distance.signum();
+            // A corner's median is nearer to zero than the distance is, but
+            // never on the other side of the edge.
+            (distance.abs() > 0.5 && side < 0.0) || (distance.abs() > 0.9 && side < 0.3)
+        })
+    })
+}
+
 /// A glyph's distance field: RGBA texels (three edge channels and the true
 /// distance), its size, and where its top-left texel sits relative to the pen
 /// position on the baseline, in ems with y down.
@@ -337,7 +399,7 @@ pub fn generate(data: &[u8], index: u32, glyph: u16) -> Option<Field> {
         }
     }
     let flip = if agree < 0 { -1.0 } else { 1.0 };
-    let mut texels = Vec::with_capacity(raw.len() * 4);
+    let mut distances = Vec::with_capacity(raw.len());
     for (channels, true_distance, inside) in raw {
         let mut channels = channels.map(|c| c * flip);
         let true_signed = if inside {
@@ -348,15 +410,15 @@ pub fn generate(data: &[u8], index: u32, glyph: u16) -> Option<Field> {
         // The median must put the texel on the side the outline does; where it
         // does not (clashing edge colours, overlapping contours) the texel
         // falls back to the true distance.
-        let median = channels[0]
-            .max(channels[1])
-            .min(channels[0].min(channels[1]).max(channels[2]));
-        if (median > 0.0) != inside && true_distance > 0.05 {
+        if (median(channels) > 0.0) != inside && true_distance > 0.05 {
             channels = [true_signed; 3];
         }
-        texels.extend(channels.map(encode));
-        texels.push(encode(true_signed));
+        // As far as a texel can say.
+        let [r, g, b] = channels.map(|d| d.clamp(-SPREAD_TEXELS, SPREAD_TEXELS));
+        distances.push([r, g, b, true_signed.clamp(-SPREAD_TEXELS, SPREAD_TEXELS)]);
     }
+    remove_clashes(&mut distances, width as usize);
+    let texels = distances.into_iter().flatten().map(encode).collect();
     Some(Field {
         width,
         height,
