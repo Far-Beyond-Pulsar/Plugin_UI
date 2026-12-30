@@ -41,6 +41,8 @@ mod editor_plugin;
 #[cfg(feature = "editor")]
 mod file_types;
 #[cfg(feature = "editor")]
+mod language_fonts;
+#[cfg(feature = "editor")]
 pub use editor_plugin::*;
 
 /// The plugin's editor provider, registered by `build` (origin-gated).
@@ -71,6 +73,8 @@ pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
         prefix: "UiEditor.Problem.",
         template: |key| rust_i18n::t!(key).into_owned(),
     });
+    #[cfg(feature = "editor")]
+    language_fonts::build(p);
     examples::build(p);
     runtime::build(p);
     #[cfg(all(feature = "editor", feature = "builtin"))]

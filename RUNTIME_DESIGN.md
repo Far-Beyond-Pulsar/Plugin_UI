@@ -97,6 +97,11 @@ already in the repository; check their licence files travel with them). Fonts mu
 reach a packaged game. UTF-8 beyond ASCII must work. The debug overlay's 8x8 font is
 a diagnostics tool: leave it.
 
+The scripts these families lack come from the fonts of the game's languages
+(`TextSystem::use_fonts`), asked in order with the shown language's first.
+Shaped lines always start at the box's left edge, also right-to-left ones; the
+painter justifies each by its width.
+
 ## The component, parameters and handles
 
 A widget on screen or in the world is an **entity with a `WidgetComponent`**: the

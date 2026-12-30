@@ -4,7 +4,9 @@
 //! - **Fonts** are embedded in the binary (so a packaged game has them), each
 //!   with its licence beside it in `fonts/`: IBM Plex Sans (regular, bold,
 //!   italic, bold italic) and JetBrains Mono (regular), both OFL 1.1. No
-//!   system font is read, so text is the same on every machine.
+//!   system font is read, so text is the same on every machine. The scripts
+//!   they lack (Arabic, Chinese, ...) come from the fonts of the game's
+//!   languages ([`TextSystem::use_fonts`], [`fallback`]).
 //! - **Shaping and line breaking** are `cosmic-text`'s (HarfBuzz-style
 //!   shaping, Unicode line breaking and bidirectional text). [`TextSystem`] is
 //!   the [`TextMetrics`] layout measures with, and the same shaped result is
@@ -16,15 +18,17 @@
 //!   ([`msdf`]), one per glyph whatever its size.
 
 pub mod atlas;
+mod fallback;
 pub mod msdf;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use cosmic_text::{
-    fontdb, Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FontSystem, LetterSpacing, Metrics,
-    Shaping, Style, SwashCache, SwashContent, Weight, Wrap,
+    fontdb, Align, Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FontSystem, LetterSpacing,
+    Metrics, Shaping, Style, SwashCache, SwashContent, Weight, Wrap,
 };
+use pulsar_localization::Font;
 use widget_asset::layout::{TextMetrics, TextRequest};
 use widget_asset::model::Vec2;
 
@@ -92,6 +96,11 @@ pub enum GlyphKey {
 
 struct Shaper {
     fonts: FontSystem,
+    /// The languages' fonts, by [`Font::id`], with the family each is. Never
+    /// unloaded: shaped text names them.
+    families: HashMap<String, Option<&'static str>>,
+    /// The families asked for what the built-in fonts lack, in order.
+    order: Vec<&'static str>,
     swash: SwashCache,
     cache: HashMap<ShapeKey, (Arc<ShapedText>, u64)>,
     clock: u64,
@@ -139,7 +148,9 @@ impl TextSystem {
         db.set_monospace_family(MONO);
         Self {
             shaper: Mutex::new(Shaper {
-                fonts: FontSystem::new_with_locale_and_db("en-US".into(), db),
+                fonts: fallback::system(db, Vec::new()),
+                families: HashMap::new(),
+                order: Vec::new(),
                 swash: SwashCache::new(),
                 cache: HashMap::new(),
                 clock: 0,
@@ -147,6 +158,15 @@ impl TextSystem {
             }),
             atlas: Mutex::new(atlas::GlyphAtlas::new()),
         }
+    }
+
+    /// Take the letters the built-in fonts lack from `fonts`, those for
+    /// `language` first: Chinese, Japanese and Korean draw some of the same
+    /// characters differently. Text shaped from now on uses them; the same
+    /// again costs a compare. Text systems are shared, so the worlds of one
+    /// process share this order.
+    pub fn use_fonts(&self, fonts: &[Font], language: &str) {
+        lock(&self.shaper).use_fonts(fonts, language);
     }
 
     /// The atlas, for uploading and inspection.
@@ -314,6 +334,43 @@ impl helio_ui_api::AtlasSource for TextSystem {
 }
 
 impl Shaper {
+    fn use_fonts(&mut self, fonts: &[Font], language: &str) {
+        let is_new = |font: &&Font| !self.families.contains_key(&font.id());
+        let new: Vec<&Font> = fonts.iter().filter(is_new).collect();
+        let mut db = None;
+        if !new.is_empty() {
+            let mut fonts = std::mem::replace(&mut self.fonts, fallback::empty())
+                .into_locale_and_db()
+                .1;
+            for font in new {
+                let family = fallback::load(&mut fonts, font);
+                self.families.insert(font.id(), family);
+            }
+            fallback::complete_weights(&mut fonts, self.families.values().flatten());
+            db = Some(fonts);
+        }
+        let mut order: Vec<&'static str> = Vec::new();
+        let (first, rest): (Vec<_>, Vec<_>) = fonts.iter().partition(|font| font.is_for(language));
+        for font in first.into_iter().chain(rest) {
+            if let Some(Some(family)) = self.families.get(&font.id()) {
+                if !order.contains(family) {
+                    order.push(family);
+                }
+            }
+        }
+        if db.is_none() && order == self.order {
+            return;
+        }
+        let db = db.unwrap_or_else(|| {
+            std::mem::replace(&mut self.fonts, fallback::empty())
+                .into_locale_and_db()
+                .1
+        });
+        self.fonts = fallback::system(db, order.clone());
+        self.order = order;
+        self.cache.clear();
+    }
+
     fn shape(&mut self, key: &ShapeKey) -> ShapedText {
         let size = f32::from_bits(key.size).max(1.0);
         let line_height = size * f32::from_bits(key.line_height).max(0.1);
@@ -344,7 +401,10 @@ impl Shaper {
             },
         );
         buffer.set_size(&mut self.fonts, wrap, None);
-        buffer.set_text(&mut self.fonts, &key.text, &attrs, Shaping::Advanced, None);
+        // Every line from the box's start: whoever draws it justifies it by its
+        // width. Left to itself, a right-to-left line starts at the far side.
+        let align = Some(Align::Left);
+        buffer.set_text(&mut self.fonts, &key.text, &attrs, Shaping::Advanced, align);
         buffer.shape_until_scroll(&mut self.fonts, false);
         let mut out = ShapedText {
             font_size: size,

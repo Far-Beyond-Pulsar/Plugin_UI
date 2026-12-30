@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 use crate::scaling::ScreenScaling;
 use glam::{DMat4, DVec3, Vec3};
 use helio_ui_api::{UiBatch, UiFrame, UiLayer, UiPlacement, UiPlacements};
+use pulsar_localization::Language;
 use pulsar_scenedb::gpu::TextureStore;
 use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::owner_of;
@@ -231,6 +232,8 @@ impl Instance {
 pub struct ViewItem {
     pub tree: ResolvedNode,
     asset_version: u64,
+    /// The revision of the language its words are in.
+    language: u64,
     values: HashMap<ParamId, Json>,
     /// The size it was laid out in, in widget units.
     pub layout_size: Vec2,
@@ -260,8 +263,9 @@ pub struct View {
 }
 
 struct PaintedSubtitle {
-    /// The subtitle revision, atlas epoch and screen scale it was painted at.
-    of: (u64, u64, u32),
+    /// The subtitle revision, atlas epoch, screen scale and language revision
+    /// it was painted at.
+    of: (u64, u64, u32, u64),
     revision: u64,
     primitives: Arc<[helio_ui_api::UiPrimitive]>,
 }
@@ -306,6 +310,8 @@ pub struct WidgetScene {
     hud_hidden: bool,
     /// The subtitle and its revision.
     subtitle: (u64, Option<Subtitle>),
+    /// What the words are shown in, as the world had it at the last `sync`.
+    language: Arc<Language>,
     pub instances: HashMap<Entity, Instance>,
     /// Moves whenever any view's layers can differ.
     pub revision: u64,
@@ -375,6 +381,7 @@ impl WidgetScene {
 
     /// Take in what changed in `world` since the last call.
     pub fn sync(&mut self, world: &World) {
+        self.follow_language(world);
         let first = self.cursors.is_none();
         let mut cursors = self.cursors.take().unwrap_or_else(|| Cursors {
             widgets: world.open_change_cursor::<WidgetComponent>(),
@@ -433,6 +440,19 @@ impl WidgetScene {
             cursors.placed = None;
         }
         self.cursors = Some(cursors);
+    }
+
+    /// Take the world's language. A change resolves the shown widgets again.
+    fn follow_language(&mut self, world: &World) {
+        let localization = pulsar_localization::of(world);
+        let language = localization.language();
+        // The empty language of a world nobody hosts is new in each world.
+        if language.revision() == self.language.revision() {
+            return;
+        }
+        crate::text_system().use_fonts(&localization.fonts(), language.code());
+        self.language = language;
+        self.revision += 1;
     }
 
     fn rescan(&mut self, world: &World) {
@@ -766,6 +786,7 @@ impl WidgetScene {
                 &mut self.stats,
                 &mut self.next,
                 self.scaling,
+                &self.language,
             );
             shown.push((instance.placing.z_order, instance.key, *entity));
         }
@@ -811,10 +832,16 @@ impl WidgetScene {
             view.subtitle = None;
             return None;
         };
-        let of = (self.subtitle.0, epoch, self.scaling.scale.to_bits());
+        let of = (
+            self.subtitle.0,
+            epoch,
+            self.scaling.scale.to_bits(),
+            self.language.revision(),
+        );
         if view.subtitle.as_ref().is_none_or(|p| p.of != of) {
             let primitives = crate::subtitle::primitives(
                 subtitle,
+                &self.language,
                 output,
                 self.scaling.scale,
                 crate::text_system(),
@@ -963,21 +990,33 @@ enum Dirty {
     Nothing,
     Paint,
     Layout,
+    /// Whether its words are translated changed: resolved again, from the
+    /// words as written.
+    Words,
 }
 
 /// Set the properties `param` drives under `node`; returns what that needs.
-fn apply(node: &mut ResolvedNode, param: ParamId, value: &Json, text: &dyn TextMetrics) -> Dirty {
+fn apply(
+    node: &mut ResolvedNode,
+    param: ParamId,
+    value: &Json,
+    language: &Language,
+    text: &dyn TextMetrics,
+) -> Dirty {
     let mut dirty = Dirty::Nothing;
     for index in 0..node.drivers.len() {
         if node.drivers[index].1 != param {
             continue;
         }
         let prop = node.drivers[index].0.clone();
-        if !drive(node, &prop, value) {
+        let shown = crate::language::shown(node, &prop, value, language);
+        if !drive(node, &prop, &shown) {
             continue;
         }
         let needs = if PAINT_ONLY.contains(&prop.as_str()) {
             Dirty::Paint
+        } else if prop == "localize" {
+            Dirty::Words
         } else if prop == "text" && node.kind == Kind::Text && !node.view().bool("wrap") {
             // A new text that takes the room the old one did (a counter in a
             // face with tabular figures, a right-aligned number in a fixed
@@ -996,7 +1035,7 @@ fn apply(node: &mut ResolvedNode, param: ParamId, value: &Json, text: &dyn TextM
         }
     }
     for child in &mut node.children {
-        let needs = apply(child, param, value, text);
+        let needs = apply(child, param, value, language, text);
         if needs > dirty {
             dirty = needs;
         }
@@ -1088,6 +1127,17 @@ fn layout_of(
     )
 }
 
+/// `widget` with its parameters at `values` and its words in `language`.
+fn words_tree(
+    widget: &LoadedWidget,
+    values: &HashMap<ParamId, Json>,
+    language: &Language,
+) -> ResolvedNode {
+    let mut tree = resolve_with(&widget.asset, values, &widget.library);
+    crate::language::translate_tree(&mut tree, language);
+    tree
+}
+
 #[allow(clippy::too_many_arguments)]
 fn update_item(
     view: &mut View,
@@ -1100,6 +1150,7 @@ fn update_item(
     stats: &mut Stats,
     next: &mut u64,
     scaling: ScreenScaling,
+    language: &Language,
 ) {
     let Some((version, widget)) = &instance.widget else {
         return;
@@ -1110,17 +1161,18 @@ fn update_item(
     let fresh = view
         .items
         .get(&entity)
-        .is_none_or(|item| item.asset_version != *version);
+        .is_none_or(|item| item.asset_version != *version || item.language != language.revision());
     let mut dirty = Dirty::Nothing;
     if fresh {
         let values = instance.values(&widget.asset);
-        let tree = resolve_with(&widget.asset, &values, &widget.library);
+        let tree = words_tree(widget, &values, language);
         stats.resolves += 1;
         view.items.insert(
             entity,
             ViewItem {
                 tree,
                 asset_version: *version,
+                language: language.revision(),
                 values,
                 layout_size,
                 mapping,
@@ -1148,12 +1200,23 @@ fn update_item(
                 .and_then(|v| parameter.class.coerce(v))
                 .unwrap_or_else(|| parameter.default.clone());
             if item.values.get(&parameter.id) != Some(&value) {
-                let needs = apply(&mut item.tree, parameter.id, &value, text.as_ref());
+                let needs = apply(
+                    &mut item.tree,
+                    parameter.id,
+                    &value,
+                    language,
+                    text.as_ref(),
+                );
                 if needs > dirty {
                     dirty = needs;
                 }
                 item.values.insert(parameter.id, value);
             }
+        }
+        if dirty == Dirty::Words {
+            item.tree = words_tree(widget, &item.values, language);
+            stats.resolves += 1;
+            dirty = Dirty::Layout;
         }
         if item.layout_size != layout_size {
             item.layout_size = layout_size;

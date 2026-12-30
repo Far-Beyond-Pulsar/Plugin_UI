@@ -41,6 +41,8 @@ engine_backend = { path = "../../../crates/core/engine_backend", default-feature
 engine_fs = { workspace = true }
 helio_component = { workspace = true }
 pulsar_settings = { workspace = true }
+# The fonts of the scripts a game's languages are written in.
+pulsar_localization = { workspace = true }
 ui_types_common = { workspace = true }
 plugin_editor_api = { workspace = true }
 plugin_manager = { workspace = true, optional = true }
