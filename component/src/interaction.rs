@@ -57,6 +57,7 @@ use crate::field::{
 use crate::happened::{Happened, WidgetEvent};
 use crate::navigation::{self, Devices, Direction, Focusable, Nav};
 use crate::runtime::{NodeKey, PointerCamera, WidgetScene, ensure_runtime, runtime_of};
+use crate::touch;
 
 mod lists;
 mod memory;
@@ -154,7 +155,7 @@ fn plane_point(
 
 /// Where `pointer` (output pixels) is on `widget`, in its layout units, also
 /// outside it.
-fn point_on(scene: &WidgetScene, widget: Entity, pointer: Vec2) -> Option<Vec2> {
+pub(crate) fn point_on(scene: &WidgetScene, widget: Entity, pointer: Vec2) -> Option<Vec2> {
     let (output, camera) = scene.pointer_view?;
     if scene.instances.get(&widget)?.placing.world_space {
         return plane_point(scene, widget, &camera, output, pointer).map(|(_, local)| local);
@@ -163,7 +164,7 @@ fn point_on(scene: &WidgetScene, widget: Entity, pointer: Vec2) -> Option<Vec2> 
     Some(unmapped(&item.mapping, pointer))
 }
 
-fn unmapped(m: &crate::paint::Mapping, pointer: Vec2) -> Vec2 {
+pub(crate) fn unmapped(m: &crate::paint::Mapping, pointer: Vec2) -> Vec2 {
     Vec2::new(
         pointer.x / m.scale - m.origin.x,
         pointer.y / m.scale - m.origin.y,
@@ -222,6 +223,7 @@ pub fn claims(world: &World, x: f64, y: f64) -> bool {
         lists::under(&scene, pointer).is_some()
             || hit(&scene, pointer).is_some()
             || scrolling::thumb_under(&scene, pointer).is_some()
+            || touch::under(&scene, pointer).is_some()
     })
 }
 
@@ -1066,6 +1068,20 @@ fn follow(scene: &mut WidgetScene, to: Option<(Entity, NodeKey)>, raised: &mut V
     }
 }
 
+/// The mouse on the on-screen controls, as a finger is.
+fn mouse(
+    fingers: &mut touch::Fingers,
+    scene: &WidgetScene,
+    pointer: Pointer,
+) -> Option<pulsar_events::builtin::VirtualKey> {
+    match pointer {
+        Pointer::Down(at) => fingers.press(scene, touch::MOUSE, at),
+        Pointer::Moved(at) => fingers.moved(scene, touch::MOUSE, at),
+        Pointer::Up(_) => fingers.release(touch::MOUSE),
+        Pointer::Away | Pointer::Wheel(_) => None,
+    }
+}
+
 /// The name of the node at `key` of the widget on `widget`, also when it is no
 /// longer shown.
 fn name_of(scene: &WidgetScene, widget: Entity, key: &NodeKey) -> String {
@@ -1115,9 +1131,29 @@ fn publish(world: &mut World, scene_ids: &[(Entity, WidgetId)], raised: Vec<Rais
 #[derive(Clone, Debug)]
 enum Input {
     Pointer(Pointer),
-    Key { code: i64, down: bool },
+    Key {
+        code: i64,
+        down: bool,
+    },
     Text(String),
-    Control { control: String, value: f64 },
+    Control {
+        control: String,
+        value: f64,
+    },
+    /// A finger on a touch screen, for the on-screen controls ([`touch`]).
+    Finger {
+        finger: i64,
+        phase: Phase,
+        at: Vec2,
+    },
+}
+
+/// What a finger did.
+#[derive(Clone, Copy, Debug)]
+enum Phase {
+    Down,
+    Moved,
+    Up,
 }
 
 #[derive(Default)]
@@ -1145,11 +1181,21 @@ fn number(event: &DynEvent, field: usize) -> f64 {
     }
 }
 
+/// A finger event's `finger`, `x` and `y`.
+fn finger(event: &DynEvent, phase: Phase) -> Input {
+    Input::Finger {
+        finger: number(event, 0) as i64,
+        phase,
+        at: Vec2::new(number(event, 1) as f32, number(event, 2) as f32),
+    }
+}
+
 impl Listening {
     fn to(hub: &EventHub) -> Self {
         use pulsar_events::builtin::{
             ControllerChanged, GamepadChanged, KeyDown, KeyUp, MouseButtonDown, MouseMoved,
-            MouseWheel, PointerClaimedDown, PointerClaimedUp, TextTyped,
+            MouseWheel, PointerClaimedDown, PointerClaimedUp, TextTyped, TouchDown, TouchMoved,
+            TouchUp,
         };
         let inbox = Inbox::default();
         let mut subscriptions = Vec::new();
@@ -1211,6 +1257,13 @@ impl Listening {
                 down: false,
             })
         });
+        route(TouchDown::stable_type_id(), |e| {
+            Some(finger(e, Phase::Down))
+        });
+        route(TouchMoved::stable_type_id(), |e| {
+            Some(finger(e, Phase::Moved))
+        });
+        route(TouchUp::stable_type_id(), |e| Some(finger(e, Phase::Up)));
         // A pad the input runtime reads, and one the host reads (a headset).
         for id in [
             ControllerChanged::stable_type_id(),
@@ -1241,6 +1294,8 @@ struct Session {
     /// The key held in the text input, and when it does what it did again.
     typing: Option<(i64, Instant)>,
     clipboard: SystemClipboard,
+    /// The on-screen controls the fingers hold.
+    fingers: touch::Fingers,
     /// The right stick, and when it last scrolled.
     stick: Vec2,
     scrolled: Option<Instant>,
@@ -1325,6 +1380,7 @@ pub fn system(context: &mut SystemContext<'_>) {
         );
     }
     let mut raised = Vec::new();
+    let mut said = Vec::new();
     let mut backs = Vec::new();
     // The id of each widget something happened to.
     let mut ids: Vec<(Entity, WidgetId)> = Vec::new();
@@ -1341,7 +1397,15 @@ pub fn system(context: &mut SystemContext<'_>) {
         let mut asked = Vec::new();
         for input in std::mem::take(&mut session.taken) {
             match &input {
-                Input::Pointer(pointer) => raised.extend(handle(&mut scene, *pointer)),
+                Input::Pointer(pointer) => {
+                    said.extend(mouse(&mut session.fingers, &scene, *pointer));
+                    raised.extend(handle(&mut scene, *pointer));
+                }
+                Input::Finger { finger, phase, at } => said.extend(match phase {
+                    Phase::Down => session.fingers.press(&scene, *finger, *at),
+                    Phase::Moved => session.fingers.moved(&scene, *finger, *at),
+                    Phase::Up => session.fingers.release(*finger),
+                }),
                 Input::Key { code, down } => {
                     match session.field_key(&mut scene, *code, *down, now) {
                         Some(happened) => raised.extend(happened),
@@ -1374,6 +1438,7 @@ pub fn system(context: &mut SystemContext<'_>) {
             raised.extend(navigate(&mut scene, nav, ui_mode).0);
         }
         raised.extend(session.repeat_field(&mut scene, now));
+        said.extend(session.fingers.settle(&scene));
         let since = session.scrolled.replace(now);
         if ui_mode && let Some(since) = since {
             scrolling::stick(&mut scene, session.stick, now - since, &mut raised);
@@ -1430,6 +1495,11 @@ pub fn system(context: &mut SystemContext<'_>) {
                 component.focused_button = name;
             }
         }
+    }
+    for key in said {
+        context
+            .events
+            .publish(pulsar_events::gamma::Channel::Global, key);
     }
     publish(context.world, &ids, raised);
     for (widget, back) in backs {

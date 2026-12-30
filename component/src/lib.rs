@@ -49,6 +49,7 @@ pub mod runtime;
 pub mod scaling;
 #[cfg(feature = "gpu")]
 pub mod subtitle;
+pub mod touch;
 
 pub use component::{
     FocusRequest, WIDGET_CLASS_NAME, WidgetAction, WidgetAssetPath, WidgetComponent, WidgetParams,
