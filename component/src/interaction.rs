@@ -13,6 +13,12 @@
 //! the scene has read it back it is in [`WidgetScene::changed`], so two changes
 //! in one frame add up.
 //!
+//! **Lists.** A click or accept opens the list of a combo box. While it is open
+//! it takes the pointer and the keys first (`lists`).
+//!
+//! **Scrolling.** The wheel, a held scrollbar, Page Up and Page Down and the
+//! right stick scroll a scroll box, and it follows the focus (`scrolling`).
+//!
 //! **Focus.** At most one button or control of the world's widgets has it. A script gives
 //! it ([`crate::component::FocusRequest`]); in the UI input mode a widget with
 //! a Focused First button takes it when shown, and the first navigation key
@@ -48,8 +54,12 @@ use crate::events::{ButtonPhase, queue_button_event, queue_value_event};
 use crate::field::{
     Clipboard, Did, Field, Modifiers, REPEAT_DELAY, REPEAT_EVERY, Rules, SystemClipboard,
 };
+use crate::happened::{Happened, WidgetEvent};
 use crate::navigation::{self, Devices, Direction, Focusable, Nav};
 use crate::runtime::{NodeKey, PointerCamera, WidgetScene, ensure_runtime, runtime_of};
+
+mod lists;
+mod scrolling;
 
 /// A button or control under the pointer.
 #[derive(Clone, Debug, PartialEq)]
@@ -62,18 +72,15 @@ pub struct ButtonHit {
     pub enabled: bool,
 }
 
-/// What is solid under `point` (the tree's layout units): the innermost button
-/// or control it is part of, if any. `None` when nothing of this widget is
-/// there.
-fn hit_widget(widget: Entity, tree: &ResolvedNode, point: Vec2) -> Option<Option<ButtonHit>> {
-    let hit = display::hit_test(tree, point, &|_| true)?;
+/// The innermost button or control that the node `at` is part of.
+fn operated_at(scene: &WidgetScene, at: &(Entity, NodeKey)) -> Option<ButtonHit> {
     let mut found = None;
-    tree.walk(&mut |node| {
-        if is_operated(node.kind) && hit.key.starts_with(&node.key) {
+    scene.shown_tree(at.0)?.walk(&mut |node| {
+        if is_operated(node.kind) && at.1.starts_with(&node.key) {
             let view = node.view();
             // A parent is walked before its children: the innermost wins.
             found = Some(ButtonHit {
-                widget,
+                widget: at.0,
                 node: node.key.clone(),
                 kind: node.kind,
                 name: node.name.clone(),
@@ -82,7 +89,7 @@ fn hit_widget(widget: Entity, tree: &ResolvedNode, point: Vec2) -> Option<Option
             });
         }
     });
-    Some(found)
+    found
 }
 
 /// The point of a world widget's plane under the pointer, in widget units,
@@ -160,11 +167,19 @@ fn unmapped(m: &crate::paint::Mapping, pointer: Vec2) -> Vec2 {
     )
 }
 
-/// The button or control under `pointer` (output pixels) in the view last shown: screen
-/// widgets from the top, then the nearest world widget. A widget's solid parts
-/// hide what is under them.
+/// The button or control under `pointer` (output pixels) in the view last
+/// shown. A widget's solid parts hide what is under them.
 pub fn hit(scene: &WidgetScene, pointer: Vec2) -> Option<ButtonHit> {
+    operated_at(scene, &solid(scene, pointer)?)
+}
+
+/// The innermost solid part of a widget under `pointer`: of the screen widgets
+/// from the top, then of the nearest world widget.
+fn solid(scene: &WidgetScene, pointer: Vec2) -> Option<(Entity, NodeKey)> {
     let (output, camera) = scene.pointer_view?;
+    let part = |tree: &ResolvedNode, local: Vec2| {
+        display::hit_test(tree, local, &|_| true).map(|node| node.key.clone())
+    };
     if let Some(view) = scene.screen_views.get(&output) {
         for batch in view.layer.batches.iter().rev() {
             let Some((entity, _)) = scene.instances.iter().find(|(_, i)| i.key == batch.key) else {
@@ -173,13 +188,12 @@ pub fn hit(scene: &WidgetScene, pointer: Vec2) -> Option<ButtonHit> {
             let Some(item) = view.items.get(entity) else {
                 continue;
             };
-            let local = unmapped(&item.mapping, pointer);
-            if let Some(found) = hit_widget(*entity, &item.tree, local) {
-                return found;
+            if let Some(found) = part(&item.tree, unmapped(&item.mapping, pointer)) {
+                return Some((*entity, found));
             }
         }
     }
-    let mut nearest: Option<(f32, Option<ButtonHit>)> = None;
+    let mut nearest: Option<(f32, Entity, NodeKey)> = None;
     for (entity, item) in &scene.world_view.items {
         if !scene.instances.get(entity).is_some_and(|i| i.is_shown()) {
             continue;
@@ -187,20 +201,25 @@ pub fn hit(scene: &WidgetScene, pointer: Vec2) -> Option<ButtonHit> {
         let Some((t, local)) = plane_point(scene, *entity, &camera, output, pointer) else {
             continue;
         };
-        if nearest.as_ref().is_some_and(|(best, _)| *best <= t) {
+        if nearest.as_ref().is_some_and(|(best, ..)| *best <= t) {
             continue;
         }
-        if let Some(found) = hit_widget(*entity, &item.tree, local) {
-            nearest = Some((t, found));
+        if let Some(found) = part(&item.tree, local) {
+            nearest = Some((t, *entity, found));
         }
     }
-    nearest.and_then(|(_, found)| found)
+    nearest.map(|(_, entity, found)| (entity, found))
 }
 
 /// Whether a press at `(x, y)` is the widgets'.
 pub fn claims(world: &World, x: f64, y: f64) -> bool {
-    runtime_of(world)
-        .is_some_and(|runtime| hit(&runtime.lock(), Vec2::new(x as f32, y as f32)).is_some())
+    let pointer = Vec2::new(x as f32, y as f32);
+    runtime_of(world).is_some_and(|runtime| {
+        let scene = runtime.lock();
+        lists::under(&scene, pointer).is_some()
+            || hit(&scene, pointer).is_some()
+            || scrolling::thumb_under(&scene, pointer).is_some()
+    })
 }
 
 /// A pointer event, in output pixels.
@@ -211,6 +230,8 @@ pub enum Pointer {
     Up(Vec2),
     /// A press that is not the widgets': it went to the game.
     Away,
+    /// The wheel turned, in notches: up and right are positive.
+    Wheel(Vec2),
 }
 
 fn button_of(key: &Option<ButtonHit>) -> Option<(Entity, NodeKey)> {
@@ -355,11 +376,11 @@ fn change(scene: &mut WidgetScene, at: &(Entity, NodeKey), to: &Json, raised: &m
     scene.changed.insert(at.clone(), to.clone());
     let mut changed = Raised::new(at.0, at.1.clone(), ButtonPhase::Changed);
     changed.value = Some(to);
-    if kind == ControlKind::CheckBox {
-        // A tick is all there is to it.
-        changed.action = action_of(scene, at);
-    } else {
-        scene.uncommitted = Some(at.clone());
+    match kind {
+        // A tick or a choice is all there is to it.
+        ControlKind::CheckBox | ControlKind::ComboBox => changed.action = action_of(scene, at),
+        ControlKind::Slider | ControlKind::TextInput => scene.uncommitted = Some(at.clone()),
+        ControlKind::ScrollBox => {}
     }
     raised.push(changed);
 }
@@ -562,6 +583,7 @@ fn focus(scene: &mut WidgetScene, to: Option<(Entity, NodeKey)>, raised: &mut Ve
     }
     commit(scene, raised);
     scene.field = None;
+    lists::close(scene);
     if let Some((widget, node)) = from {
         raised.push(Raised::new(widget, node, ButtonPhase::Unfocused));
         if let Some(instance) = scene.instances.get_mut(&widget) {
@@ -643,6 +665,7 @@ fn stacking(scene: &WidgetScene, widget: Entity) -> Option<impl Ord> {
 /// Focused First button. Nothing to do, and nothing allocated, while neither
 /// the widgets nor the mode changed.
 pub fn settle(scene: &mut WidgetScene, ui_mode: bool) -> Vec<Raised> {
+    lists::follow(scene);
     let screen = scene
         .pointer_view
         .and_then(|(output, _)| scene.screen_views.get(&output))
@@ -715,6 +738,9 @@ pub fn settle(scene: &mut WidgetScene, ui_mode: bool) -> Vec<Raised> {
         let first = initial(scene, true);
         focus(scene, first, &mut raised);
     }
+    if raised.iter().any(|r| r.phase == ButtonPhase::Focused) {
+        scrolling::reveal_focus(scene, &mut raised);
+    }
     // Checked against what the changes above left.
     scene.focus_checked = Some((scene.revision, now.1, now.2, ui_mode));
     raised
@@ -730,6 +756,9 @@ pub fn navigate(
 ) -> (Vec<Raised>, Option<(Entity, WidgetAction)>) {
     let mut raised = Vec::new();
     let mut back = None;
+    if lists::navigate(scene, nav, &mut raised) {
+        return (raised, back);
+    }
     scene.focus_cleared = false;
     let current = focused(scene);
     let kind = current.as_ref().and_then(|at| kind_of(scene, at));
@@ -775,6 +804,8 @@ pub fn navigate(
             }
             if let Some(at) = held.as_ref().filter(|_| kind == Some(Kind::CheckBox)) {
                 toggle(scene, at, &mut raised);
+            } else if let Some(at) = held.as_ref().filter(|_| kind == Some(Kind::ComboBox)) {
+                lists::open(scene, at);
             } else if let Some((widget, node)) = held {
                 raised.push(Raised::new(widget, node.clone(), ButtonPhase::Released));
                 if let Some(button) = focusables_of(scene, widget)
@@ -808,6 +839,9 @@ pub fn navigate(
             }
         }
     }
+    if raised.iter().any(|r| r.phase == ButtonPhase::Focused) {
+        scrolling::reveal_focus(scene, &mut raised);
+    }
     (raised, back)
 }
 
@@ -815,6 +849,15 @@ pub fn navigate(
 /// happened to the buttons and controls, in order.
 pub fn handle(scene: &mut WidgetScene, event: Pointer) -> Vec<Raised> {
     let mut raised = Vec::new();
+    if let Pointer::Moved(at) | Pointer::Down(at) | Pointer::Up(at) = event {
+        let same = scene.pointer.replace(at) == Some(at);
+        if matches!(event, Pointer::Moved(_)) {
+            scene.pointer_held = same;
+        }
+    }
+    if lists::handle(scene, event, &mut raised) || scrolling::handle(scene, event, &mut raised) {
+        return raised;
+    }
     match event {
         Pointer::Moved(at) => {
             if drag(scene, at, &mut raised) {
@@ -866,6 +909,11 @@ pub fn handle(scene: &mut WidgetScene, event: Pointer) -> Vec<Raised> {
             match kind {
                 Some(Kind::Slider) => commit(scene, &mut raised),
                 Some(Kind::TextInput) => {}
+                Some(Kind::ComboBox) => {
+                    if over.is_some() {
+                        lists::open(scene, &(widget, node));
+                    }
+                }
                 Some(Kind::CheckBox) => {
                     if over.is_some() {
                         toggle(scene, &(widget, node), &mut raised);
@@ -885,6 +933,7 @@ pub fn handle(scene: &mut WidgetScene, event: Pointer) -> Vec<Raised> {
             }
         }
         Pointer::Away => leave_field(scene, None, &mut raised),
+        Pointer::Wheel(_) => {}
     }
     raised
 }
@@ -942,6 +991,18 @@ fn follow(scene: &mut WidgetScene, to: Option<(Entity, NodeKey)>, raised: &mut V
     }
 }
 
+/// The name of the node at `key` of the widget on `widget`, also when it is no
+/// longer shown.
+fn name_of(scene: &WidgetScene, widget: Entity, key: &NodeKey) -> String {
+    scene
+        .screen_views
+        .values()
+        .chain([&scene.world_view])
+        .find_map(|view| controls::find(&view.items.get(&widget)?.tree, key))
+        .map(|node| node.name.clone())
+        .unwrap_or_default()
+}
+
 /// Write the values the player changed to the components, and queue the
 /// component events of what happened: a handler reads the new value.
 fn publish(world: &mut World, scene_ids: &[(Entity, WidgetId)], raised: Vec<Raised>) {
@@ -957,9 +1018,14 @@ fn publish(world: &mut World, scene_ids: &[(Entity, WidgetId)], raised: Vec<Rais
             }
         }
         if let Some((_, id)) = scene_ids.iter().find(|(e, _)| *e == event.widget) {
-            match &event.value {
-                Some(value) => {
-                    queue_value_event(world, event.widget, id, &event.node, event.phase, value);
+            let kind = world.get::<WidgetComponent>(event.widget).and_then(|c| {
+                let (_, widget) = c.loaded()?;
+                Some(crate::controls::at(widget, &event.node)?.kind)
+            });
+            match event.value.as_ref().zip(kind) {
+                Some((value, kind)) => {
+                    let (widget, node, phase) = (event.widget, &event.node, event.phase);
+                    queue_value_event(world, widget, id, node, kind, phase, value);
                 }
                 None => queue_button_event(world, event.widget, id, &event.node, event.phase),
             }
@@ -1008,7 +1074,7 @@ impl Listening {
     fn to(hub: &EventHub) -> Self {
         use pulsar_events::builtin::{
             ControllerChanged, GamepadChanged, KeyDown, KeyUp, MouseButtonDown, MouseMoved,
-            PointerClaimedDown, PointerClaimedUp, TextTyped,
+            MouseWheel, PointerClaimedDown, PointerClaimedUp, TextTyped,
         };
         let inbox = Inbox::default();
         let mut subscriptions = Vec::new();
@@ -1048,6 +1114,12 @@ impl Listening {
         });
         route(MouseButtonDown::stable_type_id(), |_| {
             Some(Input::Pointer(Pointer::Away))
+        });
+        route(MouseWheel::stable_type_id(), |e| {
+            Some(Input::Pointer(Pointer::Wheel(Vec2::new(
+                number(e, 0) as f32,
+                number(e, 1) as f32,
+            ))))
         });
         route(TextTyped::stable_type_id(), |e| {
             Some(Input::Text(text(e, 0)))
@@ -1094,6 +1166,9 @@ struct Session {
     /// The key held in the text input, and when it does what it did again.
     typing: Option<(i64, Instant)>,
     clipboard: SystemClipboard,
+    /// The right stick, and when it last scrolled.
+    stick: Vec2,
+    scrolled: Option<Instant>,
 }
 
 impl Session {
@@ -1195,6 +1270,9 @@ pub fn system(context: &mut SystemContext<'_>) {
                 Input::Key { code, down } => {
                     match session.field_key(&mut scene, *code, *down, now) {
                         Some(happened) => raised.extend(happened),
+                        None if *down
+                            && ui_mode
+                            && scrolling::page(&mut scene, *code, &mut raised) => {}
                         None => asked.extend(session.devices.key(*code, *down, now)),
                     }
                 }
@@ -1203,6 +1281,11 @@ pub fn system(context: &mut SystemContext<'_>) {
                 }
                 Input::Text(_) => {}
                 Input::Control { control, value } => {
+                    match control.as_str() {
+                        "Gamepad.RightStickX" => session.stick.x = *value as f32,
+                        "Gamepad.RightStickY" => session.stick.y = *value as f32,
+                        _ => {}
+                    }
                     asked.extend(session.devices.control(control, *value, now));
                 }
             }
@@ -1216,11 +1299,28 @@ pub fn system(context: &mut SystemContext<'_>) {
             raised.extend(navigate(&mut scene, nav, ui_mode).0);
         }
         raised.extend(session.repeat_field(&mut scene, now));
+        let since = session.scrolled.replace(now);
+        if ui_mode && let Some(since) = since {
+            scrolling::stick(&mut scene, session.stick, now - since, &mut raised);
+        }
         // A slider the keys moved is done with when they let go.
         if scene.field.is_none() && marked(&scene, false).is_none() && !session.devices.is_moving()
         {
             commit(&mut scene, &mut raised);
         }
+        let happened = raised.iter().map(|event| {
+            let what = Happened::To {
+                phase: event.phase,
+                value: event.value.clone(),
+            };
+            let name = name_of(&scene, event.widget, &event.node);
+            (event.widget, WidgetEvent { name, what })
+        });
+        let back = backs.iter().map(|(widget, back): &(Entity, WidgetAction)| {
+            let (name, what) = (back.node.clone(), Happened::Back);
+            (*widget, WidgetEvent { name, what })
+        });
+        scene.happened = happened.chain(back).collect();
         for event in &raised {
             let shown = scene.instances.get(&event.widget);
             if matches!(event.phase, ButtonPhase::Focused | ButtonPhase::Unfocused)

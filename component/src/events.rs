@@ -1,5 +1,5 @@
-//! The events of a widget's buttons and controls (sliders, check boxes and
-//! text inputs): each one of the widget a component shows raises its own
+//! The events of a widget's buttons and controls (sliders, check boxes,
+//! text inputs, combo boxes and scroll boxes): each one of the widget a component shows raises its own
 //! events, so a script binds each one separately.
 //!
 //! Which events a component offers depends on the `.widget` asset it names
@@ -18,7 +18,7 @@ use pulsar_events::gamma::{DynValue, EventDescriptor, FieldType};
 use pulsar_events::{EventCategory, EventHub};
 use pulsar_scenedb::{Entity, World};
 use serde_json::Value as Json;
-use widget_asset::controls::{ControlKind, is_operated};
+use widget_asset::controls::ControlKind;
 use widget_asset::library::Library;
 use widget_asset::model::schema::Kind;
 use widget_asset::model::validate::WidgetSource;
@@ -74,8 +74,8 @@ impl ButtonPhase {
                 Self::Focused,
                 Self::Unfocused,
             ],
-            // A tick is one change: there is nothing to be done with.
-            Some(ControlKind::CheckBox) => &[
+            // A tick or a choice is one change: there is nothing to be done with.
+            Some(ControlKind::CheckBox | ControlKind::ComboBox) => &[
                 Self::Changed,
                 Self::Hovered,
                 Self::Unhovered,
@@ -90,6 +90,7 @@ impl ButtonPhase {
                 Self::Focused,
                 Self::Unfocused,
             ],
+            Some(ControlKind::ScrollBox) => &[Self::Changed],
             None => &[],
         }
     }
@@ -147,7 +148,7 @@ pub struct OperatedDecl {
 pub fn operated(widget: &WidgetAsset, library: &dyn WidgetSource) -> Vec<OperatedDecl> {
     let mut found = Vec::new();
     widget_asset::resolve::resolve(widget, library).walk(&mut |node| {
-        if is_operated(node.kind) {
+        if node.kind == Kind::Button || ControlKind::of(node.kind).is_some() {
             found.push(OperatedDecl {
                 key: node.key.clone(),
                 name: node.name.clone(),
@@ -188,6 +189,8 @@ pub fn descriptor(
         Some(ControlKind::Slider) => Some(("value", FieldType::F64)),
         Some(ControlKind::CheckBox) => Some(("checked", FieldType::Bool)),
         Some(ControlKind::TextInput) => Some(("text", FieldType::Str)),
+        Some(ControlKind::ComboBox) => Some(("index", FieldType::I64)),
+        Some(ControlKind::ScrollBox) => Some(("offset", FieldType::F64)),
         None => None,
     };
     EventDescriptor::dynamic_in(NAMESPACE, local_name(widget, key, phase), value)
@@ -260,12 +263,14 @@ pub fn queue_value_event(
     instance: Entity,
     widget: &WidgetId,
     key: &[NodeId],
+    kind: ControlKind,
     phase: ButtonPhase,
     value: &Json,
 ) {
     let value = match value {
         Json::Bool(checked) => DynValue::Bool(*checked),
         Json::String(text) => DynValue::Str(text.clone()),
+        number if kind == ControlKind::ComboBox => DynValue::I64(number.as_i64().unwrap_or(-1)),
         number => DynValue::F64(number.as_f64().unwrap_or(0.0)),
     };
     pulsar_world_registry::queue_component_event(

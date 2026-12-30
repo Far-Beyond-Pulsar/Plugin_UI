@@ -7,10 +7,11 @@
 //! same list answers "what did this draw" in tests.
 
 use crate::arc::{Arc, Ring, Segment};
-use crate::controls::{self, FieldEdit, SliderParts};
-use crate::layout::{self, draw_order, is_drawn, panels};
+use crate::controls::{self, FieldEdit, ListParts, OpenList, ScrollbarParts, SliderParts};
+use crate::layout::{self, draw_order, is_drawn};
 use crate::model::geom::{Color, Rect, Vec2};
 use crate::model::schema::Kind;
+use crate::model::NodeId;
 use crate::resolve::{InstanceStatus, ResolvedNode};
 
 /// How a shape is filled.
@@ -226,16 +227,25 @@ pub type NodeFocus<'a> = &'a dyn Fn(&ResolvedNode) -> bool;
 /// The caret and selection of the text input being typed into.
 pub type NodeEdit<'a> = &'a dyn Fn(&ResolvedNode) -> Option<FieldEdit>;
 
-/// [`build`] with each node's own state, focus and typing, appended to `out`.
+/// The combo box whose list is open.
+pub type NodeList<'a> = Option<(&'a [NodeId], &'a OpenList)>;
+
+/// [`build`] with each node's own state, focus and typing and the open list,
+/// appended to `out`.
 pub fn build_into(
     root: &ResolvedNode,
     options: &DisplayOptions,
     state: NodeState<'_>,
     focused: NodeFocus<'_>,
     edit: NodeEdit<'_>,
+    list: NodeList<'_>,
     out: &mut Vec<Cmd>,
 ) {
     paint(root, options, state, focused, edit, 1.0, out);
+    // Over everything else, and past the edge of what holds the combo box.
+    if let Some((key, open)) = list {
+        paint_list(root, key, open, out);
+    }
 }
 
 fn radii(v: [f32; 4], k: f32) -> [f32; 4] {
@@ -340,7 +350,7 @@ fn paint(
     }
 
     if node.kind == Kind::ScrollBox {
-        paint_scrollbar(node, rect, k, alpha, out);
+        paint_scrollbar(node, alpha, out);
     }
     if clip {
         out.push(Cmd::PopClip);
@@ -494,11 +504,11 @@ fn focus_ring(
     }
 }
 
-/// The focus ring of a control: on a text input's outline, and a little
+/// The focus ring of a control: on the outline of one that has it, and a little
 /// outside a check box or a slider, which have none.
 fn paint_control_focus(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec<Cmd>) {
     let v = node.view();
-    if node.kind == Kind::TextInput {
+    if matches!(node.kind, Kind::TextInput | Kind::ComboBox) {
         let corners = radii(v.quad("corner_radius"), k);
         return focus_ring(&v, rect, corners, k, alpha, out);
     }
@@ -913,40 +923,106 @@ fn paint_combo(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Ve
     });
 }
 
-fn paint_scrollbar(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec<Cmd>) {
+/// The open list of the combo box at `key`.
+fn paint_list(root: &ResolvedNode, key: &[NodeId], open: &OpenList, out: &mut Vec<Cmd>) {
+    let path = controls::path(root, key);
+    let Some(node) = path.last() else {
+        return;
+    };
+    let turned: Vec<_> = path
+        .iter()
+        .filter(|n| n.view().f32("angle") != 0.0)
+        .collect();
+    for around in &turned {
+        out.push(Cmd::PushRotation {
+            degrees: around.view().f32("angle"),
+            pivot: rotation_pivot(around),
+        });
+    }
     let v = node.view();
-    if !v.bool("scrollbar_visible") {
-        return;
+    let k = node.world.uniform();
+    let list = ListParts::of(node, screen_rect(root));
+    let corners = radii(v.quad("corner_radius"), k);
+    out.push(Cmd::Shadow {
+        rect: list.rect.translate(Vec2::new(0.0, 4.0 * k)),
+        radii: corners,
+        blur: 12.0 * k,
+        color: Color::BLACK.with_alpha(0.45),
+    });
+    field_frame(&v, list.rect, k, 1.0, out);
+    let selected = usize::try_from(v.i32("selected")).ok();
+    let pad = (v.insets("padding").left * k - list.edge).max(0.0);
+    let options = controls::options(node);
+    for (index, option) in options.iter().enumerate().skip(open.first).take(list.rows) {
+        let row = list.option(index, open.first);
+        if open.on == Some(index) {
+            out.push(Cmd::Quad {
+                rect: row,
+                radii: [4.0 * k; 4],
+                fill: Fill::Solid(v.color("highlight_color")),
+                border: None,
+                dash: 0.0,
+            });
+        }
+        let size = v.f32("font_size") * k;
+        let inner = Rect::new(
+            row.x + pad,
+            row.y + (row.h - size * 1.25) * 0.5,
+            (row.w - pad * 2.0).max(0.0),
+            size * 1.25,
+        );
+        out.push(Cmd::PushClip(inner));
+        out.push(Cmd::Text {
+            rect: inner,
+            text: option.clone(),
+            size,
+            weight: if selected == Some(index) {
+                "bold"
+            } else {
+                "regular"
+            }
+            .into(),
+            italic: false,
+            color: v.color("color"),
+            justify: Justify::Left,
+            wrap: false,
+            line_height: 1.25,
+            font: "sans".into(),
+            spacing: 0.0,
+            outline: None,
+        });
+        out.push(Cmd::PopClip);
     }
-    let horizontal = v.choice("orientation") == "horizontal";
-    let content = panels::scroll_extent(node) * k;
-    let view = if horizontal { rect.w } else { rect.h };
-    if content <= view + 0.5 || view <= 0.0 {
-        return;
+    if list.count > list.rows {
+        let room = list.rows as f32 * list.row;
+        let part = room / list.count as f32;
+        let thickness = 4.0 * k;
+        out.push(Cmd::Quad {
+            rect: Rect::new(
+                list.rect.right() - thickness - 2.0 * k,
+                list.rect.y + list.edge + open.first as f32 * part,
+                thickness,
+                list.rows as f32 * part,
+            ),
+            radii: [thickness * 0.5; 4],
+            fill: Fill::Solid(v.color("color").faded(0.35)),
+            border: None,
+            dash: 0.0,
+        });
     }
-    let thickness = 6.0 * k;
-    let t0 = (v.f32("scroll_offset").max(0.0) * k / content).clamp(0.0, 1.0);
-    let len = (view / content).clamp(0.05, 1.0);
-    let color = v.color("scrollbar_color").faded(alpha);
-    let thumb = if horizontal {
-        Rect::new(
-            rect.x + t0 * rect.w,
-            rect.bottom() - thickness - 2.0 * k,
-            len * rect.w,
-            thickness,
-        )
-    } else {
-        Rect::new(
-            rect.right() - thickness - 2.0 * k,
-            rect.y + t0 * rect.h,
-            thickness,
-            len * rect.h,
-        )
+    for _ in &turned {
+        out.push(Cmd::PopRotation);
+    }
+}
+
+fn paint_scrollbar(node: &ResolvedNode, alpha: f32, out: &mut Vec<Cmd>) {
+    let Some(ScrollbarParts { thumb, .. }) = ScrollbarParts::of(node) else {
+        return;
     };
     out.push(Cmd::Quad {
         rect: thumb,
-        radii: [thickness * 0.5; 4],
-        fill: Fill::Solid(color),
+        radii: [thumb.w.min(thumb.h) * 0.5; 4],
+        fill: Fill::Solid(node.view().color("scrollbar_color").faded(alpha)),
         border: None,
         dash: 0.0,
     });
@@ -1150,6 +1226,7 @@ mod tests {
                 &look,
                 &|n| focused && n.name == "Btn",
                 &|_| None,
+                None,
                 &mut out,
             );
             out.iter().filter(|c| matches!(c, Cmd::Quad { .. })).count()
@@ -1385,6 +1462,7 @@ mod tests {
             &|_| None,
             &|n| focused && n.name == "Control",
             &|n| edit.clone().filter(|_| n.name == "Control"),
+            None,
             &mut out,
         );
         out

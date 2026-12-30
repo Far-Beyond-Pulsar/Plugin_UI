@@ -1,6 +1,6 @@
 //! The events and calls a `WidgetComponent` offers because of the widget it
 //! names: one set of events per button and control (slider, check box, text
-//! input) of that `.widget`, instanced widgets' included, a set and a get call
+//! input, combo box, scroll box) of that `.widget`, instanced widgets' included, a set and a get call
 //! per control, and one of each per parameter of that widget.
 //! The scripting editor draws a node from each
 //! ([`engine_backend::AssetEventSource`]); how they are named, grouped and
@@ -167,6 +167,26 @@ fn control_methods(kind: ControlKind) -> [(&'static str, &'static str, &'static 
             ("Set", "set_input_text", "Sets what the text input holds."),
             ("Get", "get_input_text", "What the text input holds."),
         ],
+        ControlKind::ComboBox => [
+            (
+                "Set",
+                "set_selected_option",
+                "Chooses an option of the combo box, by its number from 0; -1 for none.",
+            ),
+            (
+                "Get",
+                "get_selected_option",
+                "The number of the chosen option, from 0; -1 when none is.",
+            ),
+        ],
+        ControlKind::ScrollBox => [
+            (
+                "Set",
+                "set_scroll_offset",
+                "Scrolls the box to a distance from its start.",
+            ),
+            ("Get", "get_scroll_offset", "How far the box is scrolled."),
+        ],
     }
 }
 
@@ -229,6 +249,12 @@ fn control_event(kind: ControlKind, phase: ButtonPhase) -> Option<&'static str> 
         (ControlKind::CheckBox, ButtonPhase::Changed) => {
             "Runs when the player ticks or unticks the check box."
         }
+        (ControlKind::ComboBox, ButtonPhase::Changed) => {
+            "Runs when the player chooses another option of the combo box."
+        }
+        (ControlKind::ScrollBox, ButtonPhase::Changed) => {
+            "Runs each time the player scrolls the box."
+        }
         (ControlKind::TextInput, ButtonPhase::Changed) => {
             "Runs at each change the player makes to the text."
         }
@@ -250,6 +276,8 @@ fn present(widget: &WidgetAsset, operated: &[OperatedDecl]) -> Vec<CatalogEvent>
             Some(ControlKind::Slider) => ("Controls", "slider", "widget_control"),
             Some(ControlKind::CheckBox) => ("Controls", "check box", "widget_control"),
             Some(ControlKind::TextInput) => ("Controls", "text input", "widget_control"),
+            Some(ControlKind::ComboBox) => ("Controls", "combo box", "widget_control"),
+            Some(ControlKind::ScrollBox) => ("Controls", "scroll box", "widget_control"),
         };
         for &phase in ButtonPhase::of(node.kind) {
             let full = events::event_name(&widget.id, &node.key, phase);
@@ -322,6 +350,8 @@ mod tests {
             ("Volume", Kind::Slider),
             ("Invert", Kind::CheckBox),
             ("Name", Kind::TextInput),
+            ("Quality", Kind::ComboBox),
+            ("Credits", Kind::ScrollBox),
         ] {
             let id = widget.alloc_id();
             widget.root.children.push(Node::new(id, name, kind));
@@ -335,6 +365,8 @@ mod tests {
             ("Invert Changed", "checked"),
             ("Name Changed", "text"),
             ("Name Committed", "text"),
+            ("Quality Changed", "index"),
+            ("Credits Changed", "offset"),
         ] {
             let event = offered.iter().find(|e| e.label == label).expect(label);
             assert_eq!(event.descriptor.fields.len(), 1, "{label}");
@@ -342,9 +374,11 @@ mod tests {
         }
         assert!(!offered.iter().any(|e| e.label == "Volume Clicked"));
         assert!(!offered.iter().any(|e| e.label == "Invert Committed"));
+        // A scroll box has no focus and is not pressed.
+        assert!(!offered.iter().any(|e| e.label == "Credits Focused"));
 
         let calls = control_calls(&widget, &operated, "ui/Options.widget");
-        assert_eq!(calls.len(), 6);
+        assert_eq!(calls.len(), 10);
         // The node goes on working when the control is renamed.
         widget.root.children[0].name = "Loudness".into();
         let renamed = control_calls(
