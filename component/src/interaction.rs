@@ -992,11 +992,21 @@ fn publish(world: &mut World, scene_ids: &[(Entity, WidgetId)], raised: Vec<Rais
 #[derive(Clone, Debug)]
 enum Input {
     Pointer(Pointer),
-    Key { code: i64, down: bool },
+    Key {
+        code: i64,
+        down: bool,
+    },
     Text(String),
-    Control { control: String, value: f64 },
+    Control {
+        control: String,
+        value: f64,
+    },
     /// A finger on a touch screen, for the on-screen controls ([`touch`]).
-    Finger { finger: i64, phase: Phase, at: Vec2 },
+    Finger {
+        finger: i64,
+        phase: Phase,
+        at: Vec2,
+    },
 }
 
 /// What a finger did.
@@ -1101,8 +1111,12 @@ impl Listening {
                 down: false,
             })
         });
-        route(TouchDown::stable_type_id(), |e| Some(finger(e, Phase::Down)));
-        route(TouchMoved::stable_type_id(), |e| Some(finger(e, Phase::Moved)));
+        route(TouchDown::stable_type_id(), |e| {
+            Some(finger(e, Phase::Down))
+        });
+        route(TouchMoved::stable_type_id(), |e| {
+            Some(finger(e, Phase::Moved))
+        });
         route(TouchUp::stable_type_id(), |e| Some(finger(e, Phase::Up)));
         // A pad the input runtime reads, and one the host reads (a headset).
         for id in [

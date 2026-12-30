@@ -75,7 +75,11 @@ pub fn under(scene: &WidgetScene, pointer: Vec2) -> Option<Control> {
 fn value(scene: &WidgetScene, control: &Control, pointer: Vec2) -> Option<VirtualKey> {
     let key = control.key.clone();
     if control.button {
-        return Some(VirtualKey { key, x: 1.0, y: 0.0 });
+        return Some(VirtualKey {
+            key,
+            x: 1.0,
+            y: 0.0,
+        });
     }
     let local = crate::interaction::point_on(scene, control.widget, pointer)?;
     let mut rect = None;
@@ -148,7 +152,11 @@ impl Fingers {
 
     fn let_go(&self, key: String) -> Option<VirtualKey> {
         let held = self.0.values().any(|control| control.key == key);
-        (!held).then(|| VirtualKey { key, x: 0.0, y: 0.0 })
+        (!held).then(|| VirtualKey {
+            key,
+            x: 0.0,
+            y: 0.0,
+        })
     }
 }
 
