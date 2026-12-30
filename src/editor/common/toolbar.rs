@@ -8,7 +8,7 @@ use ui::tag::Tag;
 use ui::{h_flex, Disableable, IconName, Sizable};
 use ui_common::chrome;
 
-use crate::model::{Asset, Severity};
+use crate::model::Asset;
 
 use super::document::{Document, Status};
 
@@ -134,7 +134,7 @@ pub fn file_banners<A: Asset>(
         let fresh = doc.clone();
         out.push(
             chrome::message(
-                Severity::Error.into(),
+                chrome::Severity::Error,
                 rust_i18n::t!("UiEditor.Banner.Unreadable", error = error).to_string(),
                 cx,
             )
@@ -150,7 +150,7 @@ pub fn file_banners<A: Asset>(
     if let Some(Status::SaveFailed(error)) = d.status() {
         out.push(
             chrome::message(
-                Severity::Error.into(),
+                chrome::Severity::Error,
                 rust_i18n::t!("UiEditor.Banner.SaveFailed", error = error).to_string(),
                 cx,
             )
@@ -161,7 +161,7 @@ pub fn file_banners<A: Asset>(
         let dismiss = doc.clone();
         out.push(
             chrome::message(
-                Severity::Warning.into(),
+                chrome::Severity::Warning,
                 rust_i18n::t!(
                     "UiEditor.Banner.Repaired",
                     notes = d.load_notes().join("; ")

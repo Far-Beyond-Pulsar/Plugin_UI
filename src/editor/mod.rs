@@ -36,7 +36,7 @@ use ui::confirm::ConfirmHost;
 use ui::dock::{PanelEvent, PanelView};
 use ui::tag::Tag;
 use ui::workspace::Workspace;
-use ui::{h_flex, ActiveTheme, Icon, IconName, Sizable, StyledExt};
+use ui::{ActiveTheme, Icon, IconName, Sizable, StyledExt};
 use ui_common::{chrome, tokens};
 
 use crate::library;
@@ -239,7 +239,7 @@ impl WidgetEditor {
         let ctx = self.ctx.clone();
         Some(
             chrome::message(
-                Severity::Warning.into(),
+                chrome::Severity::Warning,
                 rust_i18n::t!("UiEditor.Banner.SharedId", names = others.join(", ")).to_string(),
                 cx,
             )

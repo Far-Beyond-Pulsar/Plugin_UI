@@ -7,13 +7,12 @@ use ui_common::chrome;
 
 use crate::model::{Issue, Severity};
 
-impl From<Severity> for chrome::Severity {
-    fn from(severity: Severity) -> Self {
-        match severity {
-            Severity::Info => Self::Info,
-            Severity::Warning => Self::Warning,
-            Severity::Error => Self::Error,
-        }
+/// How the editor draws a finding of this severity.
+fn drawn_as(severity: Severity) -> chrome::Severity {
+    match severity {
+        Severity::Info => chrome::Severity::Info,
+        Severity::Warning => chrome::Severity::Warning,
+        Severity::Error => chrome::Severity::Error,
     }
 }
 
@@ -29,7 +28,7 @@ pub fn issue_row<F: Clone + 'static>(
     let theme = cx.theme();
     let id: SharedString = id.into();
     let on_fix = std::rc::Rc::new(on_fix);
-    chrome::finding(issue.severity.into(), cx)
+    chrome::finding(drawn_as(issue.severity), cx)
         .child(
             v_flex()
                 .flex_1()
