@@ -20,7 +20,7 @@ use widget_asset::model::Vec2;
 use crate::WidgetComponent;
 use crate::component::BoundImages;
 use crate::paint::Image;
-use crate::runtime::{PointerCamera, ensure_runtime, runtime_of};
+use crate::runtime::{LOADING_KEY, PointerCamera, ensure_runtime, is_staged, runtime_of};
 use crate::scaling::ScreenScaling;
 
 const PRESENCE_SOURCE: &str = "Widgets: render pipeline";
@@ -129,10 +129,8 @@ impl RenderHostPart for UiHostPart {
         let found = {
             let store = scene.read();
             let found = runtime_of(&store.world);
-            let subtitled = presentation::get(&store.world)
-                .is_some_and(|presentation| presentation.subtitle().is_some());
             if found.is_none()
-                && !subtitled
+                && !is_staged(&store.world)
                 && store.world.query::<&WidgetComponent>().next().is_none()
             {
                 return;
@@ -170,10 +168,14 @@ impl RenderHostPart for UiHostPart {
             Some(staged) => {
                 widgets.set_presentation(staged.hud_hidden(), staged.subtitle_revision(), || {
                     staged.subtitle()
-                })
+                });
+                widgets.set_loading(staged.loading_revision(), || staged.loading());
             }
             // Its world was replaced: nothing is staged.
-            None => widgets.set_presentation(false, 0, || None),
+            None => {
+                widgets.set_presentation(false, 0, || None);
+                widgets.set_loading(0, || None);
+            }
         }
         // A live picture that changed size is fitted again.
         let live_revision = helio_component::live_textures::revision();
@@ -196,7 +198,9 @@ impl RenderHostPart for UiHostPart {
         }
         drop(widgets);
         let (screen, in_world) = frame.as_ref().map_or((false, false), |f| {
-            (!f.screen.batches.is_empty(), !f.world.batches.is_empty())
+            // The engine's own loading screen is no widget of the project.
+            let widgets = f.screen.batches.iter().any(|b| b.key != LOADING_KEY);
+            (widgets, !f.world.batches.is_empty())
         });
         self.check_pipeline(renderer, screen, in_world);
         match frame {

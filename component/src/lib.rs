@@ -38,6 +38,7 @@ pub mod interaction;
 #[cfg(feature = "gpu")]
 mod language;
 #[cfg(feature = "gpu")]
+pub mod loading;
 pub mod navigation;
 #[cfg(feature = "gpu")]
 pub mod paint;
