@@ -1,6 +1,13 @@
 //! The project's screen scaling (`project.ui`): how a screen widget's design
 //! size is fitted to the output, and a scale over all of them. A component's
 //! own screen scale multiplies it.
+//!
+//! Over that come the player's own sizes ([`PlayerSizes`]), one for the
+//! interface and one for subtitles: the `accessibility` settings, which a
+//! game's options menu chooses and saves like its graphics options.
+
+#[cfg(feature = "gpu")]
+use helio::helio_settings::{Applies, Group, Kind, Setting, Value};
 
 use engine_state::settings::{
     ConfigManager, ConfigValue, DropdownOption, FieldType, NS_PROJECT, NamespaceSchema,
@@ -89,6 +96,103 @@ impl ScreenScaling {
     }
 }
 
+/// The owner of the player's sizes.
+pub const PLAYER_OWNER: &str = "accessibility";
+
+const INTERFACE: &str = "interface_scale";
+const SUBTITLES: &str = "subtitle_scale";
+const SMALLEST: f64 = 0.75;
+const LARGEST_INTERFACE: f64 = 1.5;
+const LARGEST_SUBTITLES: f64 = 2.0;
+
+/// What the player chose to make larger or smaller.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlayerSizes {
+    /// Over every screen widget: its text and everything with it.
+    pub interface: f32,
+    /// Over the subtitle.
+    pub subtitles: f32,
+}
+
+impl Default for PlayerSizes {
+    fn default() -> Self {
+        Self {
+            interface: 1.0,
+            subtitles: 1.0,
+        }
+    }
+}
+
+impl PlayerSizes {
+    /// The `accessibility` values in `config`, 1 for any that is missing or of
+    /// another type.
+    pub fn from_config(config: &ConfigManager) -> Self {
+        let get = |key: &str, largest: f64| {
+            config
+                .get(NS_PROJECT, PLAYER_OWNER, key)
+                .ok()
+                .and_then(|v| v.as_float().ok())
+                .map_or(1.0, |v| v.clamp(SMALLEST, largest) as f32)
+        };
+        Self {
+            interface: get(INTERFACE, LARGEST_INTERFACE),
+            subtitles: get(SUBTITLES, LARGEST_SUBTITLES),
+        }
+    }
+}
+
+/// A size the player chooses, applied from the next frame.
+#[cfg(feature = "gpu")]
+const fn size(
+    key: &'static str,
+    label: &'static str,
+    description: &'static str,
+    max: f64,
+) -> Setting {
+    Setting {
+        key,
+        label,
+        description,
+        page: "Text Size",
+        kind: Kind::Number {
+            min: SMALLEST,
+            max,
+            step: 0.05,
+        },
+        default: Value::Number(1.0),
+        applies: Applies::Live,
+        advanced: false,
+        unit: None,
+        enabled_when: None,
+        follows: None,
+        was: None,
+    }
+}
+
+/// The settings group of [`PlayerSizes`]: in the project's settings (what a
+/// game starts with) and among the ones a player can choose
+/// (`accessibility.interface_scale` with the graphics script nodes).
+#[cfg(feature = "gpu")]
+pub static ACCESSIBILITY: Group = Group {
+    key: PLAYER_OWNER,
+    title: "Accessibility",
+    description: "What a player can change to see the game's interface better",
+    settings: &[
+        size(
+            INTERFACE,
+            "Interface Size",
+            "A scale over every screen widget, text and controls together",
+            LARGEST_INTERFACE,
+        ),
+        size(
+            SUBTITLES,
+            "Subtitle Size",
+            "A scale over the subtitle",
+            LARGEST_SUBTITLES,
+        ),
+    ],
+};
+
 /// Register the `project.ui` settings.
 pub fn register(cfg: &'static ConfigManager) {
     let schema = NamespaceSchema::new("Game UI", "How screen widgets are shown")
@@ -164,6 +268,22 @@ mod tests {
                 "`{key}` reaches nothing"
             );
         }
+    }
+
+    #[test]
+    fn the_players_sizes_are_read_and_kept_in_range() {
+        let config: &'static ConfigManager = Box::leak(Box::new(ConfigManager::new()));
+        assert_eq!(PlayerSizes::from_config(config), PlayerSizes::default());
+        let number = |key: &'static str| SchemaEntry::new(key, ConfigValue::Float(1.0));
+        let schema = NamespaceSchema::new("Accessibility", "")
+            .setting(INTERFACE, number(INTERFACE))
+            .setting(SUBTITLES, number(SUBTITLES));
+        let _ = config.register(NS_PROJECT, PLAYER_OWNER, schema);
+        let owner = config.owner_handle(NS_PROJECT, PLAYER_OWNER).unwrap();
+        owner.set(INTERFACE, ConfigValue::Float(9.0)).unwrap();
+        owner.set(SUBTITLES, ConfigValue::Float(1.25)).unwrap();
+        let sizes = PlayerSizes::from_config(config);
+        assert_eq!((sizes.interface, sizes.subtitles), (1.5, 1.25));
     }
 
     #[test]
