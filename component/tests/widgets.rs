@@ -6,10 +6,11 @@ mod common;
 
 use pulsar_world_registry::pulsar_scene_model::TransformValue;
 use pulsar_world_registry::pulsar_scene_model::drawn_view::DrawnView;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use common::*;
 use glam::{DVec3, Mat4, Vec3};
+use pulsar_scenedb::gpu::TextureStore;
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::{Parent, Visibility};
 use serde_json::json;
@@ -18,6 +19,7 @@ use widget_asset::model::schema::{Kind, ValueClass};
 use widget_asset::model::{Asset, ParameterId, Vec2, WidgetAsset};
 use widget_component::events::ButtonPhase;
 use widget_component::interaction::{self, Pointer};
+use widget_component::paint::Image;
 use widget_component::runtime::{PointerCamera, WidgetRuntime, ensure_runtime};
 use widget_component::{WidgetComponent, report};
 
@@ -922,4 +924,50 @@ fn a_subtitle_draws_over_the_bottom_of_the_safe_area_without_any_widget() {
 
     drop(line);
     assert!(show(&world).is_none());
+}
+
+/// A replaced GPU device comes with a new texture store, where an image has
+/// another slot, though the widget that shows it did not change.
+#[test]
+fn a_new_texture_store_paints_unchanged_widgets_again() {
+    let mut world = World::new();
+    let mut widget = hud();
+    let root = widget.root.id;
+    let icon = add(
+        &mut widget,
+        root,
+        Kind::Image,
+        "Icon",
+        [0.0, 0.0, 32.0, 32.0],
+    );
+    set(&mut widget, icon, "source", json!("ui/icon.png"));
+    let path = write("hud_new_store.widget", &widget);
+    spawn(&mut world, &path, [0.0; 3]);
+    let runtime = ensure_runtime(&mut world).expect("widgets");
+    let revision = |store: &Arc<RwLock<TextureStore>>, slot: u32| {
+        let mut scene = runtime.lock();
+        scene.sync(&world);
+        scene.set_texture_store(Some(store));
+        let frame = scene.frame(VIEW, DVec3::ZERO, None, &|_, _| {
+            Some(Image {
+                slot,
+                size: Vec2::new(32.0, 32.0),
+            })
+        });
+        frame.expect("a frame").screen.batches[0].revision
+    };
+    let [first, second] = [(); 2].map(|()| Arc::new(RwLock::new(TextureStore::new(8))));
+    let painted = revision(&first, 3);
+    let stats = runtime.lock().stats;
+    // The same store: nothing is painted.
+    assert_eq!(revision(&first, 3), painted);
+    assert_eq!(runtime.lock().stats, stats);
+    // Another: painted once with the new slot, not laid out or resolved.
+    assert_ne!(revision(&second, 5), painted);
+    let again = runtime.lock().stats;
+    assert_eq!(again.paints, stats.paints + 1);
+    assert_eq!(
+        (again.layouts, again.resolves),
+        (stats.layouts, stats.resolves)
+    );
 }

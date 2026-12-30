@@ -16,11 +16,12 @@
 
 use pulsar_findings::Message;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 
 use crate::scaling::ScreenScaling;
 use glam::{DMat4, DVec3, Vec3};
 use helio_ui_api::{UiBatch, UiFrame, UiLayer, UiPlacement, UiPlacements};
+use pulsar_scenedb::gpu::TextureStore;
 use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::owner_of;
 use pulsar_world_registry::pulsar_scene_model::drawn_view::DrawnView;
@@ -302,6 +303,9 @@ pub struct WidgetScene {
     pub world_view: View,
     clock: u64,
     published: HashMap<[u32; 2], Published>,
+    /// The store whose slots the painted images name. Weak: a lost device's
+    /// store must be free to go, and its address is not reused meanwhile.
+    textures: Weak<RwLock<TextureStore>>,
     /// The output size and camera last published: what pointer positions are
     /// in.
     pub pointer_view: Option<([u32; 2], PointerCamera)>,
@@ -569,7 +573,18 @@ impl WidgetScene {
         }
     }
 
-    /// An image the widgets show changed size: they paint again.
+    /// The images of the next frames have their slots in `store`. In another
+    /// store than before (the GPU device was replaced) they have other slots,
+    /// so the widgets paint again; the same store costs nothing.
+    pub fn set_texture_store(&mut self, store: Option<&Arc<RwLock<TextureStore>>>) {
+        let store = store.map_or_else(Weak::new, Arc::downgrade);
+        if !self.textures.ptr_eq(&store) {
+            self.textures = store;
+            self.repaint_images();
+        }
+    }
+
+    /// The images the widgets show changed size or slot: they paint again.
     pub fn repaint_images(&mut self) {
         for entity in self.instances.keys().copied().collect::<Vec<_>>() {
             self.touch(entity);

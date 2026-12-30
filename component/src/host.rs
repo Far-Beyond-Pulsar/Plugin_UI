@@ -164,6 +164,8 @@ impl RenderHostPart for UiHostPart {
             ));
         }
         widgets.sync(world);
+        let textures = mirror.and_then(GpuMirrorHandle::texture_store);
+        widgets.set_texture_store(textures.as_ref());
         match presentation::get(world) {
             Some(staged) => {
                 widgets.set_presentation(staged.hud_hidden(), staged.subtitle_revision(), || {
