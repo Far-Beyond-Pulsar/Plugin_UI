@@ -133,6 +133,7 @@ const PAINT_ONLY: &[&str] = &[
     "focus_left",
     "focus_right",
     "tooltip",
+    "touch_key",
     "justify",
 ];
 
@@ -184,7 +185,8 @@ pub struct Placing {
 impl Placing {
     fn of(c: &WidgetComponent) -> Self {
         Self {
-            visible: c.enabled,
+            visible: c.enabled
+                && (!c.touch_only || cfg!(any(target_os = "android", target_os = "ios"))),
             z_order: c.z_order,
             world_space: c.world_space,
             anchor: c.screen_anchor,

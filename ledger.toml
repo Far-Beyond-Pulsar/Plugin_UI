@@ -51,3 +51,13 @@ disposition = "keep: independent cursors over WidgetComponent, Visibility and Pa
 target_contract = "Phase 5; 04-state-notifications.md"
 test = "plugins/vendor/ui_editor/component/tests/widgets.rs (an_unchanged_widget_costs_nothing_and_a_change_costs_what_it_changes)"
 status = "verified"
+
+[[site]]
+pattern = "change-cursor"
+file = "plugins/vendor/ui_editor/component/src/animation.rs"
+count = 2
+owner = "ui_editor_component::animation"
+disposition = "widget animation playback reads which widget components changed since its last pass"
+target_contract = "Phase 3; 02-typed-reflection-and-writes.md"
+test = "none"
+status = "unverified"
