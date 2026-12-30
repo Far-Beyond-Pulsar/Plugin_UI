@@ -9,6 +9,7 @@ use pulsar_findings::Message;
 use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use engine_class_derive::{component_events, engine_class, world_component};
 use pulsar_reflection::{ReflectError, ReflectResult};
@@ -24,6 +25,8 @@ use crate::assets::{LoadedWidget, WIDGET_ASSET_KIND, widget_asset_id};
 pub const WIDGET_CLASS_NAME: &str = "WidgetComponent";
 /// The component event a clicked button with an action raises.
 pub const ON_ACTION_EVENT: &str = "WidgetComponent.on_action";
+/// The component event back raises.
+pub const ON_BACK_EVENT: &str = "WidgetComponent.on_back";
 
 pulsar_world_registry::asset_path_type! {
     /// A widget file.
@@ -239,6 +242,32 @@ pub struct WidgetComponent {
     /// The loaded images. Never authored.
     #[serde(skip)]
     pub images: BoundImages,
+    /// What a script asked of the focus. Never saved.
+    #[serde(skip)]
+    pub focus_request: FocusRequest,
+    /// The button of this widget that has the focus, by name; empty when
+    /// none does. Written by the interaction system. Never saved.
+    #[serde(skip)]
+    pub focused_button: String,
+}
+
+/// What a script last asked of the focus. Never saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FocusRequest {
+    /// Counts up across every component, so the newest request wins.
+    pub seq: u64,
+    /// The button to focus (empty: the widget's first); `None` to let go.
+    pub button: Option<String>,
+}
+
+impl FocusRequest {
+    fn new(button: Option<String>) -> Self {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        Self {
+            seq: SEQ.fetch_add(1, Ordering::Relaxed) + 1,
+            button,
+        }
+    }
 }
 
 /// The project settings new components of this kind take their texture
@@ -298,6 +327,8 @@ impl Default for WidgetComponent {
             parameters: Default::default(),
             asset: Default::default(),
             images: Default::default(),
+            focus_request: Default::default(),
+            focused_button: Default::default(),
         }
     }
 }
@@ -550,6 +581,25 @@ impl WidgetComponent {
         Self::set_parameter(world, entity, &name, ValueClass::Choice, json!(value))
     }
 
+    /// Give the keyboard and gamepad focus to the button with this name, or to
+    /// the widget's first one when the name is empty.
+    #[world_method(category = "Widget")]
+    fn set_focus(world: &mut World, entity: Entity, button: String) -> Result<(), String> {
+        Self::ask_focus(world, entity, Some(button))
+    }
+
+    /// Take the focus away from this widget.
+    #[world_method(category = "Widget")]
+    fn clear_focus(world: &mut World, entity: Entity) -> Result<(), String> {
+        Self::ask_focus(world, entity, None)
+    }
+
+    /// The name of this widget's focused button; empty when none is.
+    #[reflect_method(side_effect_free, category = "Widget")]
+    fn get_focus(&self) -> String {
+        self.focused_button.clone()
+    }
+
     #[reflect_method(side_effect_free, category = "Widget")]
     fn get_number(&self, name: String) -> f64 {
         self.parameter_value(&name, ValueClass::Float)
@@ -599,6 +649,23 @@ impl WidgetComponent {
     }
 }
 
+impl WidgetComponent {
+    /// What the `set_focus` and `clear_focus` script methods do: ask the
+    /// interaction system for the focus (`Some` button name, empty for the
+    /// widget's first) or to let go of it (`None`).
+    pub fn ask_focus(
+        world: &mut World,
+        entity: Entity,
+        button: Option<String>,
+    ) -> Result<(), String> {
+        world
+            .get_mut::<WidgetComponent>(entity)
+            .ok_or("the object has no widget component")?
+            .focus_request = FocusRequest::new(button);
+        Ok(())
+    }
+}
+
 fn text_of(value: Json) -> String {
     match value {
         Json::String(text) => text,
@@ -625,11 +692,25 @@ pub struct WidgetAction {
 pub trait WidgetEvents {
     #[bp_event]
     fn on_action() -> WidgetAction {}
+
+    /// Back (Escape, the controller's right face button) was pressed on this
+    /// widget.
+    #[bp_event]
+    fn on_back() -> WidgetAction {}
 }
 
 /// Queue `on_action` of the widget on `instance`; it is delivered on the
 /// instance's and its object's channels at the next flush.
 pub fn queue_action(world: &mut World, instance: Entity, action: WidgetAction) {
+    queue_widget_event(world, instance, ON_ACTION_EVENT, action);
+}
+
+/// Queue `on_back` of the widget on `instance`, as [`queue_action`] does.
+pub fn queue_back(world: &mut World, instance: Entity, back: WidgetAction) {
+    queue_widget_event(world, instance, ON_BACK_EVENT, back);
+}
+
+fn queue_widget_event(world: &mut World, instance: Entity, event: &str, action: WidgetAction) {
     let encoded =
         pulsar_world_registry::pulsar_script_vm::TypeRegistry::global().encode_event_value(
             &pulsar_world_registry::pulsar_script_vm::Object::new("WidgetAction", action),
@@ -638,7 +719,7 @@ pub fn queue_action(world: &mut World, instance: Entity, action: WidgetAction) {
         Ok(bytes) => pulsar_world_registry::queue_component_event(
             world,
             instance,
-            ON_ACTION_EVENT,
+            event,
             vec![pulsar_events::gamma::DynValue::Bytes(bytes)],
         ),
         Err(error) => tracing::warn!(%error, "a widget action could not be encoded"),

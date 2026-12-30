@@ -10,7 +10,8 @@
 //! | [`runtime`] | the retained widgets of a world: what changed, and the per-view laid-out trees |
 //! | [`paint`] | a laid-out widget's drawing commands as UI primitives |
 //! | [`host`] | each renderer's part: lays the widgets out for its view and publishes the frame the UI passes draw |
-//! | [`interaction`] | hover, press and click, from the engine's input events |
+//! | [`interaction`] | hover, press, click and focus, from the engine's input events |
+//! | [`navigation`] | which button a key or a controller moves the focus to |
 //! | [`events`] | each button's own events (`widget::<widget>.<button>.<phase>`) |
 //! | `language` | the words of a widget in the game's language |
 //! | [`subtitle`] | the world's subtitle on screen |
@@ -28,6 +29,8 @@ pub mod interaction;
 #[cfg(feature = "gpu")]
 mod language;
 #[cfg(feature = "gpu")]
+pub mod navigation;
+#[cfg(feature = "gpu")]
 pub mod paint;
 pub mod report;
 #[cfg(feature = "gpu")]
@@ -37,7 +40,7 @@ pub mod scaling;
 pub mod subtitle;
 
 pub use component::{
-    WIDGET_CLASS_NAME, WidgetAction, WidgetAssetPath, WidgetComponent, WidgetParams,
+    FocusRequest, WIDGET_CLASS_NAME, WidgetAction, WidgetAssetPath, WidgetComponent, WidgetParams,
     register_texture_settings, seed_new,
 };
 

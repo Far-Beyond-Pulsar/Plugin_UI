@@ -160,7 +160,7 @@ whole kind is absent.
 ## Button events (as built)
 
 Each button of the widget a `WidgetComponent` names has its own events: `widget::<widget id>.<button node ids>.<phase>`
-for `clicked`, `pressed`, `released`, `hovered`, `unhovered` (`component/src/events.rs`). Instanced widgets' buttons
+for `clicked`, `pressed`, `released`, `hovered`, `unhovered`, `focused`, `unfocused` (`component/src/events.rs`). Instanced widgets' buttons
 are included; ids make renaming a button, its action or the file harmless.
 
 - Editor: the root plugin registers an `AssetPathSlot` for `WidgetComponent.widget_asset` and an

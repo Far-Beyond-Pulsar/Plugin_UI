@@ -120,6 +120,7 @@ UiEditor.Screen.PhonePortrait: 1125 × 2436（手机，纵向）
 UiEditor.State.Normal: 正常
 UiEditor.State.Hovered: 悬停
 UiEditor.State.Pressed: 按下
+UiEditor.State.Focused: 聚焦
 UiEditor.State.Disabled: 禁用
 UiEditor.Class.Bool: 布尔值
 UiEditor.Class.Float: 数字

@@ -38,7 +38,7 @@ use widget_asset::model::{NodeId, ParamId, Vec2, WidgetAsset};
 use widget_asset::resolve::{ResolvedNode, drive, resolve_with};
 
 use crate::assets::LoadedWidget;
-use crate::component::{BoundImages, WidgetComponent, WidgetParams};
+use crate::component::{BoundImages, FocusRequest, WidgetComponent, WidgetParams};
 use crate::paint::{self, Mapping};
 
 /// A widget's loaded images, with how it wants them held.
@@ -100,6 +100,15 @@ const PAINT_ONLY: &[&str] = &[
     "slice",
     "source",
     "action",
+    "focus_color",
+    "focus_outline_color",
+    "focus_outline_width",
+    "focusable",
+    "default_focus",
+    "focus_up",
+    "focus_down",
+    "focus_left",
+    "focus_right",
     "tooltip",
     "justify",
 ];
@@ -193,6 +202,9 @@ pub struct Instance {
     pub revision: u64,
     pub hovered: Option<NodeKey>,
     pub pressed: Option<NodeKey>,
+    /// The button with the keyboard and gamepad focus: at most one instance
+    /// of the scene has one.
+    pub focused: Option<NodeKey>,
 }
 
 impl Instance {
@@ -318,6 +330,14 @@ pub struct WidgetScene {
     /// The output size and camera last published: what pointer positions are
     /// in.
     pub pointer_view: Option<([u32; 2], PointerCamera)>,
+    /// The newest focus a script asked for that is not yet carried out.
+    pub(crate) focus_request: Option<(Entity, FocusRequest)>,
+    /// The newest request taken in.
+    focus_seq: u64,
+    /// The button the accept key or button holds down.
+    pub(crate) accepting: Option<(Entity, NodeKey)>,
+    /// What the focus was last checked against.
+    pub(crate) focus_checked: Option<(u64, u64, u64, bool)>,
     pub stats: Stats,
 }
 
@@ -499,6 +519,12 @@ impl WidgetScene {
         let placing = Placing::of(&component);
         let widget = component.loaded().map(|(v, w)| (v, w.clone()));
         let path: &str = &component.widget_asset;
+        if component.focus_request.seq > self.focus_seq {
+            self.focus_seq = component.focus_request.seq;
+            self.focus_request = Some((entity, component.focus_request.clone()));
+            // A request alone changes nothing drawn: check the focus again.
+            self.focus_checked = None;
+        }
         let Some(instance) = self.instances.get_mut(&entity) else {
             let slot = self.free_slots.pop().unwrap_or_else(|| {
                 self.slots += 1;
@@ -522,6 +548,7 @@ impl WidgetScene {
                 revision: key,
                 hovered: None,
                 pressed: None,
+                focused: None,
             };
             check_parameters(&instance);
             self.instances.insert(entity, instance);
@@ -566,6 +593,22 @@ impl WidgetScene {
             instance.revision = self.next;
             self.revision += 1;
         }
+    }
+
+    /// The laid-out tree of the widget on `entity`, while the game shows it in
+    /// the view pointer and focus positions are in.
+    pub(crate) fn shown_tree(&self, entity: Entity) -> Option<&ResolvedNode> {
+        let instance = self.instances.get(&entity)?;
+        let screen = !instance.placing.world_space;
+        if !instance.is_shown() || (screen && self.hud_hidden && !instance.placing.stays) {
+            return None;
+        }
+        let view = if screen {
+            self.screen_views.get(&self.pointer_view?.0)?
+        } else {
+            &self.world_view
+        };
+        view.items.get(&entity).map(|item| &item.tree)
     }
 
     /// Scale screen widgets as `scaling` says. A change relays the screen
@@ -1203,10 +1246,13 @@ fn update_item(
                 Some(PreviewState::Pressed)
             } else if instance.hovered.as_ref() == Some(&node.key) {
                 Some(PreviewState::Hovered)
+            } else if instance.focused.as_ref() == Some(&node.key) {
+                Some(PreviewState::Focused)
             } else {
                 None
             }
         },
+        &|node| node.kind == Kind::Button && instance.focused.as_ref() == Some(&node.key),
         &mut commands,
     );
     let mut primitives = Vec::with_capacity(item.primitives.len());
