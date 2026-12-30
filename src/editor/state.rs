@@ -99,6 +99,7 @@ pub fn fix_label(fix: &WidgetFix) -> String {
             rust_i18n::t!("UiEditor.Fix.RenameTo", name = name).to_string()
         }
         WidgetFix::RemoveTarget { .. } => rust_i18n::t!("UiEditor.Fix.Unlink").to_string(),
+        WidgetFix::RemoveTrack { .. } => rust_i18n::t!("UiEditor.Fix.RemoveTrack").to_string(),
         WidgetFix::RemoveOverride { .. } => rust_i18n::t!("UiEditor.Fix.RemoveValue").to_string(),
         WidgetFix::ResetParameterDefault { .. } => {
             rust_i18n::t!("UiEditor.Fix.ResetDefault").to_string()

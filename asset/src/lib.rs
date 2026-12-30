@@ -3,7 +3,7 @@
 //!
 //! | Module | What |
 //! |--------|------|
-//! | [`model`] | ids, the property schema, nodes, the asset file, editing operations, validation |
+//! | [`model`] | ids, the property schema, nodes, animations, the asset file, editing operations, validation |
 //! | [`library`] | the project's widgets by id: scanning, lookup, conflicts, usage |
 //! | [`resolve`] | expanding instances and parameters into the tree that is drawn |
 //! | [`layout`] | measure and arrange |

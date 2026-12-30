@@ -7,6 +7,7 @@ use std::collections::HashSet;
 
 use serde_json::Value as Json;
 
+use super::animation::TrackTarget;
 use super::id::{NodeId, ParamId, WidgetId};
 use super::node::{Arg, Instance, Node};
 use super::schema::{Children, Kind, SlotKind, ValueClass};
@@ -214,6 +215,7 @@ impl WidgetAsset {
         for param in &mut self.parameters {
             param.targets.retain(|t| !gone.contains(&t.node));
         }
+        self.drop_tracks(|t| t.node().is_some_and(|n| gone.contains(&n)));
         Ok(removed)
     }
 
@@ -376,6 +378,7 @@ impl WidgetAsset {
         for param in &mut self.parameters {
             param.targets.retain(|t| t.node != id);
         }
+        self.drop_tracks(|t| t.node() == Some(id));
         Ok(())
     }
 
@@ -414,6 +417,7 @@ impl WidgetAsset {
     /// instances.
     pub fn remove_parameter(&mut self, id: ParamId) {
         self.parameters.retain(|p| p.id != id);
+        self.drop_tracks(|t| *t == TrackTarget::Param { param: id });
         fn clear(node: &mut Node, id: ParamId) {
             if let Some(instance) = &mut node.instance {
                 instance.overrides.retain(|_, arg| *arg != Arg::Bind(id));
@@ -513,7 +517,7 @@ pub fn sanitize_name(text: &str, fallback: &str) -> String {
 }
 
 /// `base`, or `base_1`, `base_2`, ... the first that isn't in `taken`.
-fn next_free(base: &str, taken: &HashSet<String>) -> String {
+pub(super) fn next_free(base: &str, taken: &HashSet<String>) -> String {
     if !taken.contains(base) {
         return base.to_string();
     }

@@ -1,6 +1,7 @@
 //! CPU time and allocations a frame the runtime widgets cost, measured with a
 //! counting allocator on one thread: a static HUD, one changing number, and
-//! 100 widgets of which some change. Fails if a static HUD allocates.
+//! 100 widgets of which some change, and 1 and 100 playing an animation.
+//! Fails if a static HUD allocates.
 //!
 //! `cargo test --release -p widget_component --test measure`
 
@@ -16,6 +17,7 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::Transform;
 use serde_json::json;
 use widget_asset::model::schema::ValueClass;
+use widget_asset::model::{PlayMode, TrackTarget};
 use widget_component::WidgetComponent;
 use widget_component::runtime::{WidgetRuntime, ensure_runtime};
 
@@ -116,6 +118,61 @@ fn score(world: &mut World, entity: Entity, value: u32) {
     .expect("set");
 }
 
+/// The HUD with a looping animation that fades and slides its panel, as a menu
+/// opens, or that moves it on its canvas, which lays the widget out.
+fn animated(laid_out: bool) -> widget_asset::model::WidgetAsset {
+    use pulsar_keyframes::{TICKS_PER_SECOND, Value};
+    let mut w = hud();
+    let node = w.root.children[0].id;
+    let id = w.add_animation("Show");
+    let target = |prop: &str| TrackTarget::Prop {
+        node,
+        prop: prop.into(),
+    };
+    let a = w.animation_mut(id).expect("animation");
+    (a.autoplay, a.mode) = (true, PlayMode::PingPong);
+    for (t, at) in [(0, 0.0), (TICKS_PER_SECOND, 1.0)] {
+        if laid_out {
+            let place = TrackTarget::Slot {
+                node,
+                slot: "offsets".into(),
+            };
+            let offsets = vec![20.0, 20.0 + 50.0 * at, 300.0, 120.0];
+            a.set_key(&place, t, Value::Vector(offsets));
+        } else {
+            a.set_key(&target("opacity"), t, Value::Number(at));
+            a.set_key(&target("translate"), t, Value::Vector(vec![50.0 * at, 0.0]));
+        }
+    }
+    w
+}
+
+/// `count` animated widgets, the animation system included.
+fn run_animated(name: &str, file: &str, count: usize) {
+    let mut world = World::new();
+    for _ in 0..count {
+        spawn(&mut world, file, [0.0; 3]);
+    }
+    let runtime = ensure_runtime(&mut world).expect("widgets");
+    let hub = pulsar_events::EventHub::new();
+    let mut state = pulsar_world_registry::ComponentRuntimeState::default();
+    let mut spent = Duration::ZERO;
+    run(name, &runtime, &mut world, |world, _| {
+        let started = Instant::now();
+        widget_component::animation::system(&mut pulsar_world_registry::SystemContext {
+            world,
+            events: &hub,
+            delta_seconds: 1.0 / 60.0,
+            runtime: &mut state,
+        });
+        spent += started.elapsed();
+    });
+    println!(
+        "  and the animation system: {:.2} us a frame",
+        spent.as_secs_f64() * 1e6 / f64::from(FRAMES * 2)
+    );
+}
+
 /// What the retained runtime replaces: resolving, laying out and listing the
 /// drawing commands of every widget every frame (before any primitive, glyph
 /// or upload).
@@ -207,4 +264,11 @@ fn main() {
             }
         },
     );
+
+    let slides = write("measure_slides.widget", &animated(false));
+    let moves = write("measure_moves.widget", &animated(true));
+    run_animated("100 widgets, none animated", &path, 100);
+    run_animated("1 widget fading and sliding", &slides, 1);
+    run_animated("100 widgets fading and sliding", &slides, 100);
+    run_animated("1 widget moving on its canvas", &moves, 1);
 }
