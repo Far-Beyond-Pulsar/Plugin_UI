@@ -21,7 +21,7 @@ use crate::WidgetComponent;
 use crate::component::BoundImages;
 use crate::paint::Image;
 use crate::runtime::{LOADING_KEY, PointerCamera, ensure_runtime, is_staged, runtime_of};
-use crate::scaling::ScreenScaling;
+use crate::scaling::{PlayerSizes, ScreenScaling};
 
 const PRESENCE_SOURCE: &str = "Widgets: render pipeline";
 
@@ -31,6 +31,8 @@ pub struct UiHostPart {
     /// Reports a change of the project's screen scaling; made on the first
     /// frame.
     scaling: Option<Watch>,
+    /// The same for the player's sizes.
+    sizes: Option<Watch>,
     /// The pipeline whose passes were last checked, and what it lacked.
     checked: Option<(Option<String>, bool)>,
     /// The live textures' revision the widgets were painted at.
@@ -158,6 +160,17 @@ impl RenderHostPart for UiHostPart {
         });
         if scaling.take() {
             widgets.set_scaling(ScreenScaling::from_config(
+                engine_state::settings::global_config(),
+            ));
+        }
+        let sizes = self.sizes.get_or_insert_with(|| {
+            Watch::new(
+                engine_state::settings::global_config(),
+                crate::scaling::PLAYER_OWNER,
+            )
+        });
+        if sizes.take() {
+            widgets.set_player_sizes(PlayerSizes::from_config(
                 engine_state::settings::global_config(),
             ));
         }
