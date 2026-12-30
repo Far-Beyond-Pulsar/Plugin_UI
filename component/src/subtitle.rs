@@ -18,7 +18,7 @@ use widget_text::TextSystem;
 use crate::paint::{self, Mapping};
 
 /// The height of the picture the sizes below are in.
-const REFERENCE_HEIGHT: f32 = 1080.0;
+pub(crate) const REFERENCE_HEIGHT: f32 = 1080.0;
 const TEXT_SIZE: f32 = 36.0;
 const SPEAKER_SIZE: f32 = 28.0;
 /// The widest a line runs, however wide the picture: longer reading is slow.

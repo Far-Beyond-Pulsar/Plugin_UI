@@ -27,7 +27,7 @@ use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::owner_of;
 use pulsar_world_registry::pulsar_scene_model::drawn_view::DrawnView;
 use pulsar_world_registry::pulsar_scene_model::hierarchy_transform::world_matrix_of;
-use pulsar_world_registry::pulsar_scene_model::presentation::{self, Subtitle};
+use pulsar_world_registry::pulsar_scene_model::presentation::{self, LoadingScreen, Subtitle};
 use pulsar_world_registry::pulsar_scene_model::shown::is_shown;
 use pulsar_world_registry::pulsar_scene_model::{Parent, Transform, Visibility};
 use serde_json::Value as Json;
@@ -198,6 +198,8 @@ pub type NodeKey = Vec<NodeId>;
 pub struct Instance {
     /// Names the widget in the layers.
     pub key: u64,
+    /// The object the widget is on; the widget itself when it is on none.
+    owner: Entity,
     /// Its placement row, while it is a world widget.
     pub slot: u32,
     pub placing: Placing,
@@ -273,6 +275,8 @@ pub struct View {
     built: Option<(u64, u64)>,
     /// The subtitle as painted for this view.
     subtitle: Option<PaintedSubtitle>,
+    /// The loading screen as painted for this view.
+    loading: Option<PaintedLoading>,
     last_used: u64,
 }
 
@@ -283,6 +287,16 @@ struct PaintedSubtitle {
     revision: u64,
     primitives: Arc<[helio_ui_api::UiPrimitive]>,
 }
+
+struct PaintedLoading {
+    /// The loading screen's revision and the screen scale it was painted at.
+    of: (u64, u32),
+    revision: u64,
+    primitives: Arc<[helio_ui_api::UiPrimitive]>,
+}
+
+/// The layer key of the loading screen: no widget's either.
+pub(crate) const LOADING_KEY: u64 = u64::MAX - 1;
 
 /// The layer key of the subtitle: no widget's (they count up from 1).
 const SUBTITLE_KEY: u64 = u64::MAX;
@@ -324,6 +338,8 @@ pub struct WidgetScene {
     hud_hidden: bool,
     /// The subtitle and its revision.
     subtitle: (u64, Option<Subtitle>),
+    /// The loading screen and its revision.
+    loading: (u64, Option<LoadingScreen>),
     /// What the words are shown in, as the world had it at the last `sync`.
     language: Arc<Language>,
     pub instances: HashMap<Entity, Instance>,
@@ -563,6 +579,7 @@ impl WidgetScene {
                 .flatten();
             let instance = Instance {
                 key,
+                owner: owner_of(world, entity).unwrap_or(entity),
                 slot,
                 placing,
                 owner_visible: is_shown(world, entity),
@@ -626,12 +643,21 @@ impl WidgetScene {
         }
     }
 
+    /// Whether the presentation keeps `instance`, a screen widget, off the
+    /// screen: the HUD is hidden, or a loading screen shows that it does not
+    /// draw over.
+    fn is_put_away(&self, instance: &Instance) -> bool {
+        let loading = self.loading.1.as_ref();
+        (self.hud_hidden && !instance.placing.stays)
+            || loading.is_some_and(|screen| !screen.over.contains(&instance.owner))
+    }
+
     /// The laid-out tree of the widget on `entity`, while the game shows it in
     /// the view pointer and focus positions are in.
     pub(crate) fn shown_tree(&self, entity: Entity) -> Option<&ResolvedNode> {
         let instance = self.instances.get(&entity)?;
         let screen = !instance.placing.world_space;
-        if !instance.is_shown() || (screen && self.hud_hidden && !instance.placing.stays) {
+        if !instance.is_shown() || (screen && self.is_put_away(instance)) {
             return None;
         }
         let view = if screen {
@@ -667,6 +693,19 @@ impl WidgetScene {
         if self.subtitle.0 != revision {
             self.subtitle = (revision, subtitle());
             self.revision += 1;
+        }
+    }
+
+    /// Cover the screen with a loading screen, which changes with `revision`:
+    /// only the widgets it names stay, over it. The same revision costs
+    /// nothing.
+    pub fn set_loading(&mut self, revision: u64, screen: impl FnOnce() -> Option<LoadingScreen>) {
+        if self.loading.0 != revision {
+            let screen = screen();
+            if self.loading.1 != screen {
+                self.revision += 1;
+            }
+            self.loading = (revision, screen);
         }
     }
 
@@ -799,7 +838,7 @@ impl WidgetScene {
             if instance.placing.world_space != world || !instance.is_shown() {
                 continue;
             }
-            if self.hud_hidden && !world && !instance.placing.stays {
+            if !world && self.is_put_away(instance) {
                 continue;
             }
             let at = view.followed.get(entity).copied();
@@ -828,9 +867,11 @@ impl WidgetScene {
                 .is_some_and(|i| i.placing.world_space == world && i.widget.is_some())
         });
         shown.sort_unstable_by_key(|(z, key, _)| (*z, *key));
-        let mut batches: Vec<UiBatch> = shown
-            .iter()
-            .filter_map(|(_, key, entity)| {
+        // Under the widgets that stay.
+        let loading = size.and_then(|output| self.loading_batch(view, output));
+        let mut batches: Vec<UiBatch> = loading
+            .into_iter()
+            .chain(shown.iter().filter_map(|(_, key, entity)| {
                 let item = view.items.get(entity)?;
                 Some(UiBatch {
                     key: *key,
@@ -838,7 +879,7 @@ impl WidgetScene {
                     primitives: item.primitives.clone(),
                     placement: self.instances.get(entity)?.slot,
                 })
-            })
+            }))
             .collect();
         // Over every widget.
         if let Some(output) = size {
@@ -855,6 +896,37 @@ impl WidgetScene {
         }
         // Painting may itself have evicted; the next call then repaints.
         view.built = Some((self.revision, epoch));
+    }
+
+    /// The loading screen in the screen view `view`, painted again only when it
+    /// or the scale changed. It has no letters, so the glyph atlas is nothing
+    /// to it.
+    fn loading_batch(&mut self, view: &mut View, output: [u32; 2]) -> Option<UiBatch> {
+        let Some(screen) = &self.loading.1 else {
+            view.loading = None;
+            return None;
+        };
+        let of = (self.loading.0, self.scaling.scale.to_bits());
+        if view.loading.as_ref().is_none_or(|p| p.of != of) {
+            let primitives = crate::loading::primitives(
+                screen.progress,
+                output,
+                self.scaling.scale,
+                crate::text_system(),
+            );
+            self.next += 1;
+            view.loading = Some(PaintedLoading {
+                of,
+                revision: self.next,
+                primitives: primitives.into(),
+            });
+        }
+        view.loading.as_ref().map(|painted| UiBatch {
+            key: LOADING_KEY,
+            revision: painted.revision,
+            primitives: painted.primitives.clone(),
+            placement: 0,
+        })
     }
 
     /// The subtitle in the screen view `view`, painted again only when it, the
@@ -904,7 +976,7 @@ impl WidgetScene {
     /// The frame to draw on an output of `size` pixels whose frame origin is
     /// `origin` and whose picture shows the world as `drawn` says: the same `Arc`
     /// while nothing changed. `None` while there is
-    /// no widget at all.
+    /// no widget, subtitle or loading screen at all.
     pub fn frame(
         &mut self,
         size: [u32; 2],
@@ -912,7 +984,7 @@ impl WidgetScene {
         drawn: Option<&DrawnView>,
         images: ImageSlots<'_>,
     ) -> Option<Arc<UiFrame>> {
-        if self.instances.is_empty() && self.subtitle.1.is_none() {
+        if self.instances.is_empty() && self.subtitle.1.is_none() && self.loading.1.is_none() {
             self.published.clear();
             self.screen_views.clear();
             self.world_view = View::default();
@@ -1345,14 +1417,19 @@ pub fn runtime_of(world: &World) -> Option<WidgetRuntime> {
         .map(|(_, runtime)| runtime.clone())
 }
 
-/// `world`'s widget runtime, made if it has widgets and none yet.
+/// Whether something staging the game shows a picture of its own on screen: a
+/// subtitle or a loading screen.
+pub(crate) fn is_staged(world: &World) -> bool {
+    presentation::get(world)
+        .is_some_and(|staged| staged.subtitle().is_some() || staged.loading().is_some())
+}
+
+/// `world`'s widget runtime, made if it has something to show and none yet.
 pub fn ensure_runtime(world: &mut World) -> Option<WidgetRuntime> {
     if let Some(runtime) = runtime_of(world) {
         return Some(runtime);
     }
-    let subtitled =
-        presentation::get(world).is_some_and(|presentation| presentation.subtitle().is_some());
-    if !subtitled {
+    if !is_staged(world) {
         world.query::<&WidgetComponent>().next()?;
     }
     let runtime = WidgetRuntime::default();
