@@ -8,9 +8,11 @@
 //! | [`resolve`] | expanding instances and parameters into the tree that is drawn |
 //! | [`layout`] | measure and arrange |
 //! | [`display`] | the drawing commands, and hit testing |
+//! | [`controls`] | the widgets that hold a value the player changes, and where their parts are drawn |
 //! | [`arc`] | where a ring progress's track and fill are |
 
 pub mod arc;
+pub mod controls;
 pub mod display;
 pub mod layout;
 pub mod library;

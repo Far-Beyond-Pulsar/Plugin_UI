@@ -309,12 +309,17 @@ fn clicks_arrive_as_the_component_event() {
     let (widget_id, button) = {
         let scene = runtime.lock();
         let (_, loaded) = scene.instances[&entity].widget.as_ref().expect("loaded");
-        let buttons = widget_component::events::buttons(&loaded.asset, &loaded.library);
+        let buttons = widget_component::events::operated(&loaded.asset, &loaded.library);
         (loaded.asset.id.clone(), buttons[0].key.clone())
     };
     let own = hub
         .register(
-            widget_component::events::descriptor(&widget_id, &button, ButtonPhase::Clicked),
+            widget_component::events::descriptor(
+                &widget_id,
+                &button,
+                Kind::Button,
+                ButtonPhase::Clicked,
+            ),
             pulsar_events::EventCategory::Custom("Widgets".into()),
         )
         .expect("declared");
@@ -1039,7 +1044,7 @@ fn focused_name(runtime: &WidgetRuntime, entity: Entity) -> Option<String> {
     let scene = runtime.lock();
     let (_, node) = interaction::focused(&scene)?;
     let (_, loaded) = scene.instances[&entity].widget.as_ref()?;
-    widget_component::events::buttons(&loaded.asset, &loaded.library)
+    widget_component::events::operated(&loaded.asset, &loaded.library)
         .into_iter()
         .find(|b| b.key == node)
         .map(|b| b.name)

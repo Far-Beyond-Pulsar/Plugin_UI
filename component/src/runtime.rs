@@ -31,6 +31,7 @@ use pulsar_world_registry::pulsar_scene_model::presentation::{self, Subtitle};
 use pulsar_world_registry::pulsar_scene_model::shown::is_shown;
 use pulsar_world_registry::pulsar_scene_model::{Parent, Transform, Visibility};
 use serde_json::Value as Json;
+use widget_asset::controls;
 use widget_asset::display::{self, DisplayOptions, PreviewState};
 use widget_asset::layout::{TextMetrics, layout, text_size};
 use widget_asset::model::schema::Kind;
@@ -39,6 +40,8 @@ use widget_asset::resolve::{ResolvedNode, drive, resolve_with};
 
 use crate::assets::LoadedWidget;
 use crate::component::{BoundImages, FocusRequest, WidgetComponent, WidgetParams};
+use crate::controls::ControlValues;
+use crate::field::Field;
 use crate::paint::{self, Mapping};
 
 /// A widget's loaded images, with how it wants them held.
@@ -82,7 +85,14 @@ const PAINT_ONLY: &[&str] = &[
     "segment_gap",
     "caps",
     "value",
+    "min",
+    "max",
+    "step",
     "checked",
+    "password",
+    "max_length",
+    "hint",
+    "hint_color",
     "normal_color",
     "hover_color",
     "pressed_color",
@@ -196,14 +206,16 @@ pub struct Instance {
     pub asset_path: String,
     pub widget: Option<(u64, Arc<LoadedWidget>)>,
     pub parameters: WidgetParams,
+    /// The values of the controls no parameter is linked to.
+    pub controls: ControlValues,
     pub images: BoundImages,
     pub pose: Option<Pose>,
     /// Moves whenever what the widget draws can differ.
     pub revision: u64,
     pub hovered: Option<NodeKey>,
     pub pressed: Option<NodeKey>,
-    /// The button with the keyboard and gamepad focus: at most one instance
-    /// of the scene has one.
+    /// The button or control with the keyboard and gamepad focus: at most one
+    /// instance of the scene has one.
     pub focused: Option<NodeKey>,
 }
 
@@ -235,6 +247,8 @@ pub struct ViewItem {
     /// The revision of the language its words are in.
     language: u64,
     values: HashMap<ParamId, Json>,
+    /// The control values its tree shows.
+    controls: ControlValues,
     /// The size it was laid out in, in widget units.
     pub layout_size: Vec2,
     /// Widget units to the view's layer.
@@ -334,8 +348,15 @@ pub struct WidgetScene {
     pub(crate) focus_request: Option<(Entity, FocusRequest)>,
     /// The newest request taken in.
     focus_seq: u64,
-    /// The button the accept key or button holds down.
+    /// The button or check box the accept key or button holds down.
     pub(crate) accepting: Option<(Entity, NodeKey)>,
+    /// The text input being typed into: the one with the focus.
+    pub(crate) field: Option<Field>,
+    /// What the player changed since the last `sync`, not yet written to the
+    /// components.
+    pub(crate) changed: HashMap<(Entity, NodeKey), Json>,
+    /// The slider or text input the player is still changing.
+    pub(crate) uncommitted: Option<(Entity, NodeKey)>,
     /// What the focus was last checked against.
     pub(crate) focus_checked: Option<(u64, u64, u64, bool)>,
     /// A script let the focus go: no Focused First button takes it back until
@@ -548,6 +569,7 @@ impl WidgetScene {
                 asset_path: path.to_string(),
                 widget,
                 parameters: component.parameters.clone(),
+                controls: component.controls.clone(),
                 images: images_of(component),
                 pose,
                 revision: key,
@@ -583,6 +605,10 @@ impl WidgetScene {
             instance.parameters = component.parameters.clone();
             changed = true;
             check = true;
+        }
+        if instance.controls != component.controls {
+            instance.controls = component.controls.clone();
+            changed = true;
         }
         if instance.images.version != component.images.version
             || instance.images.options != component.texture_options()
@@ -792,6 +818,7 @@ impl WidgetScene {
                 &mut self.next,
                 self.scaling,
                 &self.language,
+                self.field.as_ref(),
             );
             shown.push((instance.placing.z_order, instance.key, *entity));
         }
@@ -1018,7 +1045,9 @@ fn apply(
         if !drive(node, &prop, &shown) {
             continue;
         }
-        let needs = if PAINT_ONLY.contains(&prop.as_str()) {
+        let needs = if PAINT_ONLY.contains(&prop.as_str())
+            || (prop == "text" && node.kind == Kind::TextInput)
+        {
             Dirty::Paint
         } else if prop == "localize" {
             Dirty::Words
@@ -1156,6 +1185,7 @@ fn update_item(
     next: &mut u64,
     scaling: ScreenScaling,
     language: &Language,
+    field: Option<&Field>,
 ) {
     let Some((version, widget)) = &instance.widget else {
         return;
@@ -1179,6 +1209,7 @@ fn update_item(
                 asset_version: *version,
                 language: language.revision(),
                 values,
+                controls: ControlValues::default(),
                 layout_size,
                 mapping,
                 built: 0,
@@ -1220,6 +1251,7 @@ fn update_item(
         }
         if dirty == Dirty::Words {
             item.tree = words_tree(widget, &item.values, language);
+            item.controls = ControlValues::default();
             stats.resolves += 1;
             dirty = Dirty::Layout;
         }
@@ -1227,6 +1259,15 @@ fn update_item(
             item.layout_size = layout_size;
             dirty = Dirty::Layout;
         }
+    }
+    if item.controls != instance.controls {
+        // A control's value moves nothing around it.
+        for (control, value) in instance.controls.of(widget) {
+            if let Some(node) = controls::find_mut(&mut item.tree, &control.key) {
+                drive(node, control.kind.prop(), value);
+            }
+        }
+        item.controls = instance.controls.clone();
     }
     item.mapping = mapping;
     if dirty == Dirty::Layout {
@@ -1245,7 +1286,7 @@ fn update_item(
         &item.tree,
         &options,
         &|node| {
-            if node.kind != Kind::Button {
+            if !controls::is_operated(node.kind) {
                 None
             } else if instance.pressed.as_ref() == Some(&node.key) {
                 Some(PreviewState::Pressed)
@@ -1257,7 +1298,12 @@ fn update_item(
                 None
             }
         },
-        &|node| node.kind == Kind::Button && instance.focused.as_ref() == Some(&node.key),
+        &|node| instance.focused.as_ref() == Some(&node.key),
+        &|node| {
+            field
+                .filter(|f| f.widget == entity && f.node == node.key)
+                .map(|f| f.shown.clone())
+        },
         &mut commands,
     );
     let mut primitives = Vec::with_capacity(item.primitives.len());

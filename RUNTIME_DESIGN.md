@@ -157,20 +157,24 @@ whole kind is absent.
 - Tests: row ABI and WGSL layout, text shaping and atlas behaviour, parameter
   changes and their dirtiness, hit testing, plugin disabled.
 
-## Button events (as built)
+## Button and control events (as built)
 
 Each button of the widget a `WidgetComponent` names has its own events: `widget::<widget id>.<button node ids>.<phase>`
 for `clicked`, `pressed`, `released`, `hovered`, `unhovered`, `focused`, `unfocused` (`component/src/events.rs`). Instanced widgets' buttons
-are included; ids make renaming a button, its action or the file harmless.
+are included; ids make renaming a button, its action or the file harmless. Sliders, check boxes and text
+inputs have theirs in the same way: `changed` (and `committed`, but for a check box) in place of the first
+three phases, with the value as their one field.
 
 - Editor: the root plugin registers an `AssetPathSlot` for `WidgetComponent.widget_asset` and an
   `AssetEventSource` for the `widget` kind (`src/event_source.rs`), so the Blueprint palette offers "On Play
   Clicked" and so on under the component, for whichever widget it names.
 - Runtime: a game session declares the events of every project widget before scripts link
   (`GameSessionRegistration` `ui.button_events`); the interaction system raises them on the component's and its
-  object's channels. They carry no values.
-- `on_action` is still raised for a clicked button that names an action. Its `WidgetAction` value cannot be read
+  object's channels. A button's carry no values.
+- `on_action` is still raised for a clicked button, a committed slider or text input and a changed check box
+  that name an action. Its `WidgetAction` value cannot be read
   from a Blueprint.
 
-Tests: `component/tests/widgets.rs` (phases, the button's own event), `event_source::tests`. Checked on screen in
+Tests: `component/tests/widgets.rs` (phases, the button's own event), `component/tests/controls.rs` (the controls,
+driven by the engine's input events), `event_source::tests`. Checked on screen in
 Coin Town's packaged main menu.

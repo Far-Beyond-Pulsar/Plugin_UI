@@ -1,6 +1,7 @@
 //! The events and calls a `WidgetComponent` offers because of the widget it
-//! names: one set of events per button of that `.widget`, instanced widgets'
-//! buttons included, and a set and a get call per parameter of that widget.
+//! names: one set of events per button and control (slider, check box, text
+//! input) of that `.widget`, instanced widgets' included, a set and a get call
+//! per control, and one of each per parameter of that widget.
 //! The scripting editor draws a node from each
 //! ([`engine_backend::AssetEventSource`]); how they are named, grouped and
 //! described is decided here.
@@ -9,7 +10,8 @@ use engine_backend::{CatalogCall, CatalogEvent, ComponentEventCatalog, EventView
 use widget_asset::library::Library;
 use widget_asset::model::{Asset, ParameterId, ValueClass, WidgetAsset};
 use widget_component::assets::WIDGET_ASSET_KIND;
-use widget_component::events::{self, ButtonPhase};
+use widget_component::events::{self, ButtonPhase, OperatedDecl};
+use widget_component::ControlKind;
 
 /// The widget asset kind's source.
 pub(crate) fn source(origin: &'static str) -> engine_backend::AssetEventSource {
@@ -31,11 +33,17 @@ pub(crate) fn slot(origin: &'static str) -> engine_backend::AssetPathSlot {
     }
 }
 
-/// The title of a saved button event node, when the widget is not at hand.
+/// The title of a saved button or control event node, when the widget is not at
+/// hand. What only a control raises says so; the name does not tell more.
 fn node_title(event: &str) -> Option<String> {
     let rest = event.strip_prefix("widget::")?;
     let phase = ButtonPhase::from_key(rest.rsplit('.').next()?)?;
-    Some(format!("On Button {}", phase.label()))
+    let what = if phase.has_value() {
+        "Control"
+    } else {
+        "Button"
+    };
+    Some(format!("On {what} {}", phase.label()))
 }
 
 fn declare(cx: &mut SourceCx<'_>, asset: &str) -> ComponentEventCatalog {
@@ -61,8 +69,13 @@ fn declare(cx: &mut SourceCx<'_>, asset: &str) -> ComponentEventCatalog {
         cx.watch_extension(widget_asset::library::WIDGET_EXTENSION);
         Library::scan(cx.root())
     };
-    catalog.events = present(&widget, &events::buttons(&widget, &library));
-    for call in calls(&widget, asset) {
+    let operated = events::operated(&widget, &library);
+    catalog.events = present(&widget, &operated);
+    let offered = calls(&widget, asset);
+    for call in offered
+        .into_iter()
+        .chain(control_calls(&widget, &operated, asset))
+    {
         cx.offer_call(call);
     }
     catalog
@@ -138,36 +151,128 @@ fn calls(widget: &WidgetAsset, asset: &str) -> Vec<CatalogCall> {
     calls
 }
 
-/// How each button's events are filed and described.
-fn present(widget: &WidgetAsset, buttons: &[events::ButtonDecl]) -> Vec<CatalogEvent> {
-    let mut presented = Vec::new();
-    for button in buttons {
-        // Two buttons of one name (an instanced widget used twice) are told
-        // apart by their ids.
-        let shared = buttons.iter().filter(|b| b.name == button.name).count() > 1;
-        let name = if shared {
-            format!("{} {}", button.name, events::button_id(&button.key))
-        } else {
-            button.name.clone()
+/// The component methods that write and read the value of a control of `kind`,
+/// and what each does.
+fn control_methods(kind: ControlKind) -> [(&'static str, &'static str, &'static str); 2] {
+    match kind {
+        ControlKind::Slider => [
+            ("Set", "set_slider_value", "Moves the slider to a value."),
+            ("Get", "get_slider_value", "The value of the slider."),
+        ],
+        ControlKind::CheckBox => [
+            ("Set", "set_checked", "Ticks or unticks the check box."),
+            ("Get", "is_checked", "Whether the check box is ticked."),
+        ],
+        ControlKind::TextInput => [
+            ("Set", "set_input_text", "Sets what the text input holds."),
+            ("Get", "get_input_text", "What the text input holds."),
+        ],
+    }
+}
+
+/// A set and a get call for the value of each control. The key and the
+/// argument hold its node ids, so a rename keeps saved nodes.
+fn control_calls(widget: &WidgetAsset, operated: &[OperatedDecl], asset: &str) -> Vec<CatalogCall> {
+    let mut calls = Vec::new();
+    for node in operated {
+        let Some(kind) = ControlKind::of(node.kind) else {
+            continue;
         };
-        for phase in ButtonPhase::ALL {
-            let full = events::event_name(&widget.id, &button.key, phase);
+        let name = shown_name(operated, node);
+        let reference = widget_component::controls::reference_in(&widget.id, &node.key);
+        for (title, method, description) in control_methods(kind) {
+            calls.push(CatalogCall {
+                key: format!(
+                    "widget::{}.control.{}.{}",
+                    widget.id.as_str(),
+                    events::button_id(&node.key),
+                    title.to_lowercase()
+                ),
+                label: format!("{title} {name}"),
+                view: EventView {
+                    group: format!("Controls/{name}"),
+                    description: description.to_owned(),
+                    documentation: format!(
+                        "{description} Setting it raises no event. Connect `component_ref` to \
+                         choose the component when the class has more than one."
+                    ),
+                    properties: vec![("widget".to_owned(), asset.to_owned())],
+                },
+                method: method.to_owned(),
+                bound: vec![("name".to_owned(), reference.clone())],
+            });
+        }
+    }
+    calls
+}
+
+/// What `node` is called in the palette: two of one name (an instanced widget
+/// used twice) are told apart by their ids.
+fn shown_name(operated: &[OperatedDecl], node: &OperatedDecl) -> String {
+    if operated.iter().filter(|b| b.name == node.name).count() > 1 {
+        format!("{} {}", node.name, events::button_id(&node.key))
+    } else {
+        node.name.clone()
+    }
+}
+
+/// When the event of a control of `kind` runs. The other events are worded as
+/// a button's are.
+fn control_event(kind: ControlKind, phase: ButtonPhase) -> Option<&'static str> {
+    Some(match (kind, phase) {
+        (ControlKind::Slider, ButtonPhase::Changed) => {
+            "Runs each time the player moves the slider, all along a drag."
+        }
+        (ControlKind::Slider, ButtonPhase::Committed) => {
+            "Runs once when the player lets go of the slider they moved."
+        }
+        (ControlKind::CheckBox, ButtonPhase::Changed) => {
+            "Runs when the player ticks or unticks the check box."
+        }
+        (ControlKind::TextInput, ButtonPhase::Changed) => {
+            "Runs at each change the player makes to the text."
+        }
+        (ControlKind::TextInput, ButtonPhase::Committed) => {
+            "Runs when the player presses Enter in the text input, or leaves it after a change."
+        }
+        _ => return None,
+    })
+}
+
+/// How the events of each button and control are filed and described.
+fn present(widget: &WidgetAsset, operated: &[OperatedDecl]) -> Vec<CatalogEvent> {
+    let mut presented = Vec::new();
+    for node in operated {
+        let name = shown_name(operated, node);
+        let control = ControlKind::of(node.kind);
+        let (folder, noun, property) = match control {
+            None => ("Buttons", "button", "widget_button"),
+            Some(ControlKind::Slider) => ("Controls", "slider", "widget_control"),
+            Some(ControlKind::CheckBox) => ("Controls", "check box", "widget_control"),
+            Some(ControlKind::TextInput) => ("Controls", "text input", "widget_control"),
+        };
+        for &phase in ButtonPhase::of(node.kind) {
+            let full = events::event_name(&widget.id, &node.key, phase);
+            let description = match control.and_then(|kind| control_event(kind, phase)) {
+                Some(text) => text.to_owned(),
+                None => format!(
+                    "Runs when the {name} {noun} of this widget is {}.",
+                    phase.key()
+                ),
+            };
             presented.push(CatalogEvent {
                 label: format!("{name} {}", phase.label()),
                 view: EventView {
-                    group: format!("Buttons/{name}"),
-                    description: format!(
-                        "Runs when the {name} button of this widget is {}.",
-                        phase.key()
-                    ),
+                    group: format!("{folder}/{name}"),
+                    description,
                     documentation: format!(
                         "`{full}`: raised by the widget component that shows the widget, on \
                          the component's and its object's channels. Connect `component_ref` \
                          to choose the component when the class has more than one."
                     ),
-                    properties: vec![("widget_button".to_owned(), name.clone())],
+                    properties: vec![(property.to_owned(), name.clone())],
                 },
-                descriptor: events::descriptor(&widget.id, &button.key, phase),
+                descriptor: events::descriptor(&widget.id, &node.key, node.kind, phase),
             });
         }
     }
@@ -192,8 +297,8 @@ mod tests {
     fn every_button_of_the_widget_gets_its_own_events() {
         let widget = widget_with_buttons();
         let library = Library::empty(std::path::PathBuf::new());
-        let offered = present(&widget, &events::buttons(&widget, &library));
-        assert_eq!(offered.len(), 2 * ButtonPhase::ALL.len());
+        let offered = present(&widget, &events::operated(&widget, &library));
+        assert_eq!(offered.len(), 2 * ButtonPhase::of(Kind::Button).len());
         let play = offered.iter().find(|e| e.label == "Play Clicked").unwrap();
         let quit = offered.iter().find(|e| e.label == "Quit Clicked").unwrap();
         assert_ne!(play.descriptor.name, quit.descriptor.name);
@@ -204,10 +309,63 @@ mod tests {
     fn renaming_a_button_keeps_its_events() {
         let mut widget = widget_with_buttons();
         let library = Library::empty(std::path::PathBuf::new());
-        let before = events::buttons(&widget, &library);
+        let before = events::operated(&widget, &library);
         widget.root.children[0].name = "Start".into();
-        let after = events::buttons(&widget, &library);
+        let after = events::operated(&widget, &library);
         assert_eq!(before[0].key, after[0].key);
+    }
+
+    #[test]
+    fn a_control_offers_its_value_in_events_and_calls() {
+        let mut widget = WidgetAsset::new();
+        for (name, kind) in [
+            ("Volume", Kind::Slider),
+            ("Invert", Kind::CheckBox),
+            ("Name", Kind::TextInput),
+        ] {
+            let id = widget.alloc_id();
+            widget.root.children.push(Node::new(id, name, kind));
+        }
+        let library = Library::empty(std::path::PathBuf::new());
+        let operated = events::operated(&widget, &library);
+        let offered = present(&widget, &operated);
+        for (label, field) in [
+            ("Volume Changed", "value"),
+            ("Volume Committed", "value"),
+            ("Invert Changed", "checked"),
+            ("Name Changed", "text"),
+            ("Name Committed", "text"),
+        ] {
+            let event = offered.iter().find(|e| e.label == label).expect(label);
+            assert_eq!(event.descriptor.fields.len(), 1, "{label}");
+            assert_eq!(event.descriptor.fields[0].0, field, "{label}");
+        }
+        assert!(!offered.iter().any(|e| e.label == "Volume Clicked"));
+        assert!(!offered.iter().any(|e| e.label == "Invert Committed"));
+
+        let calls = control_calls(&widget, &operated, "ui/Options.widget");
+        assert_eq!(calls.len(), 6);
+        // The node goes on working when the control is renamed.
+        widget.root.children[0].name = "Loudness".into();
+        let renamed = control_calls(
+            &widget,
+            &events::operated(&widget, &library),
+            "ui/Options.widget",
+        );
+        assert_eq!(renamed[0].label, "Set Loudness");
+        assert_eq!(
+            (&renamed[0].key, &renamed[0].bound),
+            (&calls[0].key, &calls[0].bound)
+        );
+        // Every method is one the component has, as a script calls it.
+        let class = pulsar_world_registry::component_id_for_class("WidgetComponent").unwrap();
+        for call in &calls {
+            assert!(
+                pulsar_scenedb::find_component_method(class, &call.method).is_some(),
+                "{}",
+                call.method
+            );
+        }
     }
 
     #[test]
@@ -258,6 +416,10 @@ mod tests {
         assert_eq!(
             node_title("widget::abc.1-3.clicked").as_deref(),
             Some("On Button Clicked")
+        );
+        assert_eq!(
+            node_title("widget::abc.1-3.changed").as_deref(),
+            Some("On Control Changed")
         );
         assert_eq!(node_title("montage::m1.hit"), None);
     }
