@@ -581,6 +581,68 @@ fn the_timeline_draws_drags_and_plays(cx: &mut TestAppContext) {
     });
 }
 
+#[gpui::test]
+fn a_track_moves_the_letters_one_after_another(cx: &mut TestAppContext) {
+    use crate::parts::{Each, Order, Part};
+    let (editor, button, cx) = animating("letters.widget", cx);
+    let title = editor.update(cx, |e, cx| {
+        let made = e.ctx.doc.update(cx, |d, cx| {
+            let mut made = None;
+            d.edit("UiEditor.Edit.ChangeProperty", None, cx, |w| {
+                let mut node = w.new_node(Kind::Text);
+                node.set_prop("text", serde_json::json!("Two words,\nthen a line 🚀"));
+                made = Some(node.id);
+                w.add(w.root.id, None, node).unwrap();
+            });
+            made.unwrap()
+        });
+        e.ctx.select(vec![made], cx);
+        let mut targets = e.ctx.selected_props("translate", cx);
+        targets.extend(e.ctx.selected_props("opacity", cx));
+        targets.extend(e.ctx.selected_props("color", cx));
+        e.ctx.key_targets(&targets, cx);
+        let widget = e.ctx.widget(cx);
+        assert_eq!(targets.len(), 3);
+        assert!(targets.iter().all(|t| widget.parts_of(t).len() == 3));
+        assert!(widget.parts_of(&e.ctx.selected_props("font_size", cx)[0]).is_empty());
+        made
+    });
+    assert_ne!(title, button);
+    draw(cx);
+    for part in [Part::Letter, Part::Word, Part::Line] {
+        editor.update(cx, |e, cx| {
+            e.ctx.edit_animation("UiEditor.Edit.TrackParts", None, cx, |a| {
+                for track in &mut a.tracks {
+                    track.each = Some(Each {
+                        part,
+                        delay: 4_800,
+                        order: Order::Random,
+                        spread: true,
+                    });
+                }
+            });
+            // One track's keys, as a click on its name selects them: the bar
+            // then has its parts.
+            let keys = &e.ctx.widget(cx).animations[0].tracks[0].keys;
+            let keys = keys.iter().map(|k| k.id).collect();
+            e.ctx.motion.update(cx, |m, cx| {
+                m.selected = keys;
+                m.seek(0.1, 1.0);
+                cx.notify();
+            });
+        });
+        draw(cx);
+    }
+    let timeline = editor.read_with(cx, |e, _| e.timeline.clone());
+    let (_, cx) = cx.add_window_view(|_, _| Alone(timeline));
+    draw(cx);
+    editor.update(cx, |e, cx| e.ctx.doc.update(cx, |d, cx| d.undo(cx)));
+    editor.read_with(cx, |e, cx| {
+        let each = e.ctx.widget(cx).animations[0].tracks[0].each.unwrap();
+        assert_eq!(each.part, Part::Word, "each choice is an undo step");
+    });
+}
+
 /// Drag with the left button from one widget position to another, given in the
 /// designer's own space.
 fn drag(

@@ -258,7 +258,7 @@ pub fn text_size(node: &ResolvedNode, avail_w: f32, m: &dyn TextMetrics) -> Vec2
     let v = node.view();
     let wrap = v.bool("wrap") && avail_w.is_finite() && avail_w > 0.0;
     m.measure(&TextRequest {
-        text: v.text("text"),
+        text: crate::display::shown_text(&v),
         size: v.f32("font_size"),
         weight: v.choice("weight"),
         italic: v.bool("italic"),

@@ -54,6 +54,7 @@ fn command(request: TextRequest, rect: Rect, color: Color) -> Cmd {
         font: request.font,
         spacing: request.spacing,
         outline: None,
+        moving: Default::default(),
     }
 }
 

@@ -2,10 +2,11 @@
 //! that have an obvious fix.
 
 use pulsar_findings::Message;
+use pulsar_keyframes::{ticks_to_seconds, Tick};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::animation::AnimationId;
+use super::animation::{Animation, AnimationId, Track};
 use super::id::{NodeId, ParamId, WidgetId};
 use super::node::{Arg, Node};
 use super::schema::{Children, Kind, SlotKind};
@@ -88,6 +89,10 @@ pub enum WidgetFix {
         animation: AnimationId,
         track: u32,
     },
+    LengthenAnimation {
+        animation: AnimationId,
+        to: Tick,
+    },
     /// Needs the library; handled by the editor.
     NewWidgetId,
 }
@@ -100,6 +105,7 @@ impl WidgetFix {
             }
             WidgetFix::RemoveTarget { .. } => "Unlink".to_string(),
             WidgetFix::RemoveTrack { .. } => "Remove track".to_string(),
+            WidgetFix::LengthenAnimation { .. } => "Make it longer".to_string(),
             WidgetFix::RemoveOverride { .. } => "Remove value".to_string(),
             WidgetFix::ResetParameterDefault { .. } => "Reset default".to_string(),
             WidgetFix::AssignSlot { slot: Some(s), .. } => format!("Fill slot {s}"),
@@ -240,7 +246,7 @@ impl WidgetAsset {
                 );
             }
             match node.kind {
-                Kind::Text if node.view().text("text").is_empty() => {
+                Kind::Text if crate::display::shown_text(&node.view()).is_empty() => {
                     issues.push(
                         Issue::new(
                             Severity::Info,
@@ -425,6 +431,7 @@ impl WidgetAsset {
         for animation in &self.animations {
             for track in &animation.tracks {
                 if self.track_fits(track) {
+                    self.check_parts(animation, track, issues);
                     continue;
                 }
                 let text = Message::new(
@@ -446,6 +453,35 @@ impl WidgetAsset {
                 );
             }
         }
+    }
+
+    /// Whether the last part of a widget that `track` moves gets to its last key.
+    fn check_parts(&self, animation: &Animation, track: &Track, issues: &mut Vec<Issue<WidgetFix>>) {
+        let (Some(each), Some(last)) = (track.each, track.keys.last()) else {
+            return;
+        };
+        let count = self.count_parts(track);
+        let end = last.t + each.last(count);
+        if count < 2 || end <= animation.duration {
+            return;
+        }
+        let text = Message::new(
+            "UiEditor.Problem.PartsCut",
+            "The animation `%{name}` ends before the last of %{count} parts is done; it needs %{seconds} seconds",
+        )
+        .with("name", &animation.name)
+        .with("count", count)
+        .with("seconds", format!("{:.2}", ticks_to_seconds(end)));
+        let issue = Issue::new(Severity::Warning, animation.name.clone(), text).with_fix(
+            WidgetFix::LengthenAnimation {
+                animation: animation.id,
+                to: end,
+            },
+        );
+        issues.push(match track.target.node() {
+            Some(node) => issue.on(node),
+            None => issue,
+        });
     }
 
     fn check_instances(&self, lib: &dyn WidgetSource, issues: &mut Vec<Issue<WidgetFix>>) {
@@ -588,6 +624,11 @@ impl WidgetAsset {
             WidgetFix::RemoveTarget { param, node, prop } => {
                 if let Some(p) = self.parameters.iter_mut().find(|p| p.id == *param) {
                     p.targets.retain(|t| !(t.node == *node && &t.prop == prop));
+                }
+            }
+            WidgetFix::LengthenAnimation { animation, to } => {
+                if let Some(animation) = self.animation_mut(*animation) {
+                    animation.duration = animation.duration.max(*to);
                 }
             }
             WidgetFix::RemoveTrack { animation, track } => {

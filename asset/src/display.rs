@@ -13,6 +13,7 @@ use crate::model::geom::{Color, Rect, Vec2};
 use crate::model::node::View;
 use crate::model::schema::Kind;
 use crate::model::NodeId;
+use crate::parts::Moving;
 use crate::path::{self, Path};
 use crate::resolve::{InstanceStatus, ResolvedNode};
 
@@ -47,6 +48,17 @@ impl Fill {
             }
         }
     }
+}
+
+/// How the letters, words and lines of a text are moved.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MovingText {
+    /// Empty for a text that is drawn as a whole.
+    pub parts: Vec<Moving>,
+    /// Widget units to one of the text's own.
+    pub unit: f32,
+    /// The opacity a colour that they bring is drawn with.
+    pub fade: f32,
 }
 
 /// How a path's line is coloured.
@@ -141,6 +153,7 @@ pub enum Cmd {
         /// Extra space after each letter, in widget units.
         spacing: f32,
         outline: Option<(f32, Color)>,
+        moving: MovingText,
     },
     Image {
         rect: Rect,
@@ -581,9 +594,57 @@ fn paint_control_focus(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out:
     focus_ring(&v, around, [6.0 * k; 4], k, alpha, out);
 }
 
+/// What a text shows: its words, with its number where they say `{number}`, or
+/// that alone.
+pub fn shown_text(v: &View<'_>) -> String {
+    let text = v.text("text");
+    let Some(number) = v.opt_f32("number") else {
+        return text;
+    };
+    let decimals = usize::try_from(v.i32("decimals")).unwrap_or(0);
+    let number = written_number(number, decimals, &v.choice("number_format"));
+    if text.contains(NUMBER) {
+        text.replace(NUMBER, &number)
+    } else {
+        number
+    }
+}
+
+/// Where a text has its number.
+pub const NUMBER: &str = "{number}";
+
+/// `number` as `format` writes it ([`NUMBER_FORMAT`](crate::model::schema::NUMBER_FORMAT)).
+fn written_number(number: f32, decimals: usize, format: &str) -> String {
+    let written = format!("{:.decimals$}", number.abs());
+    let (whole, part) = written.split_once('.').unwrap_or((&written, ""));
+    let (group, point) = match format {
+        "comma" => (",", "."),
+        "period" => (".", ","),
+        // A narrow space that no line is broken at.
+        "space" => ("\u{202f}", ","),
+        _ => ("", "."),
+    };
+    let mut out = String::new();
+    // Nothing is left of a small negative number but its sign.
+    if number < 0.0 && written.bytes().any(|b| matches!(b, b'1'..=b'9')) {
+        out.push('-');
+    }
+    for (index, digit) in whole.chars().enumerate() {
+        if index > 0 && (whole.len() - index).is_multiple_of(3) {
+            out.push_str(group);
+        }
+        out.push(digit);
+    }
+    if !part.is_empty() {
+        out.push_str(point);
+        out.push_str(part);
+    }
+    out
+}
+
 fn paint_text(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec<Cmd>) {
     let v = node.view();
-    let text = v.text("text");
+    let text = shown_text(&v);
     if text.is_empty() {
         return;
     }
@@ -596,7 +657,18 @@ fn paint_text(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec
     let outline_width = v.f32("outline_width") * k;
     let outline =
         (outline_width > 0.0 && outline_color.a > 0.0).then_some((outline_width, outline_color));
-    let cmd = |rect: Rect, color: Color, outline: Option<(f32, Color)>| Cmd::Text {
+    let moving = |coloured: bool| MovingText {
+        parts: node
+            .moving
+            .iter()
+            .filter(|m| coloured || m.prop != "color")
+            .cloned()
+            .collect(),
+        unit: k,
+        fade: alpha,
+    };
+    let cmd = |rect: Rect, color: Color, outline: Option<(f32, Color)>, coloured: bool| Cmd::Text {
+        moving: moving(coloured),
         font: v.choice("font"),
         spacing: v.f32("letter_spacing") * k,
         outline,
@@ -616,9 +688,10 @@ fn paint_text(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec
             rect.translate(v.vec2("shadow_offset") * k),
             shadow,
             None,
+            false,
         ));
     }
-    out.push(cmd(rect, v.color("color").faded(alpha), outline));
+    out.push(cmd(rect, v.color("color").faded(alpha), outline, true));
 }
 
 /// Where an image of `natural` size goes in `rect` for a stretch mode.
@@ -713,6 +786,7 @@ fn paint_check_box(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mu
         font: "sans".into(),
         spacing: 0.0,
         outline: None,
+            moving: MovingText::default(),
     });
 }
 
@@ -970,6 +1044,7 @@ fn paint_text_input(
             font: request.font,
             spacing: request.spacing,
             outline: None,
+            moving: MovingText::default(),
         });
     }
     if let Some(caret) = edit.caret {
@@ -1014,6 +1089,7 @@ fn paint_combo(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Ve
             font: "sans".into(),
             spacing: 0.0,
             outline: None,
+            moving: MovingText::default(),
         });
     }
     out.push(Cmd::Chevron {
@@ -1087,6 +1163,7 @@ fn paint_list(root: &ResolvedNode, key: &[NodeId], open: &OpenList, out: &mut Ve
             font: "sans".into(),
             spacing: 0.0,
             outline: None,
+            moving: MovingText::default(),
         });
         out.push(Cmd::PopClip);
     }

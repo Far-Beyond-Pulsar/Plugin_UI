@@ -115,11 +115,16 @@ bends the path at an anchor, a double click on the line adds one, and an Alt cli
 
 A `.widget` holds named animations: tracks of keys that change properties, layout and parameters over
 time, and markers. The keys and their curves are the engine's (`pulsar_keyframes`), the ones a
-sequence has. A file with an animation is written as format 2, and one without stays format 1.
+sequence has. A file with an animation is written as format 2, and one without stays format 1. One
+whose tracks move parts one after another is format 3, which older builds refuse rather than show wrongly.
 
 - `widget_asset::model::animation` is the model: what can be animated, `posed` (the widget at a time),
   `edit_at` (an edit at a time, which becomes keys) and the playhead. The editor and the runtime use
   the same evaluation.
+- A track can move the letters, words or lines of a text, or the children of a container, one after
+  another (`Track::each`). `widget_asset::parts` cuts the text and places each glyph for the game and the
+  designer alike.
+- A text shows the property `number` in place of `{number}`, so a track on it counts.
 - `widget_component::animation` plays them. A frame in which nothing plays reads no component.
 - Scripts use *Play*, *Pause*, *Stop*, *Seek* and *Set Speed* on the widget component. The end and each
   marker raise an event, `widget::<widget id>.anim.<animation id>.finished` and `.marker.<marker id>`.
@@ -134,7 +139,7 @@ sequence has. A file with an animation is written as format 2, and one without s
 | Hierarchy | outline with rename, reorder/reparent by drag, hide/lock, search, context menu |
 | Details | schema-driven properties, layout (anchor picker), instance parameters, widget settings |
 | Parameters | declare parameters and see what they drive |
-| Timeline | the animations: tracks and keys on the shared time surface (`ui::timeline`), markers, easing, Auto Key, preview in the designer |
+| Timeline | the animations: tracks and keys on the shared time surface (`ui::timeline`), markers, easing, moving parts one after another, Auto Key, preview in the designer |
 | Issues | validation with one-click repairs |
 
 Every edit is one undo step (a whole drag is one). The designer paints through GPUI's renderer

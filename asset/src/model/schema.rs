@@ -380,6 +380,13 @@ pub const TURN: &[Opt] = &[
 ];
 pub const CAPS: &[Opt] = &[("flat", "Flat"), ("round", "Round")];
 pub const GRADIENT_KIND: &[Opt] = &[("linear", "Linear"), ("radial", "Radial")];
+/// How a text writes its number.
+pub const NUMBER_FORMAT: &[Opt] = &[
+    ("plain", "1234.5"),
+    ("comma", "1,234.5"),
+    ("period", "1.234,5"),
+    ("space", "1 234,5"),
+];
 /// How a path fills its box.
 pub const PATH_FIT: &[Opt] = &[
     ("none", "As drawn"),
@@ -1202,6 +1209,29 @@ const TEXT: &[PropDef] = &[
         Def::T("Text"),
     ),
     LOCALIZE,
+    p(
+        "number",
+        "Number",
+        "Content",
+        float(-1.0e9, 1.0e9, 1.0),
+        Def::F(0.0),
+    )
+    .optional()
+    .tip("Shown where the text says {number}, or in its place. Animate it to count"),
+    p(
+        "decimals",
+        "Decimals",
+        "Content",
+        PropType::Int { min: 0, max: 6 },
+        Def::I(0),
+    ),
+    p(
+        "number_format",
+        "Number format",
+        "Content",
+        PropType::Choice(NUMBER_FORMAT),
+        Def::S("plain"),
+    ),
     p(
         "font_size",
         "Size",

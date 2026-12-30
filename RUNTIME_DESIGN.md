@@ -27,6 +27,9 @@ is the plan. Update this file with an "As built" section as pieces land.
 - An animation costs work in proportion to what it changes. Moving, turning, scaling and fading
   place and paint the widget again without a layout (`Dirty::Transform`, `Dirty::Paint`); only a track
   that changes a size or a text lays it out. Widgets with nothing playing are not looked at.
+- Letters, words and lines that move on their own are placed while the text is painted, from its one
+  shaped layout, so a text that flies in letter by letter is laid out once. A glyph that moves is drawn
+  from the distance field, and one that stands still from its image at that size.
 - Per-frame cost never scans all objects. Rows reach the GPU through SceneDB's
   mirroring (var-len pools suit primitive runs) or a `RowJoin`/`SceneDerivation`,
   and buffer writes go through `FrameUploads` or the pass contexts. No private

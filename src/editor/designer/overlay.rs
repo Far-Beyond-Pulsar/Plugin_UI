@@ -366,6 +366,7 @@ pub fn paint_designer(
                 TextAlign::Left,
                 false,
                 1.2,
+                None,
             );
         }
     }
@@ -514,6 +515,7 @@ fn paint_label(
         TextAlign::Left,
         false,
         1.2,
+        None,
     );
 }
 

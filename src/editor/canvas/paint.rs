@@ -215,6 +215,7 @@ impl Painter<'_> {
                 font,
                 spacing: _,
                 outline: _,
+                moving,
             } => {
                 let mono = SharedString::from("JetBrains Mono");
                 let family = if font == "mono" {
@@ -240,6 +241,7 @@ impl Painter<'_> {
                     align,
                     *wrap,
                     *line_height,
+                    Some((moving, k)),
                 );
             }
             Cmd::Image {
@@ -364,6 +366,7 @@ impl Painter<'_> {
                     TextAlign::Center,
                     true,
                     1.2,
+                    None,
                 );
             }
         }

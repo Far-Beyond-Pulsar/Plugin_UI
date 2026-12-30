@@ -5,6 +5,7 @@
 //! ([`super::motion`]), so the canvas and the other panels follow.
 
 mod input;
+mod parts;
 mod toolbar;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -171,7 +172,10 @@ impl TimelinePanel {
                 continue;
             }
             for track in animation.tracks.iter().filter(|t| t.target.node() == node) {
-                let name = target_label(widget, &track.target);
+                let mut name = target_label(widget, &track.target);
+                if let Some(each) = track.each {
+                    name = format!("{name} \u{b7} {}", parts::part_label(Some(each.part)));
+                }
                 rows.push(
                     Row::new(lanes.len() as u32, name, 24.0)
                         .indent(1)
