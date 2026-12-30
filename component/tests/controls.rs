@@ -10,7 +10,7 @@ use common::*;
 use glam::{DVec3, Mat4};
 
 use pulsar_events::builtin::{
-    ControllerChanged, KeyDown, KeyUp, MouseButtonDown, MouseMoved, PointerClaimedDown,
+    ControllerChanged, KeyDown, KeyUp, MouseButtonDown, MouseMoved, MouseWheel, PointerClaimedDown,
     PointerClaimedUp, TextTyped,
 };
 use pulsar_events::gamma::{Channel, DynEvent, DynValue, SubscribeOptions, SyncSubscription};
@@ -22,7 +22,7 @@ use widget_asset::model::schema::{Kind, ValueClass};
 use widget_asset::model::{Vec2, WidgetAsset};
 use widget_component::events::{self, ButtonPhase};
 use widget_component::runtime::{PointerCamera, WidgetRuntime, ensure_runtime};
-use widget_component::{ControlKind, WidgetComponent, interaction};
+use widget_component::{ControlKind, WidgetComponent, WidgetEvent, interaction};
 
 const VIEW: [u32; 2] = [1280, 720];
 
@@ -113,6 +113,7 @@ impl Game {
                     Box::new(move |event: &DynEvent| {
                         let value = event.fields.first().and_then(|v| match v {
                             DynValue::F64(v) => Some(json!(v)),
+                            DynValue::I64(v) => Some(json!(v)),
                             DynValue::Bool(v) => Some(json!(v)),
                             DynValue::Str(v) => Some(json!(v.to_string())),
                             _ => None,
@@ -580,4 +581,201 @@ fn a_disabled_control_is_not_the_players() {
     game.key("ArrowDown");
     assert_eq!(game.focused(), "Play");
     assert_eq!(game.heard(), []);
+}
+
+/// A combo box of three options and, under it, a scroll box 100 high with ten
+/// buttons of 50.
+fn lists() -> WidgetAsset {
+    let mut w = WidgetAsset::new();
+    w.design_size = Vec2::new(1280.0, 720.0);
+    let root = w.root.id;
+    let quality = add(
+        &mut w,
+        root,
+        Kind::ComboBox,
+        "Quality",
+        [100., 50., 200., 30.],
+    );
+    set(&mut w, quality, "options", json!("Low\nMedium\nHigh"));
+    set(&mut w, quality, "font_size", json!(16.0));
+    set(&mut w, quality, "action", json!("quality"));
+    let levels = add(
+        &mut w,
+        root,
+        Kind::ScrollBox,
+        "Levels",
+        [100., 300., 200., 100.],
+    );
+    for index in 0..10 {
+        let mut level = w.new_node(Kind::Button);
+        level.name = format!("Level{index}");
+        level.set_prop("padding", json!([0.0, 0.0, 0.0, 0.0]));
+        let id = level.id;
+        w.add(levels, None, level).expect("added");
+        let mut inside = w.new_node(Kind::Spacer);
+        inside.set_prop("size", json!([50.0, 50.0]));
+        w.add(id, None, inside).expect("added");
+    }
+    w
+}
+
+/// The middle of option `index` of the open list: 4 under the box, 4 of edge,
+/// 30 a row.
+fn option_at(index: usize) -> f64 {
+    88.0 + 30.0 * index as f64 + 15.0
+}
+
+impl Game {
+    fn wheel(&mut self, y: f64) {
+        self.hub.publish(Channel::Global, MouseWheel { x: 0.0, y });
+        self.tick();
+    }
+
+    fn is_claimed(&self, x: f64, y: f64) -> bool {
+        interaction::claims(&self.world, x, y)
+    }
+
+    fn events(&self) -> Vec<WidgetEvent> {
+        WidgetComponent::events(&self.world, self.entity)
+    }
+}
+
+#[test]
+fn a_combo_box_opens_and_takes_the_option_clicked() {
+    let mut game = Game::show("controls/combo.widget", &lists());
+    assert!(!game.is_claimed(150.0, option_at(1)));
+    game.click(150.0, 65.0);
+    // The open list is the widgets', although nothing of the file is there.
+    assert!(game.is_claimed(150.0, option_at(1)));
+    game.click(150.0, option_at(2));
+    assert_eq!(game.heard(), [event("Quality changed", json!(2)), action()]);
+    assert!(!game.is_claimed(150.0, option_at(1)));
+
+    // The one it has changes nothing, and neither does a press beside it.
+    game.click(150.0, 65.0);
+    game.click(150.0, option_at(2));
+    game.click(150.0, 65.0);
+    game.press(900.0, 600.0);
+    assert!(!game.is_claimed(150.0, option_at(1)));
+    assert_eq!(game.heard(), []);
+    assert_eq!(game.value("Quality", ControlKind::ComboBox), json!(2));
+}
+
+#[test]
+fn keys_and_a_controller_choose_an_option_and_back_only_closes_the_list() {
+    let mut game = Game::show("controls/combo_keys.widget", &lists());
+    game.focus("Quality");
+    game.key("Enter");
+    game.key("ArrowDown");
+    game.key("Enter");
+    assert_eq!(game.heard(), [event("Quality changed", json!(1)), action()]);
+    game.pad("Gamepad.FaceBottom");
+    game.pad("Gamepad.DpadDown");
+    game.pad("Gamepad.DpadDown");
+    game.pad("Gamepad.FaceBottom");
+    assert_eq!(game.heard(), [event("Quality changed", json!(2)), action()]);
+
+    game.key("Enter");
+    assert!(game.is_claimed(150.0, option_at(1)));
+    game.key_down("Escape");
+    assert!(!game.events().iter().any(WidgetEvent::is_back));
+    game.key_up("Escape");
+    assert!(!game.is_claimed(150.0, option_at(1)));
+    // Closed: the next one is the menu's.
+    game.key_down("Escape");
+    assert!(game.events().iter().any(WidgetEvent::is_back));
+    assert_eq!(game.heard(), []);
+    assert_eq!(game.focused(), "Quality");
+}
+
+#[test]
+fn the_wheel_and_the_scrollbar_scroll_a_scroll_box_to_its_ends() {
+    let mut game = Game::show("controls/scroll.widget", &lists());
+    let offset = |game: &Game| game.value("Levels", ControlKind::ScrollBox);
+    // Not over it.
+    game.drag(900.0, 600.0);
+    game.wheel(-1.0);
+    assert_eq!(offset(&game), json!(0.0));
+    game.drag(150.0, 350.0);
+    game.wheel(-1.0);
+    assert_eq!(game.heard(), [event("Levels changed", json!(60.0))]);
+    game.wheel(-100.0);
+    assert_eq!(offset(&game), json!(400.0));
+    game.heard();
+    game.wheel(-1.0);
+    assert_eq!(game.heard(), [], "at its end");
+    game.wheel(100.0);
+    assert_eq!(offset(&game), json!(0.0));
+
+    // The thumb is 20 long and goes 80 for the 400 of the content.
+    game.press(295.0, 310.0);
+    game.drag(700.0, 350.0);
+    assert_eq!(offset(&game), json!(200.0));
+    game.release(700.0, 350.0);
+    game.drag(295.0, 310.0);
+    assert_eq!(offset(&game), json!(200.0), "let go");
+
+    // The game holds the cursor: motion from the same place.
+    game.drag(150.0, 350.0);
+    game.drag(150.0, 350.0);
+    game.wheel(-1.0);
+    assert_eq!(offset(&game), json!(200.0));
+}
+
+#[test]
+fn a_scroll_box_follows_the_focus_and_the_page_keys() {
+    let mut game = Game::show("controls/scroll_focus.widget", &lists());
+    game.focus("Level0");
+    game.key("ArrowDown");
+    assert_eq!(game.value("Levels", ControlKind::ScrollBox), json!(8.0));
+    WidgetComponent::ask_focus(&mut game.world, game.entity, Some("Level9".into())).expect("asked");
+    game.tick();
+    game.tick();
+    assert_eq!(game.value("Levels", ControlKind::ScrollBox), json!(400.0));
+    game.key("PageUp");
+    assert_eq!(game.value("Levels", ControlKind::ScrollBox), json!(310.0));
+    game.hub.publish(
+        Channel::Global,
+        ControllerChanged {
+            control: "Gamepad.RightStickY".into(),
+            value: 1.0,
+        },
+    );
+    game.tick();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    game.tick();
+    let offset = game.value("Levels", ControlKind::ScrollBox);
+    assert!(offset.as_f64().expect("a number") < 310.0, "{offset}");
+}
+
+#[test]
+fn the_arrows_pass_over_what_is_scrolled_out_of_sight() {
+    let mut game = Game::show("controls/scroll_hidden.widget", &lists());
+    game.drag(150.0, 350.0);
+    game.wheel(-100.0);
+    // Level4 is nearer to the combo box, but above the scroll box now.
+    game.focus("Quality");
+    game.key("ArrowDown");
+    assert_eq!(game.focused(), "Level8");
+    game.key("ArrowUp");
+    assert_eq!(game.focused(), "Level7");
+}
+
+#[test]
+fn a_rust_class_reads_what_happened_for_one_frame() {
+    let mut game = Game::options("controls/rust.widget");
+    game.press(128.0, SLIDER);
+    let events = game.events();
+    let changed: Vec<_> = events.iter().filter_map(|e| e.changed("Volume")).collect();
+    assert_eq!(changed, [&json!(1.0)]);
+    game.tick();
+    assert_eq!(game.events(), []);
+    game.release(128.0, SLIDER);
+    assert!(
+        game.events()
+            .iter()
+            .any(|e| e.committed("Volume") == Some(&json!(1.0)))
+    );
+    game.click(110.0, BUTTON);
+    assert!(game.events().iter().any(|e| e.clicked("Play")));
 }

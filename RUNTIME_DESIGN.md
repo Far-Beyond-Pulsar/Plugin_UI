@@ -161,9 +161,9 @@ whole kind is absent.
 
 Each button of the widget a `WidgetComponent` names has its own events: `widget::<widget id>.<button node ids>.<phase>`
 for `clicked`, `pressed`, `released`, `hovered`, `unhovered`, `focused`, `unfocused` (`component/src/events.rs`). Instanced widgets' buttons
-are included; ids make renaming a button, its action or the file harmless. Sliders, check boxes and text
-inputs have theirs in the same way: `changed` (and `committed`, but for a check box) in place of the first
-three phases, with the value as their one field.
+are included; ids make renaming a button, its action or the file harmless. Sliders, check boxes, text
+inputs, combo boxes and scroll boxes have theirs in the same way: `changed` (and `committed` for a slider and a
+text input) in place of the first three phases, with the value as their one field. A scroll box has only `changed`.
 
 - Editor: the root plugin registers an `AssetPathSlot` for `WidgetComponent.widget_asset` and an
   `AssetEventSource` for the `widget` kind (`src/event_source.rs`), so the Blueprint palette offers "On Play

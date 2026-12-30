@@ -1676,14 +1676,16 @@ const COMBO: &[PropDef] = &[
             max: 10_000,
         },
         Def::I(0),
-    ),
+    )
+    .tip("The number of the chosen option, from 0; -1 for none"),
     p(
         "action",
         "Action",
         "Behavior",
         PropType::Text { multiline: false },
         Def::T(""),
-    ),
+    )
+    .tip("The name `on_action` carries when the player picked another option"),
     p(
         "font_size",
         "Font size",
@@ -1705,6 +1707,14 @@ const COMBO: &[PropDef] = &[
         PropType::Color,
         Def::S("#20232b"),
     ),
+    p(
+        "highlight_color",
+        "Highlight color",
+        "Style",
+        PropType::Color,
+        Def::S("#ffffff24"),
+    )
+    .tip("Behind the option the pointer or the keys are on in the open list"),
     p(
         "border_color",
         "Outline color",
@@ -1733,6 +1743,14 @@ const COMBO: &[PropDef] = &[
         PropType::Insets,
         Def::V4(10.0, 7.0, 10.0, 7.0),
     ),
+    FOCUS_RING_COLOR,
+    FOCUS_RING_WIDTH,
+    FOCUSABLE,
+    DEFAULT_FOCUS,
+    FOCUS_UP,
+    FOCUS_DOWN,
+    FOCUS_LEFT,
+    FOCUS_RIGHT,
 ];
 
 const SPACER: &[PropDef] = &[p(

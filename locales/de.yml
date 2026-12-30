@@ -300,7 +300,7 @@ UiEditor.Problem.ValueIgnored: "Ein Skript oder Level setzt einen Parameter, den
 UiEditor.Problem.DefaultShown: "Ein Level oder Skript setzt einen Parameter, den das Widget nicht annehmen kann; der Standardwert des Assets wird angezeigt."
 UiEditor.Problem.ControlTitle: "Widget %{path}, Bedienelement `%{name}`: %{problem}"
 UiEditor.Problem.NoControlNamed: "das Widget hat kein Bedienelement `%{name}` dieser Art"
-UiEditor.Problem.ControlIgnored: "Ein Skript liest oder setzt einen Schieberegler, ein Kontrollkästchen oder ein Textfeld, das das Widget nicht hat; das wurde ignoriert."
+UiEditor.Problem.ControlIgnored: "Ein Skript liest oder setzt ein Bedienelement, das das Widget nicht hat; das wurde ignoriert."
 UiEditor.Problem.NotLoaded: "Widget %{path} wurde nicht geladen: %{state}"
 UiEditor.Problem.FileUnreadable: "Die Widget-Datei fehlt oder ist nicht lesbar."
 UiEditor.Problem.PipelineTitle: "Die Renderpipeline zeichnet keine Widgets"

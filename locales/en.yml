@@ -300,7 +300,7 @@ UiEditor.Problem.ValueIgnored: "A script or a level sets a parameter the widget 
 UiEditor.Problem.DefaultShown: "A level or a script sets a parameter the widget cannot take; the asset's default is shown."
 UiEditor.Problem.ControlTitle: "Widget %{path}, control `%{name}`: %{problem}"
 UiEditor.Problem.NoControlNamed: "the widget has no control `%{name}` of this kind"
-UiEditor.Problem.ControlIgnored: "A script reads or sets a slider, check box or text input the widget does not have; it was ignored."
+UiEditor.Problem.ControlIgnored: "A script reads or sets a control the widget does not have; it was ignored."
 UiEditor.Problem.NotLoaded: "Widget %{path} did not load: %{state}"
 UiEditor.Problem.FileUnreadable: "The widget file is missing or unreadable."
 UiEditor.Problem.PipelineTitle: "The render pipeline does not draw widgets"

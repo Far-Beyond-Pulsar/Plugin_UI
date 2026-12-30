@@ -172,11 +172,13 @@ pub fn measure_box(
 }
 
 pub fn arrange_box(node: &mut ResolvedNode, horizontal: bool) {
-    arrange_run(node, horizontal, 0.0);
+    arrange_run(node, horizontal, 0.0, true);
 }
 
-/// Lay children in a row or column. `scroll` shifts the start back.
-fn arrange_run(node: &mut ResolvedNode, horizontal: bool, scroll: f32) {
+/// Lay children in a row or column. `scroll` shifts the start back; `fill`
+/// gives the free room to the children that fill, which else take what they
+/// need.
+fn arrange_run(node: &mut ResolvedNode, horizontal: bool, scroll: f32, fill: bool) {
     let rect = node.rect;
     let (space_main, space_cross) = along(rect.size(), horizontal);
 
@@ -191,7 +193,7 @@ fn arrange_run(node: &mut ResolvedNode, horizontal: bool, scroll: f32) {
             ),
             horizontal,
         );
-        if child.slot_view().choice("size_rule") == "fill" && scroll == 0.0 {
+        if fill && child.slot_view().choice("size_rule") == "fill" {
             weight_total += child.slot_view().f32("fill_weight").max(0.0);
         } else {
             auto_total += cm;
@@ -209,7 +211,7 @@ fn arrange_run(node: &mut ResolvedNode, horizontal: bool, scroll: f32) {
             ),
             horizontal,
         );
-        let allotted = if child.slot_view().choice("size_rule") == "fill" && scroll == 0.0 {
+        let allotted = if fill && child.slot_view().choice("size_rule") == "fill" {
             let w = child.slot_view().f32("fill_weight").max(0.0);
             if weight_total > 0.0 {
                 free * w / weight_total
@@ -266,26 +268,49 @@ pub fn measure_scroll(node: &mut ResolvedNode, avail: Vec2, m: &dyn TextMetrics)
 
 pub fn arrange_scroll(node: &mut ResolvedNode) {
     let horizontal = node.view().choice("orientation") == "horizontal";
-    let offset = node.view().f32("scroll_offset");
-    arrange_run(node, horizontal, offset.max(0.0));
+    let offset = scroll_offset(node);
+    // What fills has nothing to fill once the content is longer than the box.
+    let fits = scroll_range(node) <= 0.0;
+    arrange_run(node, horizontal, offset, fits);
 }
 
 /// How far a scroll box's content runs, along its scrolling axis.
 pub fn scroll_extent(node: &ResolvedNode) -> f32 {
     let horizontal = node.view().choice("orientation") == "horizontal";
-    let offset = node.view().f32("scroll_offset").max(0.0);
-    let mut end = if horizontal { node.rect.x } else { node.rect.y };
-    for child in node.children.iter().filter(|c| !is_collapsed(c)) {
-        let p = pad(child);
-        let far = if horizontal {
-            child.rect.right() + p.right
-        } else {
-            child.rect.bottom() + p.bottom
-        };
-        end = end.max(far);
+    node.children
+        .iter()
+        .filter(|c| !is_collapsed(c))
+        .map(|child| {
+            let p = pad(child);
+            if horizontal {
+                child.desired.x + p.horizontal()
+            } else {
+                child.desired.y + p.vertical()
+            }
+        })
+        .sum()
+}
+
+/// The room a scroll box has along its scrolling axis.
+pub fn scroll_view(node: &ResolvedNode) -> f32 {
+    if node.view().choice("orientation") == "horizontal" {
+        node.rect.w
+    } else {
+        node.rect.h
     }
-    let start = if horizontal { node.rect.x } else { node.rect.y };
-    (end - start + offset).max(0.0)
+}
+
+/// How far a scroll box can be scrolled: 0 when all of its content fits.
+pub fn scroll_range(node: &ResolvedNode) -> f32 {
+    (scroll_extent(node) - scroll_view(node)).max(0.0)
+}
+
+/// How far a scroll box is scrolled. The property can ask for more than there
+/// is, such as when the content got shorter.
+pub fn scroll_offset(node: &ResolvedNode) -> f32 {
+    node.view()
+        .f32("scroll_offset")
+        .clamp(0.0, scroll_range(node))
 }
 
 // ── Grid ───────────────────────────────────────────────────────────────────
