@@ -120,6 +120,7 @@ UiEditor.Screen.PhonePortrait: 1125 × 2436 (スマートフォン、縦向き)
 UiEditor.State.Normal: 通常
 UiEditor.State.Hovered: ホバー
 UiEditor.State.Pressed: 押下
+UiEditor.State.Focused: フォーカス
 UiEditor.State.Disabled: 無効
 UiEditor.Class.Bool: ブール値
 UiEditor.Class.Float: 数値

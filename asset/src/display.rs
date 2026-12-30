@@ -155,14 +155,17 @@ pub enum PreviewState {
     Normal,
     Hovered,
     Pressed,
+    /// Has the keyboard and gamepad focus.
+    Focused,
     Disabled,
 }
 
 impl PreviewState {
-    pub const ALL: [PreviewState; 4] = [
+    pub const ALL: [PreviewState; 5] = [
         PreviewState::Normal,
         PreviewState::Hovered,
         PreviewState::Pressed,
+        PreviewState::Focused,
         PreviewState::Disabled,
     ];
 
@@ -171,6 +174,7 @@ impl PreviewState {
             PreviewState::Normal => "Normal",
             PreviewState::Hovered => "Hovered",
             PreviewState::Pressed => "Pressed",
+            PreviewState::Focused => "Focused",
             PreviewState::Disabled => "Disabled",
         }
     }
@@ -198,7 +202,7 @@ impl Default for DisplayOptions {
 /// The drawing commands for a laid-out tree.
 pub fn build(root: &ResolvedNode, options: &DisplayOptions) -> Vec<Cmd> {
     let mut out = Vec::new();
-    paint(root, options, &|_| None, 1.0, &mut out);
+    paint(root, options, &|_| None, &|_| false, 1.0, &mut out);
     out
 }
 
@@ -206,14 +210,19 @@ pub fn build(root: &ResolvedNode, options: &DisplayOptions) -> Vec<Cmd> {
 /// running widget shows one button hovered and another disabled.
 pub type NodeState<'a> = &'a dyn Fn(&ResolvedNode) -> Option<PreviewState>;
 
-/// [`build`] with each node's own state, appended to `out`.
+/// Which node has the keyboard and gamepad focus: its ring is drawn whatever
+/// look the node is in (a focused button that is pressed keeps it).
+pub type NodeFocus<'a> = &'a dyn Fn(&ResolvedNode) -> bool;
+
+/// [`build`] with each node's own state and focus, appended to `out`.
 pub fn build_into(
     root: &ResolvedNode,
     options: &DisplayOptions,
     state: NodeState<'_>,
+    focused: NodeFocus<'_>,
     out: &mut Vec<Cmd>,
 ) {
-    paint(root, options, state, 1.0, out);
+    paint(root, options, state, focused, 1.0, out);
 }
 
 fn radii(v: [f32; 4], k: f32) -> [f32; 4] {
@@ -229,6 +238,7 @@ fn paint(
     node: &ResolvedNode,
     o: &DisplayOptions,
     state: NodeState<'_>,
+    focused: NodeFocus<'_>,
     parent_alpha: f32,
     out: &mut Vec<Cmd>,
 ) {
@@ -271,6 +281,7 @@ fn paint(
             k,
             alpha,
             state(node).or(node.own.then_some(o.state)),
+            focused(node),
             out,
         ),
         Kind::Text => paint_text(node, rect, k, alpha, out),
@@ -303,7 +314,7 @@ fn paint(
     }
 
     for child in draw_order(node) {
-        paint(child, o, state, alpha, out);
+        paint(child, o, state, focused, alpha, out);
     }
 
     if node.kind == Kind::ScrollBox {
@@ -408,6 +419,7 @@ fn paint_button(
     k: f32,
     alpha: f32,
     shown: Option<PreviewState>,
+    focused: bool,
     out: &mut Vec<Cmd>,
 ) {
     let v = node.view();
@@ -420,6 +432,7 @@ fn paint_button(
         PreviewState::Normal => v.color("normal_color"),
         PreviewState::Hovered => v.color("hover_color"),
         PreviewState::Pressed => v.color("pressed_color"),
+        PreviewState::Focused => v.color("focus_color"),
         PreviewState::Disabled => v.color("disabled_color"),
     }
     .faded(alpha);
@@ -432,6 +445,20 @@ fn paint_button(
         border: (width > 0.0 && border_color.a > 0.0).then_some((width, border_color)),
         dash: 0.0,
     });
+    // The focus ring, over the outline.
+    if state != PreviewState::Disabled && (focused || state == PreviewState::Focused) {
+        let ring = v.f32("focus_outline_width") * k;
+        let color = v.color("focus_outline_color").faded(alpha);
+        if ring > 0.0 && color.a > 0.0 {
+            out.push(Cmd::Quad {
+                rect,
+                radii: radii(v.quad("corner_radius"), k),
+                fill: Fill::Solid(Color::TRANSPARENT),
+                border: Some((ring, color)),
+                dash: 0.0,
+            });
+        }
+    }
 }
 
 fn paint_text(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec<Cmd>) {
@@ -946,9 +973,9 @@ fn is_solid(node: &ResolvedNode) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::{layout, FixedMetrics};
-    use crate::model::validate::NoWidgets;
+    use crate::layout::{FixedMetrics, layout};
     use crate::model::WidgetAsset;
+    use crate::model::validate::NoWidgets;
     use crate::resolve::resolve;
     use serde_json::json;
 
@@ -995,9 +1022,10 @@ mod tests {
             matches!(&cmds[0], Cmd::Quad { rect, radii, fill: Fill::Solid(c), .. }
             if *rect == Rect::new(10.0, 10.0, 200.0, 100.0) && *radii == [8.0; 4] && c.to_hex() == "#336699")
         );
-        assert!(cmds
-            .iter()
-            .any(|c| matches!(c, Cmd::Text { text, .. } if text == "Hi")));
+        assert!(
+            cmds.iter()
+                .any(|c| matches!(c, Cmd::Text { text, .. } if text == "Hi"))
+        );
         assert!(
             cmds.iter()
                 .any(|c| matches!(c, Cmd::Quad { rect, .. } if rect.y == 200.0)),
@@ -1045,6 +1073,31 @@ mod tests {
         let cmds = build(&laid(&w), &DisplayOptions::default());
         assert!(matches!(cmds.first(), Some(Cmd::PushClip(_))));
         assert!(matches!(cmds.last(), Some(Cmd::PopClip)));
+    }
+
+    #[test]
+    fn a_focused_button_draws_a_ring_in_any_enabled_look() {
+        let mut w = WidgetAsset::new();
+        let root = w.root.id;
+        add(&mut w, root, Kind::Button, "Btn", [0.0, 0.0, 80.0, 30.0]);
+        let tree = laid(&w);
+        let quads = |state, focused: bool| {
+            let mut out = Vec::new();
+            let options = DisplayOptions::default();
+            let look = |_: &ResolvedNode| Some(state);
+            build_into(
+                &tree,
+                &options,
+                &look,
+                &|n| focused && n.name == "Btn",
+                &mut out,
+            );
+            out.iter().filter(|c| matches!(c, Cmd::Quad { .. })).count()
+        };
+        assert_eq!(quads(PreviewState::Normal, false), 1);
+        assert_eq!(quads(PreviewState::Focused, false), 2);
+        assert_eq!(quads(PreviewState::Pressed, true), 2);
+        assert_eq!(quads(PreviewState::Disabled, true), 1);
     }
 
     #[test]
@@ -1173,14 +1226,16 @@ mod tests {
         assert!(
             matches!(&with[0], Cmd::Placeholder { label, kind: PlaceholderKind::Problem, .. } if label.contains("Ghost"))
         );
-        assert!(build(
-            &tree,
-            &DisplayOptions {
-                placeholders: false,
-                ..Default::default()
-            }
-        )
-        .is_empty());
+        assert!(
+            build(
+                &tree,
+                &DisplayOptions {
+                    placeholders: false,
+                    ..Default::default()
+                }
+            )
+            .is_empty()
+        );
     }
 
     #[test]

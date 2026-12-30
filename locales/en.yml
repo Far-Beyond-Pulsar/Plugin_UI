@@ -120,6 +120,7 @@ UiEditor.Screen.PhonePortrait: 1125 × 2436 (Phone, portrait)
 UiEditor.State.Normal: Normal
 UiEditor.State.Hovered: Hovered
 UiEditor.State.Pressed: Pressed
+UiEditor.State.Focused: Focused
 UiEditor.State.Disabled: Disabled
 UiEditor.Class.Bool: Boolean
 UiEditor.Class.Float: Number

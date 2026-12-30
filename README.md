@@ -36,6 +36,32 @@ for it. Hand-written code names a parameter by name or by `#<id>`. A widget node
 sets them per instance, or passes one of its own parameters through. A **named slot** is filled
 with the children of the widget node that uses it.
 
+## Keyboard and gamepad
+
+One button of the game's widgets at a time can have the **focus**. It is drawn with the button's
+Focused colour and focus ring (the designer's preview state **Focused** shows both).
+
+| Input | What |
+|-------|------|
+| Arrows, D-pad, left stick | move to the nearest button that way |
+| Tab, Shift+Tab | next and previous button in tree order |
+| Enter, Space, the bottom face button | press the focused button, like a click |
+| Escape, the right face button | `on_back` of the widget |
+
+In the **UI** input mode (the *Set Input Mode* node) a button marked **Focused first** takes the
+focus when its widget is shown, and the first of these keys takes it otherwise. In the **Game**
+input mode nothing takes the focus by itself; a script can give it with *Set Focus*, and while a
+button has it the keys move it, although the game still reads them too, so a menu should set the
+UI input mode.
+
+Each button says where a direction leads (**Up**, **Down**, **Left**, **Right**): another
+button's name, `stop`, `wrap` (come back in from the far side) or empty (the nearest one). A
+button with **Focusable** off is skipped. Buttons are the only widgets that can have the focus.
+
+Scripts use *Set Focus*, *Clear Focus* and *Get Focus* on the widget component, the button
+events **Focused** and **Unfocused**, and the component event *On Back*. Controllers are read by
+the input plugin, so a project without it has the keyboard only.
+
 ## The editor
 
 | Panel | What |

@@ -11,9 +11,9 @@ use pulsar_findings::Message;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use serde_json::{json, Value as Json};
+use serde_json::{Value as Json, json};
 
-use super::geom::{json_array2, json_array4, json_f32, num, Color};
+use super::geom::{Color, json_array2, json_array4, json_f32, num};
 
 /// A `(value, label)` pair of a choice property.
 pub type Opt = (&'static str, &'static str);
@@ -1194,6 +1194,75 @@ const BUTTON: &[PropDef] = &[
         PropType::Insets,
         Def::V4(14.0, 8.0, 14.0, 8.0),
     ),
+    p(
+        "focus_color",
+        "Focused",
+        "Style",
+        PropType::Color,
+        Def::S("#4a5060"),
+    ),
+    p(
+        "focus_outline_color",
+        "Focus ring color",
+        "Style",
+        PropType::Color,
+        Def::S("#7cc4ff"),
+    ),
+    p(
+        "focus_outline_width",
+        "Focus ring width",
+        "Style",
+        float(0.0, 64.0, 0.5),
+        Def::F(2.0),
+    ),
+    p(
+        "focusable",
+        "Focusable",
+        "Navigation",
+        PropType::Bool,
+        Def::Bool(true),
+    )
+    .tip("Keyboard and gamepad navigation can move to this button"),
+    p(
+        "default_focus",
+        "Focused first",
+        "Navigation",
+        PropType::Bool,
+        Def::Bool(false),
+    )
+    .tip("Gets the focus when the widget is shown in the UI input mode"),
+    p(
+        "focus_up",
+        "Up",
+        "Navigation",
+        PropType::Text { multiline: false },
+        Def::T(""),
+    )
+    .tip("A button's name, `stop` or `wrap`; empty picks the nearest button that way"),
+    p(
+        "focus_down",
+        "Down",
+        "Navigation",
+        PropType::Text { multiline: false },
+        Def::T(""),
+    )
+    .tip("A button's name, `stop` or `wrap`; empty picks the nearest button that way"),
+    p(
+        "focus_left",
+        "Left",
+        "Navigation",
+        PropType::Text { multiline: false },
+        Def::T(""),
+    )
+    .tip("A button's name, `stop` or `wrap`; empty picks the nearest button that way"),
+    p(
+        "focus_right",
+        "Right",
+        "Navigation",
+        PropType::Text { multiline: false },
+        Def::T(""),
+    )
+    .tip("A button's name, `stop` or `wrap`; empty picks the nearest button that way"),
 ];
 
 const CHECK_BOX: &[PropDef] = &[

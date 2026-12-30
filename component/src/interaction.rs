@@ -1,6 +1,15 @@
-//! Pointer interaction: which button is under the pointer, how it looks, its
-//! own events ([`crate::events`]) and `on_action` when one with an action
-//! is clicked.
+//! Interaction: which button is under the pointer or has the focus, how it
+//! looks, its own events ([`crate::events`]), `on_action` when one with an
+//! action is clicked and `on_back`.
+//!
+//! **Focus.** At most one button of the world's widgets has it. A script gives
+//! it ([`crate::component::FocusRequest`]); in the UI input mode a widget with
+//! a Focused First button takes it when shown, and the first navigation key
+//! takes it otherwise. While it is there, keys and controllers move it
+//! ([`crate::navigation`]), accept presses the focused button exactly as the
+//! pointer does and back raises `on_back`; the pointer takes it along when it
+//! moves onto another button. In the game input mode nothing takes the focus
+//! by itself, so a HUD never answers the keys that play the game.
 //!
 //! Positions are the engine's input events', in physical pixels of the game's
 //! output. A press on a button is **claimed** by the widgets
@@ -9,19 +18,21 @@
 //! mouse button events, and does not capture the cursor for it.
 
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use glam::{Vec3, Vec4};
 use pulsar_events::EventHub;
 use pulsar_events::gamma::{DynEvent, DynValue, Event, SubscribeOptions, SyncSubscription};
 use pulsar_scenedb::{Entity, World};
-use pulsar_world_registry::SystemContext;
+use pulsar_world_registry::{GameplayInputSuppressed, SystemContext};
 use widget_asset::display::{self, PreviewState};
 use widget_asset::model::schema::Kind;
 use widget_asset::model::{Vec2, WidgetId};
 use widget_asset::resolve::ResolvedNode;
 
-use crate::component::{WidgetAction, queue_action};
+use crate::component::{WidgetAction, WidgetComponent, queue_action, queue_back};
 use crate::events::{ButtonPhase, queue_button_event};
+use crate::navigation::{self, Devices, Focusable, Nav};
 use crate::runtime::{NodeKey, PointerCamera, WidgetScene, ensure_runtime, runtime_of};
 
 /// A button under the pointer.
@@ -254,6 +265,206 @@ fn hover(scene: &mut WidgetScene, to: Option<(Entity, NodeKey)>, raised: &mut Ve
     set_look(scene, true, to);
 }
 
+// ── Focus ──────────────────────────────────────────────────────────────────
+
+/// The button with the focus.
+pub fn focused(scene: &WidgetScene) -> Option<(Entity, NodeKey)> {
+    scene
+        .instances
+        .iter()
+        .find_map(|(entity, instance)| instance.focused.clone().map(|node| (*entity, node)))
+}
+
+/// Move the focus, raising what that leaves and enters. A button the accept
+/// key holds is let go of without a click.
+fn focus(scene: &mut WidgetScene, to: Option<(Entity, NodeKey)>, raised: &mut Vec<Raised>) {
+    let from = focused(scene);
+    if from == to {
+        return;
+    }
+    if let Some((widget, node)) = scene.accepting.take() {
+        set_look(scene, false, None);
+        raised.push(Raised::new(widget, node, ButtonPhase::Released));
+    }
+    if let Some((widget, node)) = from {
+        raised.push(Raised::new(widget, node, ButtonPhase::Unfocused));
+        if let Some(instance) = scene.instances.get_mut(&widget) {
+            instance.focused = None;
+        }
+        scene.touch(widget);
+    }
+    if let Some((widget, node)) = to {
+        raised.push(Raised::new(widget, node.clone(), ButtonPhase::Focused));
+        if let Some(instance) = scene.instances.get_mut(&widget) {
+            instance.focused = Some(node);
+        }
+        scene.touch(widget);
+    }
+}
+
+fn focusables_of(scene: &WidgetScene, widget: Entity) -> Vec<Focusable> {
+    scene
+        .shown_tree(widget)
+        .map(navigation::focusables)
+        .unwrap_or_default()
+}
+
+/// The button the focus goes to when nothing has it: of the screen widgets
+/// from the top, the first that has one. With `marked_only`, only a button
+/// marked Focused First.
+fn initial(scene: &WidgetScene, marked_only: bool) -> Option<(Entity, NodeKey)> {
+    let mut screen: Vec<_> = scene
+        .instances
+        .iter()
+        .filter(|(_, i)| !i.placing.world_space)
+        .map(|(entity, i)| ((i.placing.z_order, i.key), *entity))
+        .collect();
+    screen.sort_unstable_by_key(|(order, _)| std::cmp::Reverse(*order));
+    screen.into_iter().find_map(|(_, widget)| {
+        let list = focusables_of(scene, widget);
+        let button = &list[navigation::first(&list)?];
+        (!marked_only || button.first).then(|| (widget, button.key.clone()))
+    })
+}
+
+/// Keep the focus true to what is shown: let go of a button that went away,
+/// carry out what a script asked and, in the UI input mode, take a widget's
+/// Focused First button. Nothing to do, and nothing allocated, while neither
+/// the widgets nor the mode changed.
+pub fn settle(scene: &mut WidgetScene, ui_mode: bool) -> Vec<Raised> {
+    let screen = scene
+        .pointer_view
+        .and_then(|(output, _)| scene.screen_views.get(&output))
+        .map_or(0, |view| view.layer.revision);
+    let now = (
+        scene.revision,
+        screen,
+        scene.world_view.layer.revision,
+        ui_mode,
+    );
+    let mut raised = Vec::new();
+    if scene.focus_checked == Some(now) {
+        return raised;
+    }
+    if let Some((widget, node)) = focused(scene) {
+        if !focusables_of(scene, widget).iter().any(|f| f.key == node) {
+            focus(scene, None, &mut raised);
+        }
+    }
+    if let Some((widget, request)) = scene.focus_request.take() {
+        match &request.button {
+            None => {
+                if focused(scene).is_some_and(|(e, _)| e == widget) {
+                    focus(scene, None, &mut raised);
+                }
+            }
+            Some(name) if scene.shown_tree(widget).is_some() => {
+                let list = focusables_of(scene, widget);
+                let found = if name.is_empty() {
+                    navigation::first(&list)
+                } else {
+                    list.iter().position(|f| &f.name == name)
+                };
+                match found {
+                    Some(index) => {
+                        focus(scene, Some((widget, list[index].key.clone())), &mut raised)
+                    }
+                    None => {
+                        tracing::warn!(button = %name, "set_focus: the widget has no focusable button of this name")
+                    }
+                }
+            }
+            // Not shown yet: kept until it is.
+            Some(_) => scene.focus_request = Some((widget, request)),
+        }
+    }
+    if ui_mode && focused(scene).is_none() && scene.focus_request.is_none() {
+        let first = initial(scene, true);
+        focus(scene, first, &mut raised);
+    }
+    // Checked against what the changes above left.
+    scene.focus_checked = Some((scene.revision, now.1, now.2, ui_mode));
+    raised
+}
+
+/// Take what a key or controller asks: returns what happened to the buttons,
+/// and the widget back was pressed on.
+pub fn navigate(
+    scene: &mut WidgetScene,
+    nav: Nav,
+    ui_mode: bool,
+) -> (Vec<Raised>, Option<(Entity, WidgetAction)>) {
+    let mut raised = Vec::new();
+    let mut back = None;
+    let current = focused(scene);
+    match nav {
+        Nav::Move(direction) => match &current {
+            Some((widget, node)) => {
+                let list = focusables_of(scene, *widget);
+                if let Some(to) = list
+                    .iter()
+                    .position(|f| f.key == *node)
+                    .and_then(|from| navigation::step(&list, from, direction))
+                {
+                    focus(scene, Some((*widget, list[to].key.clone())), &mut raised);
+                }
+            }
+            None if ui_mode => {
+                let first = initial(scene, false);
+                focus(scene, first, &mut raised);
+            }
+            None => {}
+        },
+        Nav::AcceptDown => match current {
+            Some((widget, node)) => {
+                scene.accepting = Some((widget, node.clone()));
+                raised.push(Raised::new(widget, node.clone(), ButtonPhase::Pressed));
+                set_look(scene, false, Some((widget, node)));
+            }
+            None if ui_mode => {
+                let first = initial(scene, false);
+                focus(scene, first, &mut raised);
+            }
+            None => {}
+        },
+        Nav::AcceptUp => {
+            if let Some((widget, node)) = scene.accepting.take() {
+                set_look(scene, false, None);
+                raised.push(Raised::new(widget, node.clone(), ButtonPhase::Released));
+                if let Some(button) = focusables_of(scene, widget)
+                    .into_iter()
+                    .find(|f| f.key == node)
+                {
+                    let mut click = Raised::new(widget, node, ButtonPhase::Clicked);
+                    click.action = (!button.action.is_empty()).then(|| WidgetAction {
+                        action: button.action,
+                        node: button.name,
+                    });
+                    raised.push(click);
+                }
+            }
+        }
+        Nav::Back => {
+            let on = current.or_else(|| ui_mode.then(|| initial(scene, false)).flatten());
+            if let Some((widget, node)) = on {
+                let name = focusables_of(scene, widget)
+                    .into_iter()
+                    .find(|f| f.key == node && focused(scene).is_some())
+                    .map(|f| f.name)
+                    .unwrap_or_default();
+                back = Some((
+                    widget,
+                    WidgetAction {
+                        action: "back".into(),
+                        node: name,
+                    },
+                ));
+            }
+        }
+    }
+    (raised, back)
+}
+
 /// Take a pointer event: update the buttons' looks; returns what happened to
 /// them, in order.
 pub fn handle(scene: &mut WidgetScene, event: Pointer) -> Vec<Raised> {
@@ -261,11 +472,16 @@ pub fn handle(scene: &mut WidgetScene, event: Pointer) -> Vec<Raised> {
     match event {
         Pointer::Moved(at) => {
             let under = hit(scene, at).filter(|h| h.enabled);
+            let entered = button_of(&under) != marked(scene, true);
             hover(scene, button_of(&under), &mut raised);
+            if entered {
+                follow(scene, button_of(&under), &mut raised);
+            }
         }
         Pointer::Down(at) => {
             let under = hit(scene, at).filter(|h| h.enabled);
             hover(scene, button_of(&under), &mut raised);
+            follow(scene, button_of(&under), &mut raised);
             if let Some((widget, node)) = button_of(&under) {
                 raised.push(Raised::new(widget, node, ButtonPhase::Pressed));
             }
@@ -293,6 +509,15 @@ pub fn handle(scene: &mut WidgetScene, event: Pointer) -> Vec<Raised> {
     raised
 }
 
+/// The focus, while something has it, goes to the focusable button the pointer
+/// went to, so the two never mark different buttons.
+fn follow(scene: &mut WidgetScene, to: Option<(Entity, NodeKey)>, raised: &mut Vec<Raised>) {
+    let Some((widget, node)) = to else { return };
+    if focused(scene).is_some() && focusables_of(scene, widget).iter().any(|f| f.key == node) {
+        focus(scene, Some((widget, node)), raised);
+    }
+}
+
 /// Queue the component events of what happened.
 fn publish(world: &mut World, scene_ids: &[(Entity, WidgetId)], raised: Vec<Raised>) {
     for event in raised {
@@ -305,14 +530,29 @@ fn publish(world: &mut World, scene_ids: &[(Entity, WidgetId)], raised: Vec<Rais
     }
 }
 
-#[derive(Default)]
-struct Inbox(Arc<Mutex<Vec<Pointer>>>);
+/// An input event waiting for the next frame.
+#[derive(Clone, Debug)]
+enum Input {
+    Pointer(Pointer),
+    Key { code: i64, down: bool },
+    Control { control: String, value: f64 },
+}
 
-/// The session's subscription to the pointer events.
+#[derive(Default)]
+struct Inbox(Arc<Mutex<Vec<Input>>>);
+
+/// The session's subscription to the input events.
 struct Listening {
     hub: EventHub,
     inbox: Inbox,
     _subscriptions: Vec<SyncSubscription>,
+}
+
+fn text(event: &DynEvent, field: usize) -> String {
+    match event.fields.get(field) {
+        Some(DynValue::Str(v)) => v.to_string(),
+        _ => String::new(),
+    }
 }
 
 fn number(event: &DynEvent, field: usize) -> f64 {
@@ -325,39 +565,70 @@ fn number(event: &DynEvent, field: usize) -> f64 {
 
 impl Listening {
     fn to(hub: &EventHub) -> Self {
-        use pulsar_events::builtin::{MouseMoved, PointerClaimedDown, PointerClaimedUp};
+        use pulsar_events::builtin::{
+            ControllerChanged, GamepadChanged, KeyDown, KeyUp, MouseMoved, PointerClaimedDown,
+            PointerClaimedUp,
+        };
         let inbox = Inbox::default();
         let mut subscriptions = Vec::new();
-        let mut route = |id: u64, make: fn(&DynEvent) -> Option<Pointer>| {
+        let mut route = |id: u64, make: fn(&DynEvent) -> Option<Input>| {
             let queue = inbox.0.clone();
             subscriptions.push(hub.bus().subscribe_dyn(
                 id,
                 SubscribeOptions::default(),
                 Box::new(move |event: &DynEvent| {
-                    if let Some(pointer) = make(event) {
+                    if let Some(input) = make(event) {
                         queue
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .push(pointer);
+                            .push(input);
                     }
                 }),
             ));
         };
         route(MouseMoved::stable_type_id(), |e| {
-            Some(Pointer::Moved(Vec2::new(
+            Some(Input::Pointer(Pointer::Moved(Vec2::new(
                 number(e, 0) as f32,
                 number(e, 1) as f32,
-            )))
+            ))))
         });
         // The primary button only (0).
         route(PointerClaimedDown::stable_type_id(), |e| {
-            (number(e, 0) == 0.0)
-                .then(|| Pointer::Down(Vec2::new(number(e, 1) as f32, number(e, 2) as f32)))
+            (number(e, 0) == 0.0).then(|| {
+                let at = Vec2::new(number(e, 1) as f32, number(e, 2) as f32);
+                Input::Pointer(Pointer::Down(at))
+            })
         });
         route(PointerClaimedUp::stable_type_id(), |e| {
-            (number(e, 0) == 0.0)
-                .then(|| Pointer::Up(Vec2::new(number(e, 1) as f32, number(e, 2) as f32)))
+            (number(e, 0) == 0.0).then(|| {
+                let at = Vec2::new(number(e, 1) as f32, number(e, 2) as f32);
+                Input::Pointer(Pointer::Up(at))
+            })
         });
+        route(KeyDown::stable_type_id(), |e| {
+            Some(Input::Key {
+                code: number(e, 0) as i64,
+                down: true,
+            })
+        });
+        route(KeyUp::stable_type_id(), |e| {
+            Some(Input::Key {
+                code: number(e, 0) as i64,
+                down: false,
+            })
+        });
+        // A pad the input runtime reads, and one the host reads (a headset).
+        for id in [
+            ControllerChanged::stable_type_id(),
+            GamepadChanged::stable_type_id(),
+        ] {
+            route(id, |e| {
+                Some(Input::Control {
+                    control: text(e, 0),
+                    value: number(e, 1),
+                })
+            });
+        }
         Self {
             hub: hub.clone(),
             inbox,
@@ -370,15 +641,23 @@ impl Listening {
 #[derive(Default)]
 struct Session {
     listening: Option<Listening>,
-    taken: Vec<Pointer>,
+    taken: Vec<Input>,
+    devices: Devices,
 }
 
-/// The per-frame system of a playing session: takes the pointer events since
-/// the last frame and raises the clicks as component events.
+/// The per-frame system of a playing session: takes the input events since the
+/// last frame, keeps the focus true and raises the component events.
 pub fn system(context: &mut SystemContext<'_>) {
     let Some(runtime) = ensure_runtime(context.world) else {
         return;
     };
+    // The UI input mode: gameplay reads nothing, so the widgets may take the
+    // keys and the controller.
+    let ui_mode = context
+        .runtime
+        .scope()
+        .resource::<GameplayInputSuppressed>()
+        .is_some_and(|held| held.passthrough.is_empty());
     let session = context
         .runtime
         .scope_mut()
@@ -400,29 +679,76 @@ pub fn system(context: &mut SystemContext<'_>) {
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
     }
-    if session.taken.is_empty() {
-        return;
-    }
     let mut raised = Vec::new();
+    let mut backs = Vec::new();
     // The id of each widget something happened to.
     let mut ids: Vec<(Entity, WidgetId)> = Vec::new();
+    // The name of the focused button of each widget the focus left or entered.
+    let mut names: Vec<(Entity, String)> = Vec::new();
     {
         let mut scene = runtime.lock();
         scene.sync(context.world);
-        for event in &session.taken {
-            raised.extend(handle(&mut scene, *event));
+        raised.extend(settle(&mut scene, ui_mode));
+        let now = Instant::now();
+        let mut asked = Vec::new();
+        for input in &session.taken {
+            match input {
+                Input::Pointer(pointer) => raised.extend(handle(&mut scene, *pointer)),
+                Input::Key { code, down } => {
+                    asked.extend(session.devices.key(*code, *down, now));
+                }
+                Input::Control { control, value } => {
+                    asked.extend(session.devices.control(control, *value, now));
+                }
+            }
+            for nav in asked.drain(..) {
+                let (happened, back) = navigate(&mut scene, nav, ui_mode);
+                raised.extend(happened);
+                backs.extend(back);
+            }
+        }
+        if let Some(nav) = session.devices.repeat(now) {
+            raised.extend(navigate(&mut scene, nav, ui_mode).0);
         }
         for event in &raised {
+            let shown = scene.instances.get(&event.widget);
+            if matches!(event.phase, ButtonPhase::Focused | ButtonPhase::Unfocused)
+                && !names.iter().any(|(e, _)| *e == event.widget)
+            {
+                let name = shown
+                    .and_then(|i| i.focused.as_ref())
+                    .and_then(|node| {
+                        focusables_of(&scene, event.widget)
+                            .into_iter()
+                            .find(|f| f.key == *node)
+                    })
+                    .map(|f| f.name)
+                    .unwrap_or_default();
+                names.push((event.widget, name));
+            }
             if ids.iter().any(|(e, _)| *e == event.widget) {
                 continue;
             }
-            let shown = scene.instances.get(&event.widget);
             if let Some((_, loaded)) = shown.and_then(|i| i.widget.as_ref()) {
                 ids.push((event.widget, loaded.asset.id.clone()));
             }
         }
     }
+    for (widget, name) in names {
+        let differs = context
+            .world
+            .get::<WidgetComponent>(widget)
+            .is_some_and(|c| c.focused_button != name);
+        if differs {
+            if let Some(mut component) = context.world.get_mut::<WidgetComponent>(widget) {
+                component.focused_button = name;
+            }
+        }
+    }
     publish(context.world, &ids, raised);
+    for (widget, back) in backs {
+        queue_back(context.world, widget, back);
+    }
 }
 
 /// What a button looks like now (tests).
@@ -430,6 +756,7 @@ pub fn look(scene: &WidgetScene, widget: Entity, node: &NodeKey) -> PreviewState
     match scene.instances.get(&widget) {
         Some(i) if i.pressed.as_ref() == Some(node) => PreviewState::Pressed,
         Some(i) if i.hovered.as_ref() == Some(node) => PreviewState::Hovered,
+        Some(i) if i.focused.as_ref() == Some(node) => PreviewState::Focused,
         _ => PreviewState::Normal,
     }
 }
