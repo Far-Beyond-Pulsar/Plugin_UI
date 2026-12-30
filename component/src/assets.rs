@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{Value as Json, json};
+use widget_asset::controls::ControlDecl;
 use widget_asset::library::Library;
 use widget_asset::model::schema::{Kind, ValueClass};
 use widget_asset::model::validate::WidgetSource;
@@ -30,6 +31,8 @@ pub struct LoadedWidget {
     pub library: HashMap<WidgetId, Arc<WidgetAsset>>,
     /// Every image path the widget and its instances name, sorted.
     pub images: Vec<String>,
+    /// Its sliders, check boxes and text inputs, in tree order.
+    pub controls: Vec<ControlDecl>,
 }
 
 fn images_of(node: &Node, out: &mut BTreeSet<String>) {
@@ -57,10 +60,12 @@ impl LoadedWidget {
                 }
             }
         }
+        let controls = widget_asset::controls::controls(&asset, &library);
         Self {
             asset,
             library,
             images: images.into_iter().collect(),
+            controls,
         }
     }
 }
