@@ -5,6 +5,7 @@
 //! can load widgets with this module and draw them with [`crate::layout`] and
 //! [`crate::display`] without the editor.
 
+pub mod animation;
 pub mod geom;
 pub mod id;
 pub mod node;
@@ -13,6 +14,7 @@ pub mod schema;
 pub mod validate;
 pub mod widget;
 
+pub use animation::{Animation, AnimationClock, AnimationId, PlayMode, TrackTarget};
 pub use geom::{Affine, Color, Insets, Rect, Vec2};
 pub use id::{AssetPath, NodeId, ParamId, WidgetId};
 pub use node::{Arg, Instance, Node, Props};

@@ -4,14 +4,17 @@ use std::collections::HashSet;
 
 use serde_json::{json, Map, Value as Json};
 
+use super::animation::{Animation, AnimationId};
 use super::geom::{json_array2, num, Vec2};
 use super::id::{NodeId, ParamId, WidgetId};
 use super::node::Node;
 use super::schema::{Kind, SlotKind, ValueClass};
 use super::Asset;
 
-/// The file format version this build writes.
-pub const FORMAT: u32 = 1;
+/// The newest file format this build reads and writes.
+pub const FORMAT: u32 = 2;
+/// What a widget without animations is written as: earlier builds read all of it.
+const UNANIMATED_FORMAT: u32 = 1;
 
 /// A property of a node that a parameter drives.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,9 +169,11 @@ pub struct WidgetAsset {
     pub design_size: Vec2,
     pub description: String,
     pub parameters: Vec<Parameter>,
+    pub animations: Vec<Animation>,
     pub root: Node,
     next_node_id: u32,
     next_param_id: u32,
+    next_animation_id: u32,
     /// The file had no valid id when read; one was made and has to be written.
     needs_stamp: bool,
     /// Top-level fields this version doesn't know.
@@ -184,9 +189,11 @@ impl WidgetAsset {
             design_size: Self::DEFAULT_SIZE,
             description: String::new(),
             parameters: Vec::new(),
+            animations: Vec::new(),
             root: Node::new(NodeId(1), "Root", Kind::Canvas),
             next_node_id: 2,
             next_param_id: 1,
+            next_animation_id: 1,
             needs_stamp: false,
             extra: Map::new(),
         };
@@ -205,6 +212,13 @@ impl WidgetAsset {
     pub fn alloc_param_id(&mut self) -> ParamId {
         let id = ParamId(self.next_param_id);
         self.next_param_id += 1;
+        id
+    }
+
+    /// An animation id nothing in this widget has used.
+    pub(super) fn alloc_animation_id(&mut self) -> u32 {
+        let id = self.next_animation_id;
+        self.next_animation_id += 1;
         id
     }
 
@@ -266,7 +280,12 @@ impl WidgetAsset {
 
     pub fn to_json(&self) -> Json {
         let mut obj = Map::new();
-        obj.insert("format".into(), json!(FORMAT));
+        let format = if self.animations.is_empty() {
+            UNANIMATED_FORMAT
+        } else {
+            FORMAT
+        };
+        obj.insert("format".into(), json!(format));
         obj.insert("id".into(), json!(self.id.as_str()));
         obj.insert(
             "design_size".into(),
@@ -286,6 +305,13 @@ impl WidgetAsset {
             obj.insert("next_param_id".into(), json!(self.next_param_id));
         }
         obj.insert("root".into(), self.root.to_json());
+        if !self.animations.is_empty() {
+            obj.insert("animations".into(), json!(self.animations));
+        }
+        // Kept once there was one, so its id is not given out again.
+        if self.next_animation_id > 1 {
+            obj.insert("next_animation_id".into(), json!(self.next_animation_id));
+        }
         for (k, v) in &self.extra {
             obj.entry(k.clone()).or_insert_with(|| v.clone());
         }
@@ -317,6 +343,8 @@ impl Asset for WidgetAsset {
         "next_node_id",
         "next_param_id",
         "root/**",
+        "animations/**",
+        "next_animation_id",
     ];
 
     /// The file, without which nodes are open in the hierarchy.
@@ -424,7 +452,17 @@ impl Asset for WidgetAsset {
             })
             .unwrap_or_default();
 
-        const KNOWN: [&str; 8] = [
+        let animations = obj
+            .get("animations")
+            .and_then(Json::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(|a| Animation::from_json(a, &mut notes))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        const KNOWN: [&str; 10] = [
             "format",
             "id",
             "design_size",
@@ -433,6 +471,8 @@ impl Asset for WidgetAsset {
             "next_node_id",
             "next_param_id",
             "root",
+            "animations",
+            "next_animation_id",
         ];
         let mut widget = WidgetAsset {
             id,
@@ -443,9 +483,14 @@ impl Asset for WidgetAsset {
                 .unwrap_or("")
                 .to_string(),
             parameters,
+            animations,
             root,
             next_node_id: obj.get("next_node_id").and_then(Json::as_u64).unwrap_or(0) as u32,
             next_param_id: obj.get("next_param_id").and_then(Json::as_u64).unwrap_or(0) as u32,
+            next_animation_id: obj
+                .get("next_animation_id")
+                .and_then(Json::as_u64)
+                .unwrap_or(0) as u32,
             needs_stamp,
             extra: obj
                 .iter()
@@ -527,6 +572,21 @@ impl WidgetAsset {
             notes.push(format!(
                 "{renumbered} parameter(s) shared or lacked an id and were given new ones"
             ));
+        }
+
+        // Unique, non-zero animation ids.
+        let top = self.animations.iter().map(|a| a.id.0).max().unwrap_or(0);
+        self.next_animation_id = self.next_animation_id.max(top + 1);
+        let mut seen_animations = HashSet::from([0]);
+        for a in &mut self.animations {
+            if !seen_animations.insert(a.id.0) {
+                a.id = AnimationId(self.next_animation_id);
+                self.next_animation_id += 1;
+                notes.push(format!(
+                    "animation `{}` shared or lacked an id and was given a new one",
+                    a.name
+                ));
+            }
         }
 
         // Parameters can't point at nodes that aren't there.

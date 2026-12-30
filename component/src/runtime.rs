@@ -15,12 +15,13 @@
 //! one element changes, which is the shape to avoid.
 
 use pulsar_findings::Message;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 
 use crate::scaling::ScreenScaling;
 use glam::{DMat4, DVec3, Vec3};
 use helio_ui_api::{UiBatch, UiFrame, UiLayer, UiPlacement, UiPlacements};
+use pulsar_keyframes::Tick;
 use pulsar_localization::Language;
 use pulsar_scenedb::gpu::TextureStore;
 use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, Entity, World};
@@ -33,11 +34,13 @@ use pulsar_world_registry::pulsar_scene_model::{Parent, Transform, Visibility};
 use serde_json::Value as Json;
 use widget_asset::controls::{self, OpenList};
 use widget_asset::display::{self, DisplayOptions, PreviewState};
-use widget_asset::layout::{TextMetrics, layout, text_size};
-use widget_asset::model::schema::Kind;
-use widget_asset::model::{NodeId, ParamId, Vec2, WidgetAsset};
-use widget_asset::resolve::{ResolvedNode, drive, resolve_with};
+use widget_asset::layout::{TextMetrics, layout, place_transforms, text_size};
+use widget_asset::model::animation::Track;
+use widget_asset::model::schema::{Kind, PropType, ValueClass};
+use widget_asset::model::{AnimationId, NodeId, ParamId, TrackTarget, Vec2, WidgetAsset};
+use widget_asset::resolve::{ResolvedNode, drive, drive_slot, resolve_with};
 
+use crate::animation::Playback;
 use crate::assets::LoadedWidget;
 use crate::component::{BoundImages, FocusRequest, WidgetComponent, WidgetParams};
 use crate::controls::ControlValues;
@@ -128,6 +131,10 @@ const PAINT_ONLY: &[&str] = &[
     "justify",
 ];
 
+/// Properties that move a node as it is drawn. Its layout stays, so only the
+/// transforms are worked out again.
+const TRANSFORM_ONLY: &[&str] = &["translate", "scale", "pivot"];
+
 /// What the runtime did, for tests and measurements.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
@@ -215,6 +222,8 @@ pub struct Instance {
     pub parameters: WidgetParams,
     /// The values of the controls no parameter is linked to.
     pub controls: ControlValues,
+    /// The animations that show a pose, the last started last.
+    pub animations: Vec<Playback>,
     pub images: BoundImages,
     pub pose: Option<Pose>,
     /// Moves whenever what the widget draws can differ.
@@ -256,6 +265,9 @@ pub struct ViewItem {
     values: HashMap<ParamId, Json>,
     /// The control values its tree shows.
     controls: ControlValues,
+    /// What the animations change, one each, and which animations those are.
+    tracks: Vec<BoundTrack>,
+    animations: Vec<AnimationId>,
     /// The size it was laid out in, in widget units.
     pub layout_size: Vec2,
     /// Widget units to the view's layer.
@@ -621,6 +633,7 @@ impl WidgetScene {
                 widget,
                 parameters: component.parameters.clone(),
                 controls: component.controls.clone(),
+                animations: component.animations.posed().copied().collect(),
                 images: images_of(component),
                 pose,
                 revision: key,
@@ -659,6 +672,11 @@ impl WidgetScene {
         }
         if instance.controls != component.controls {
             instance.controls = component.controls.clone();
+            changed = true;
+        }
+        if !component.animations.posed().eq(&instance.animations) {
+            instance.animations.clear();
+            instance.animations.extend(component.animations.posed());
             changed = true;
         }
         if instance.images.version != component.images.version
@@ -1128,10 +1146,168 @@ pub type ImageSlots<'a> = &'a dyn Fn(&BoundImages, &str) -> Option<crate::paint:
 enum Dirty {
     Nothing,
     Paint,
+    Transform,
     Layout,
-    /// Whether its words are translated changed: resolved again, from the
-    /// words as written.
-    Words,
+    /// Whether its words are translated changed, or an animation let go of
+    /// what it changed: resolved again, from the values as written.
+    Resolve,
+}
+
+/// What `node` needs now that `prop` changed.
+fn needs_of(node: &ResolvedNode, prop: &str, text: &dyn TextMetrics) -> Dirty {
+    if PAINT_ONLY.contains(&prop) || (prop == "text" && node.kind == Kind::TextInput) {
+        Dirty::Paint
+    } else if TRANSFORM_ONLY.contains(&prop) {
+        Dirty::Transform
+    } else if prop == "localize" {
+        Dirty::Resolve
+    } else if prop == "text" && node.kind == Kind::Text && !node.view().bool("wrap") {
+        // A new text that takes the room the old one did (a counter in a
+        // face with tabular figures, a right-aligned number in a fixed
+        // slot) moves nothing.
+        let size = text_size(node, f32::INFINITY, text);
+        if size == node.desired {
+            Dirty::Paint
+        } else {
+            Dirty::Layout
+        }
+    } else {
+        Dirty::Layout
+    }
+}
+
+/// A track of a playing animation, and where in the resolved tree what it
+/// changes is.
+struct BoundTrack {
+    animation: AnimationId,
+    track: usize,
+    to: BoundTo,
+}
+
+enum BoundTo {
+    Param(ParamId, ValueClass),
+    /// The child to take at each level from the root down.
+    Prop(Vec<usize>, PropType),
+    Slot(Vec<usize>, PropType),
+}
+
+impl BoundTrack {
+    /// The track, and the time its animation is at.
+    fn at<'a>(&self, asset: &'a WidgetAsset, playbacks: &[Playback]) -> Option<(&'a Track, Tick)> {
+        let playback = playbacks.iter().find(|p| p.id == self.animation)?;
+        let track = asset.animation(self.animation)?.tracks.get(self.track)?;
+        Some((track, playback.head.tick()))
+    }
+}
+
+/// The way to `node` of the widget itself, not of one it instances.
+fn way_to(tree: &ResolvedNode, node: NodeId, way: &mut Vec<usize>) -> bool {
+    if tree.own && tree.key.last() == Some(&node) {
+        return true;
+    }
+    for (index, child) in tree.children.iter().enumerate() {
+        way.push(index);
+        if way_to(child, node, way) {
+            return true;
+        }
+        way.pop();
+    }
+    false
+}
+
+/// What `playbacks` change in `tree`: of two tracks for one thing, that of the
+/// animation started last. A track with nothing to change is left out.
+fn bind(asset: &WidgetAsset, playbacks: &[Playback], tree: &ResolvedNode) -> Vec<BoundTrack> {
+    let mut taken = HashSet::new();
+    let mut bound = Vec::new();
+    for playback in playbacks.iter().rev() {
+        let Some(animation) = asset.animation(playback.id) else {
+            continue;
+        };
+        for (index, track) in animation.tracks.iter().enumerate() {
+            if track.keys.is_empty() || !asset.track_fits(track) || !taken.insert(&track.target) {
+                continue;
+            }
+            let way = |node: NodeId| {
+                let mut way = Vec::new();
+                way_to(tree, node, &mut way).then_some(way)
+            };
+            let ty = asset.target_type(&track.target);
+            let to = match (&track.target, ty) {
+                (TrackTarget::Param { param }, _) => asset
+                    .parameter(*param)
+                    .map(|p| BoundTo::Param(*param, p.class)),
+                (TrackTarget::Prop { node, .. }, Some(ty)) => {
+                    way(*node).map(|w| BoundTo::Prop(w, ty))
+                }
+                (TrackTarget::Slot { node, .. }, Some(ty)) => {
+                    way(*node).map(|w| BoundTo::Slot(w, ty))
+                }
+                _ => None,
+            };
+            if let Some(to) = to {
+                bound.push(BoundTrack {
+                    animation: animation.id,
+                    track: index,
+                    to,
+                });
+            }
+        }
+    }
+    bound
+}
+
+/// Put what the animations change where they have it now; returns what that
+/// needs. The parameters are set with the others, not here.
+fn pose(
+    tree: &mut ResolvedNode,
+    tracks: &[BoundTrack],
+    asset: &WidgetAsset,
+    playbacks: &[Playback],
+    language: &Language,
+    text: &dyn TextMetrics,
+) -> Dirty {
+    let mut dirty = Dirty::Nothing;
+    for bound in tracks {
+        let (BoundTo::Prop(way, ty) | BoundTo::Slot(way, ty)) = &bound.to else {
+            continue;
+        };
+        let Some((track, t)) = bound.at(asset, playbacks) else {
+            continue;
+        };
+        let Some(value) = track.sample(ty, t) else {
+            continue;
+        };
+        let mut node = &mut *tree;
+        for index in way {
+            node = &mut node.children[*index];
+        }
+        let needs = match &track.target {
+            TrackTarget::Prop { prop, .. } => {
+                let shown = crate::language::shown(node, prop, &value, language);
+                if !drive(node, prop, &shown) {
+                    continue;
+                }
+                needs_of(node, prop, text)
+            }
+            TrackTarget::Slot { slot, .. } => {
+                if !drive_slot(node, slot, &value) {
+                    continue;
+                }
+                // The order children are drawn in moves none of them.
+                if slot == "z_order" {
+                    Dirty::Paint
+                } else {
+                    Dirty::Layout
+                }
+            }
+            TrackTarget::Param { .. } => continue,
+        };
+        if needs > dirty {
+            dirty = needs;
+        }
+    }
+    dirty
 }
 
 /// Set the properties `param` drives under `node`; returns what that needs.
@@ -1152,25 +1328,7 @@ fn apply(
         if !drive(node, &prop, &shown) {
             continue;
         }
-        let needs = if PAINT_ONLY.contains(&prop.as_str())
-            || (prop == "text" && node.kind == Kind::TextInput)
-        {
-            Dirty::Paint
-        } else if prop == "localize" {
-            Dirty::Words
-        } else if prop == "text" && node.kind == Kind::Text && !node.view().bool("wrap") {
-            // A new text that takes the room the old one did (a counter in a
-            // face with tabular figures, a right-aligned number in a fixed
-            // slot) moves nothing.
-            let size = text_size(node, f32::INFINITY, text);
-            if size == node.desired {
-                Dirty::Paint
-            } else {
-                Dirty::Layout
-            }
-        } else {
-            Dirty::Layout
-        };
+        let needs = needs_of(node, &prop, text);
         if needs > dirty {
             dirty = needs;
         }
@@ -1318,6 +1476,8 @@ fn update_item(
                 language: language.revision(),
                 values,
                 controls: ControlValues::default(),
+                tracks: Vec::new(),
+                animations: Vec::new(),
                 layout_size,
                 mapping,
                 built: 0,
@@ -1337,11 +1497,28 @@ fn update_item(
     {
         return;
     }
-    if !fresh {
+    let playbacks = &instance.animations;
+    if fresh || !item.animations.iter().eq(playbacks.iter().map(|p| &p.id)) {
+        let goes_on = |id: &AnimationId| playbacks.iter().any(|p| p.id == *id);
+        if !item.animations.iter().all(goes_on) {
+            dirty = Dirty::Resolve;
+        }
+        item.animations.clear();
+        item.animations.extend(playbacks.iter().map(|p| p.id));
+        item.tracks = bind(&widget.asset, playbacks, &item.tree);
+    }
+    if !fresh || !item.tracks.is_empty() {
         for parameter in &widget.asset.parameters {
             let set = instance.parameters.value_of(&widget.asset, parameter);
-            let value = set
-                .and_then(|v| parameter.class.coerce(v))
+            let animated = item.tracks.iter().find_map(|bound| match bound.to {
+                BoundTo::Param(id, class) if id == parameter.id => {
+                    let (track, t) = bound.at(&widget.asset, playbacks)?;
+                    track.sample_class(class, t)
+                }
+                _ => None,
+            });
+            let value = animated
+                .or_else(|| set.and_then(|v| parameter.class.coerce(v)))
                 .unwrap_or_else(|| parameter.default.clone());
             if item.values.get(&parameter.id) != Some(&value) {
                 let needs = apply(
@@ -1357,7 +1534,7 @@ fn update_item(
                 item.values.insert(parameter.id, value);
             }
         }
-        if dirty == Dirty::Words {
+        if dirty == Dirty::Resolve {
             item.tree = words_tree(widget, &item.values, language);
             item.controls = ControlValues::default();
             stats.resolves += 1;
@@ -1380,10 +1557,23 @@ fn update_item(
         }
         item.controls = instance.controls.clone();
     }
+    let needs = pose(
+        &mut item.tree,
+        &item.tracks,
+        &widget.asset,
+        playbacks,
+        language,
+        text.as_ref(),
+    );
+    if needs > dirty {
+        dirty = needs;
+    }
     item.mapping = mapping;
-    if dirty == Dirty::Layout {
+    if dirty >= Dirty::Layout {
         layout(&mut item.tree, layout_size, text.as_ref());
         stats.layouts += 1;
+    } else if dirty == Dirty::Transform {
+        place_transforms(&mut item.tree);
     }
     item.built = instance.revision;
 

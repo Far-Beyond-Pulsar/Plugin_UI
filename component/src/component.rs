@@ -19,6 +19,7 @@ use widget_asset::model::geom::Color;
 use widget_asset::model::schema::ValueClass;
 use widget_asset::model::{Parameter, ParameterId, WidgetAsset};
 
+use crate::animation::{Animations, Request};
 use crate::assets::{LoadedWidget, WIDGET_ASSET_KIND, widget_asset_id};
 use crate::controls::{ControlKind, ControlValues};
 
@@ -249,6 +250,9 @@ pub struct WidgetComponent {
     /// linked to. Never saved.
     #[serde(skip)]
     pub controls: ControlValues,
+    /// The animations that play or hold a pose. Never saved.
+    #[serde(skip)]
+    pub animations: Animations,
     /// What a script asked of the focus. Never saved.
     #[serde(skip)]
     pub focus_request: FocusRequest,
@@ -336,6 +340,7 @@ impl Default for WidgetComponent {
             asset: Default::default(),
             images: Default::default(),
             controls: Default::default(),
+            animations: Default::default(),
             focus_request: Default::default(),
             focused_button: Default::default(),
         }
@@ -705,6 +710,55 @@ impl WidgetComponent {
         self.control_value(&name, ControlKind::ScrollBox)
             .and_then(|v| v.as_f64())
             .unwrap_or(0.0)
+    }
+
+    /// Play the animation with this name: from where it was paused, else from
+    /// its start (from its end when its speed is negative).
+    #[world_method(category = "Widget")]
+    pub fn play_animation(world: &mut World, entity: Entity, name: String) -> Result<(), String> {
+        Self::animate(world, entity, &name, Request::Play)
+    }
+
+    /// Hold the animation with this name where it is.
+    #[world_method(category = "Widget")]
+    pub fn pause_animation(world: &mut World, entity: Entity, name: String) -> Result<(), String> {
+        Self::animate(world, entity, &name, Request::Pause)
+    }
+
+    /// Stop the animation with this name, and show the widget without it.
+    #[world_method(category = "Widget")]
+    pub fn stop_animation(world: &mut World, entity: Entity, name: String) -> Result<(), String> {
+        Self::animate(world, entity, &name, Request::Stop)
+    }
+
+    /// Put the animation with this name at a time in seconds. It raises no
+    /// marker event on the way, and one that was not playing holds there.
+    #[world_method(category = "Widget")]
+    pub fn seek_animation(
+        world: &mut World,
+        entity: Entity,
+        name: String,
+        seconds: f64,
+    ) -> Result<(), String> {
+        Self::animate(world, entity, &name, Request::Seek(seconds))
+    }
+
+    /// Set how fast the animation with this name plays: 1 as authored, 2 twice
+    /// as fast, below 0 backwards.
+    #[world_method(category = "Widget")]
+    pub fn set_animation_speed(
+        world: &mut World,
+        entity: Entity,
+        name: String,
+        speed: f64,
+    ) -> Result<(), String> {
+        Self::animate(world, entity, &name, Request::Speed(speed))
+    }
+
+    /// Whether the animation with this name is playing.
+    #[reflect_method(side_effect_free, category = "Widget")]
+    pub fn is_animation_playing(&self, name: String) -> bool {
+        self.is_animating(&name)
     }
 
     #[reflect_method(side_effect_free, category = "Widget")]

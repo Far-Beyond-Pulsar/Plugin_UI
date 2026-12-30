@@ -11,6 +11,8 @@ name = "widget_asset"
 engine_fs = { workspace = true }
 # The text of an issue: its translation key, English and values.
 pulsar_findings = { workspace = true }
+# The keys and curves of animations, the same a sequence has.
+pulsar_keyframes = { workspace = true }
 pulsar_reflection = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -24,6 +24,9 @@ is the plan. Update this file with an "As built" section as pieces land.
   number shown as text must not re-resolve and re-lay-out every widget in the world.
   `widget_asset::resolve` today clones whole trees and reads properties by string:
   use it to build the retained instance, not every frame. Measure before and after.
+- An animation costs work in proportion to what it changes. Moving, turning, scaling and fading
+  place and paint the widget again without a layout (`Dirty::Transform`, `Dirty::Paint`); only a track
+  that changes a size or a text lays it out. Widgets with nothing playing are not looked at.
 - Per-frame cost never scans all objects. Rows reach the GPU through SceneDB's
   mirroring (var-len pools suit primitive runs) or a `RowJoin`/`SceneDerivation`,
   and buffer writes go through `FrameUploads` or the pass contexts. No private

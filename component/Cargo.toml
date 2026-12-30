@@ -48,6 +48,7 @@ helio_component = { workspace = true }
 pulsar_events = { workspace = true }
 # The language the game's words are shown in.
 pulsar_localization = { workspace = true }
+pulsar_keyframes = { workspace = true }
 pulsar_findings = { workspace = true }
 pulsar_plugins = { workspace = true }
 pulsar_reflection = { workspace = true }
@@ -91,3 +92,7 @@ path = "tests/language.rs"
 name = "measure"
 path = "tests/measure.rs"
 harness = false
+
+[[test]]
+name = "animation"
+path = "tests/animation.rs"

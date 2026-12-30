@@ -1,14 +1,16 @@
 //! The events and calls a `WidgetComponent` offers because of the widget it
 //! names: one set of events per button and control (slider, check box, text
 //! input, combo box, scroll box) of that `.widget`, instanced widgets' included, a set and a get call
-//! per control, and one of each per parameter of that widget.
+//! per control, one of each per parameter of that widget, and the events and
+//! calls of each of its animations.
 //! The scripting editor draws a node from each
 //! ([`engine_backend::AssetEventSource`]); how they are named, grouped and
 //! described is decided here.
 
 use engine_backend::{CatalogCall, CatalogEvent, ComponentEventCatalog, EventView, SourceCx};
 use widget_asset::library::Library;
-use widget_asset::model::{Asset, ParameterId, ValueClass, WidgetAsset};
+use widget_asset::model::{Animation, Asset, ParameterId, ValueClass, WidgetAsset};
+use widget_component::animation::Moment;
 use widget_component::assets::WIDGET_ASSET_KIND;
 use widget_component::events::{self, ButtonPhase, OperatedDecl};
 use widget_component::ControlKind;
@@ -37,6 +39,14 @@ pub(crate) fn slot(origin: &'static str) -> engine_backend::AssetPathSlot {
 /// hand. What only a control raises says so; the name does not tell more.
 fn node_title(event: &str) -> Option<String> {
     let rest = event.strip_prefix("widget::")?;
+    if let Some((_, animation)) = rest.split_once(".anim.") {
+        let (_, moment) = animation.split_once('.')?;
+        return Some(if moment == "finished" {
+            "On Animation Finished".to_owned()
+        } else {
+            "On Animation Marker".to_owned()
+        });
+    }
     let phase = ButtonPhase::from_key(rest.rsplit('.').next()?)?;
     let what = if phase.has_value() {
         "Control"
@@ -71,10 +81,12 @@ fn declare(cx: &mut SourceCx<'_>, asset: &str) -> ComponentEventCatalog {
     };
     let operated = events::operated(&widget, &library);
     catalog.events = present(&widget, &operated);
+    catalog.events.extend(animation_events(&widget));
     let offered = calls(&widget, asset);
     for call in offered
         .into_iter()
         .chain(control_calls(&widget, &operated, asset))
+        .chain(animation_calls(&widget, asset))
     {
         cx.offer_call(call);
     }
@@ -224,6 +236,122 @@ fn control_calls(widget: &WidgetAsset, operated: &[OperatedDecl], asset: &str) -
         }
     }
     calls
+}
+
+/// The component methods an animation's calls make, and what each does. They
+/// take whatever else the method does (a time, a speed) as pins.
+const ANIMATION_METHODS: [(&str, &str, &str); 6] = [
+    (
+        "Play",
+        "play_animation",
+        "Plays the animation: from where it was paused, else from its start.",
+    ),
+    (
+        "Pause",
+        "pause_animation",
+        "Holds the animation where it is.",
+    ),
+    (
+        "Stop",
+        "stop_animation",
+        "Stops the animation and shows the widget without it.",
+    ),
+    (
+        "Seek",
+        "seek_animation",
+        "Puts the animation at a time in seconds. It raises no marker event on the way.",
+    ),
+    (
+        "Set Speed of",
+        "set_animation_speed",
+        "Sets how fast the animation plays: 1 as authored, below 0 backwards.",
+    ),
+    (
+        "Is Playing",
+        "is_animation_playing",
+        "Whether the animation is playing.",
+    ),
+];
+
+/// What `animation` is called in the palette.
+fn animation_name(widget: &WidgetAsset, animation: &Animation) -> String {
+    let same = widget
+        .animations
+        .iter()
+        .filter(|a| a.name == animation.name);
+    if same.count() > 1 {
+        format!("{} #{}", animation.name, animation.id.0)
+    } else {
+        animation.name.clone()
+    }
+}
+
+/// The calls of each animation. The key and the argument hold its permanent
+/// id, so a rename keeps saved nodes.
+fn animation_calls(widget: &WidgetAsset, asset: &str) -> Vec<CatalogCall> {
+    let of = |animation: &Animation| {
+        let name = animation_name(widget, animation);
+        let id = animation.id.0;
+        let reference = format!("#{id}@{}", widget.id.as_str());
+        ANIMATION_METHODS.map(|(title, method, description)| CatalogCall {
+            key: format!("widget::{}.anim.{id}.{method}", widget.id.as_str()),
+            label: format!("{title} {name}"),
+            view: EventView {
+                group: format!("Animations/{name}"),
+                description: description.to_owned(),
+                documentation: format!(
+                    "{description} Connect `component_ref` to choose the component when the \
+                     class has more than one."
+                ),
+                properties: vec![("widget".to_owned(), asset.to_owned())],
+            },
+            method: method.to_owned(),
+            bound: vec![("name".to_owned(), reference.clone())],
+        })
+    };
+    widget.animations.iter().flat_map(of).collect()
+}
+
+/// The events of each animation: its end, and each marker.
+fn animation_events(widget: &WidgetAsset) -> Vec<CatalogEvent> {
+    let mut presented = Vec::new();
+    for animation in &widget.animations {
+        let name = animation_name(widget, animation);
+        for moment in events::moments(animation) {
+            let marker = match moment {
+                Moment::Finished => None,
+                Moment::Marker(id) => animation.markers.iter().find(|m| m.id == id),
+            };
+            let (label, description) = match marker {
+                None => (
+                    format!("{name} Finished"),
+                    format!("Runs when the {name} animation comes to its end."),
+                ),
+                Some(marker) => (
+                    format!("{name} {}", marker.name),
+                    format!(
+                        "Runs each time the {name} animation reaches its marker {}.",
+                        marker.name
+                    ),
+                ),
+            };
+            let full = events::animation_event_name(&widget.id, animation.id, moment);
+            presented.push(CatalogEvent {
+                label,
+                view: EventView {
+                    group: format!("Animations/{name}"),
+                    description,
+                    documentation: format!(
+                        "`{full}`: raised by the widget component that shows the widget, on \
+                         the component's and its object's channels."
+                    ),
+                    properties: vec![("widget_animation".to_owned(), name.clone())],
+                },
+                descriptor: events::animation_descriptor(&widget.id, animation.id, moment),
+            });
+        }
+    }
+    presented
 }
 
 /// What `node` is called in the palette: two of one name (an instanced widget
@@ -430,6 +558,40 @@ mod tests {
             assert_eq!(call.method, set);
             let reference = &call.bound[0].1;
             assert_eq!(widget.parameter_ref(reference).unwrap().name, name);
+        }
+    }
+
+    #[test]
+    fn an_animation_offers_its_calls_and_events_and_a_rename_keeps_them() {
+        let mut widget = WidgetAsset::new();
+        let id = widget.add_animation("Show");
+        widget.animation_mut(id).unwrap().add_marker(10, "Land");
+        let calls = animation_calls(&widget, "ui/Menu.widget");
+        let events = animation_events(&widget);
+        let labels: Vec<_> = events.iter().map(|e| e.label.as_str()).collect();
+        assert_eq!(labels, ["Show Finished", "Show Land"]);
+        assert_eq!(calls[0].label, "Play Show");
+        let class = pulsar_world_registry::component_id_for_class("WidgetComponent").unwrap();
+        for call in &calls {
+            assert!(
+                pulsar_scenedb::find_component_method(class, &call.method).is_some(),
+                "{}",
+                call.method
+            );
+            let named = widget.animation_ref(&call.bound[0].1);
+            assert_eq!(named.map(|a| a.id), Some(id));
+        }
+        widget.rename_animation(id, "Open");
+        let renamed = animation_calls(&widget, "ui/Menu.widget");
+        assert_eq!(renamed[0].label, "Play Open");
+        assert_eq!(renamed[0].key, calls[0].key);
+        assert_eq!(renamed[0].bound, calls[0].bound);
+        for (before, after) in events.iter().zip(animation_events(&widget)) {
+            assert_eq!(before.descriptor.name, after.descriptor.name);
+        }
+        for moment in events::moments(&widget.animations[0]) {
+            let event = events::animation_event_name(&widget.id, id, moment);
+            assert!(node_title(&event).is_some_and(|t| t.starts_with("On Animation")));
         }
     }
 
