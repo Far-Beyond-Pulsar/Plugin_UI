@@ -327,6 +327,25 @@ fn initial(scene: &WidgetScene, marked_only: bool) -> Option<(Entity, NodeKey)> 
     })
 }
 
+/// The screen widgets with a Focused First button.
+fn offering(scene: &WidgetScene) -> Vec<Entity> {
+    scene
+        .instances
+        .iter()
+        .filter(|(_, i)| !i.placing.world_space)
+        .filter(|(entity, _)| focusables_of(scene, **entity).iter().any(|f| f.first))
+        .map(|(entity, _)| *entity)
+        .collect()
+}
+
+/// Where `widget` stands among the screen widgets: the greater is on top.
+fn stacking(scene: &WidgetScene, widget: Entity) -> Option<impl Ord> {
+    scene
+        .instances
+        .get(&widget)
+        .map(|i| (i.placing.z_order, i.key))
+}
+
 /// Keep the focus true to what is shown: let go of a button that went away,
 /// carry out what a script asked and, in the UI input mode, take a widget's
 /// Focused First button. Nothing to do, and nothing allocated, while neither
@@ -354,6 +373,7 @@ pub fn settle(scene: &mut WidgetScene, ui_mode: bool) -> Vec<Raised> {
     if let Some((widget, request)) = scene.focus_request.take() {
         match &request.button {
             None => {
+                scene.focus_cleared = true;
                 if focused(scene).is_some_and(|(e, _)| e == widget) {
                     focus(scene, None, &mut raised);
                 }
@@ -367,6 +387,7 @@ pub fn settle(scene: &mut WidgetScene, ui_mode: bool) -> Vec<Raised> {
                 };
                 match found {
                     Some(index) => {
+                        scene.focus_cleared = false;
                         focus(scene, Some((widget, list[index].key.clone())), &mut raised)
                     }
                     None => {
@@ -384,7 +405,21 @@ pub fn settle(scene: &mut WidgetScene, ui_mode: bool) -> Vec<Raised> {
         .focus_request
         .as_ref()
         .is_some_and(|(widget, _)| scene.instances.get(widget).is_some_and(|i| i.is_shown()));
-    if ui_mode && focused(scene).is_none() && !waiting {
+    let offered = offering(scene);
+    // The topmost that was just shown: it takes the focus from what it covers.
+    let shown = offered
+        .iter()
+        .copied()
+        .filter(|widget| !scene.focus_offered.contains(widget))
+        .max_by_key(|&widget| stacking(scene, widget));
+    scene.focus_offered = offered;
+    if !ui_mode || shown.is_some() {
+        scene.focus_cleared = false;
+    }
+    let covered = shown.is_some_and(|shown| {
+        focused(scene).is_some_and(|(widget, _)| stacking(scene, widget) < stacking(scene, shown))
+    });
+    if ui_mode && !waiting && !scene.focus_cleared && (focused(scene).is_none() || covered) {
         let first = initial(scene, true);
         focus(scene, first, &mut raised);
     }
@@ -402,6 +437,7 @@ pub fn navigate(
 ) -> (Vec<Raised>, Option<(Entity, WidgetAction)>) {
     let mut raised = Vec::new();
     let mut back = None;
+    scene.focus_cleared = false;
     let current = focused(scene);
     match nav {
         Nav::Move(direction) => match &current {

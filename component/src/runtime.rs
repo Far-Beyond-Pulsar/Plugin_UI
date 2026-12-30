@@ -338,6 +338,11 @@ pub struct WidgetScene {
     pub(crate) accepting: Option<(Entity, NodeKey)>,
     /// What the focus was last checked against.
     pub(crate) focus_checked: Option<(u64, u64, u64, bool)>,
+    /// A script let the focus go: no Focused First button takes it back until
+    /// a key is pressed or another one is shown.
+    pub(crate) focus_cleared: bool,
+    /// The widgets with a Focused First button, as last checked.
+    pub(crate) focus_offered: Vec<Entity>,
     pub stats: Stats,
 }
 
