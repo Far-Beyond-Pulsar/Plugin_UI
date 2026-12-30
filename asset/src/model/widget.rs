@@ -12,9 +12,12 @@ use super::schema::{Kind, SlotKind, ValueClass};
 use super::Asset;
 
 /// The newest file format this build reads and writes.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 /// What a widget without animations is written as: earlier builds read all of it.
 const UNANIMATED_FORMAT: u32 = 1;
+/// What one is written as when no animation moves the parts of a widget one after
+/// another, which builds of this format would move as a whole.
+const WHOLE_FORMAT: u32 = 2;
 
 /// A property of a node that a parameter drives.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -280,8 +283,11 @@ impl WidgetAsset {
 
     pub fn to_json(&self) -> Json {
         let mut obj = Map::new();
+        let mut tracks = self.animations.iter().flat_map(|a| &a.tracks);
         let format = if self.animations.is_empty() {
             UNANIMATED_FORMAT
+        } else if tracks.all(|t| t.each.is_none()) {
+            WHOLE_FORMAT
         } else {
             FORMAT
         };

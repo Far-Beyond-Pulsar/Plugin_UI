@@ -10,8 +10,11 @@ use crate::arc::{Arc, Ring, Segment};
 use crate::controls::{self, FieldEdit, ListParts, OpenList, ScrollbarParts, SliderParts};
 use crate::layout::{self, draw_order, is_drawn};
 use crate::model::geom::{Color, Rect, Vec2};
+use crate::model::node::View;
 use crate::model::schema::Kind;
 use crate::model::NodeId;
+use crate::parts::Moving;
+use crate::path::{self, Path};
 use crate::resolve::{InstanceStatus, ResolvedNode};
 
 /// How a shape is filled.
@@ -41,6 +44,57 @@ impl Fill {
             Fill::Solid(c) => c.a > 0.0,
             Fill::Gradient { from, to, .. } => from.a > 0.0 || to.a > 0.0,
             Fill::Ramp { from, mid, to, .. } => {
+                from.a > 0.0 || to.a > 0.0 || mid.is_some_and(|(_, c)| c.a > 0.0)
+            }
+        }
+    }
+}
+
+/// How the letters, words and lines of a text are moved.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MovingText {
+    /// Empty for a text that is drawn as a whole.
+    pub parts: Vec<Moving>,
+    /// Widget units to one of the text's own.
+    pub unit: f32,
+    /// The opacity a colour that they bring is drawn with.
+    pub fade: f32,
+}
+
+/// How a path's line is coloured.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PathFill {
+    /// Over its box, as a shape is filled.
+    Box(Fill),
+    /// From its start to its end, with an optional colour between.
+    Along {
+        from: Color,
+        mid: Option<(f32, Color)>,
+        to: Color,
+    },
+}
+
+impl PathFill {
+    /// The colour at `t`, 0 to 1 along the path; the first one of a box's.
+    pub fn along(&self, t: f32) -> Color {
+        match *self {
+            PathFill::Box(
+                Fill::Solid(color)
+                | Fill::Gradient { from: color, .. }
+                | Fill::Ramp { from: color, .. },
+            ) => color,
+            PathFill::Along { from, mid, to } => match mid {
+                Some((at, mid)) if t < at => from.lerp(mid, t / at.max(1.0e-4)),
+                Some((at, mid)) => mid.lerp(to, (t - at) / (1.0 - at).max(1.0e-4)),
+                None => from.lerp(to, t),
+            },
+        }
+    }
+
+    pub fn is_visible(&self) -> bool {
+        match self {
+            PathFill::Box(fill) => fill.is_visible(),
+            PathFill::Along { from, mid, to } => {
                 from.a > 0.0 || to.a > 0.0 || mid.is_some_and(|(_, c)| c.a > 0.0)
             }
         }
@@ -99,6 +153,7 @@ pub enum Cmd {
         /// Extra space after each letter, in widget units.
         spacing: f32,
         outline: Option<(f32, Color)>,
+        moving: MovingText,
     },
     Image {
         rect: Rect,
@@ -141,6 +196,18 @@ pub enum Cmd {
         round: bool,
         fill_color: Color,
         track_color: Color,
+    },
+    /// A line along a path.
+    Path {
+        /// In widget space.
+        path: Path,
+        width: f32,
+        round: bool,
+        /// The parts of its length that are drawn.
+        trim: Vec<(f32, f32)>,
+        fill: PathFill,
+        /// The box a linear or radial gradient spans.
+        rect: Rect,
     },
     /// A dashed outline with a label, drawn where something is missing.
     Placeholder {
@@ -279,7 +346,7 @@ fn paint(
     }
     let rect = screen_rect(node);
     let k = node.world.uniform();
-    let angle = v.f32("angle");
+    let angle = node.angle();
     if angle != 0.0 {
         out.push(Cmd::PushRotation {
             degrees: angle,
@@ -314,6 +381,7 @@ fn paint(
         Kind::Slider => paint_slider(node, rect, k, alpha, out),
         Kind::ProgressBar => paint_progress(node, rect, k, alpha, o, out),
         Kind::RingProgress => paint_ring(node, rect, k, alpha, out),
+        Kind::Path => paint_path(node, rect, k, alpha, out),
         Kind::TextInput => paint_text_input(node, rect, k, alpha, edit(node), out),
         Kind::ComboBox => paint_combo(node, rect, k, alpha, out),
         Kind::Instance => {
@@ -384,6 +452,33 @@ pub fn problem_label(status: &InstanceStatus) -> String {
     }
 }
 
+fn middle_stop(v: &View<'_>, alpha: f32) -> Option<(f32, Color)> {
+    v.is_set("gradient_mid").then(|| {
+        (
+            v.f32("gradient_mid_at").clamp(0.0, 1.0),
+            v.color("gradient_mid").faded(alpha),
+        )
+    })
+}
+
+/// The gradient `v` describes, starting with `from`.
+fn gradient(v: &View<'_>, from: Color, radial: bool, alpha: f32) -> Fill {
+    let angle = v.f32("gradient_angle");
+    let to = v.color("gradient_to").faded(alpha);
+    let mid = middle_stop(v, alpha);
+    if radial || mid.is_some() {
+        Fill::Ramp {
+            radial,
+            angle,
+            from,
+            mid,
+            to,
+        }
+    } else {
+        Fill::Gradient { angle, from, to }
+    }
+}
+
 fn paint_border(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec<Cmd>) {
     let v = node.view();
     let r = radii(v.quad("corner_radius"), k);
@@ -399,30 +494,7 @@ fn paint_border(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut V
     }
     let bg = v.color("background").faded(alpha);
     let fill = if v.is_set("gradient_to") {
-        let angle = v.f32("gradient_angle");
-        let to = v.color("gradient_to").faded(alpha);
-        let radial = v.choice("gradient_kind") == "radial";
-        let mid = v.is_set("gradient_mid").then(|| {
-            (
-                v.f32("gradient_mid_at").clamp(0.0, 1.0),
-                v.color("gradient_mid").faded(alpha),
-            )
-        });
-        if radial || mid.is_some() {
-            Fill::Ramp {
-                radial,
-                angle,
-                from: bg,
-                mid,
-                to,
-            }
-        } else {
-            Fill::Gradient {
-                angle,
-                from: bg,
-                to,
-            }
-        }
+        gradient(&v, bg, v.choice("gradient_kind") == "radial", alpha)
     } else {
         Fill::Solid(bg)
     };
@@ -522,9 +594,57 @@ fn paint_control_focus(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out:
     focus_ring(&v, around, [6.0 * k; 4], k, alpha, out);
 }
 
+/// What a text shows: its words, with its number where they say `{number}`, or
+/// that alone.
+pub fn shown_text(v: &View<'_>) -> String {
+    let text = v.text("text");
+    let Some(number) = v.opt_f32("number") else {
+        return text;
+    };
+    let decimals = usize::try_from(v.i32("decimals")).unwrap_or(0);
+    let number = written_number(number, decimals, &v.choice("number_format"));
+    if text.contains(NUMBER) {
+        text.replace(NUMBER, &number)
+    } else {
+        number
+    }
+}
+
+/// Where a text has its number.
+pub const NUMBER: &str = "{number}";
+
+/// `number` as `format` writes it ([`NUMBER_FORMAT`](crate::model::schema::NUMBER_FORMAT)).
+fn written_number(number: f32, decimals: usize, format: &str) -> String {
+    let written = format!("{:.decimals$}", number.abs());
+    let (whole, part) = written.split_once('.').unwrap_or((&written, ""));
+    let (group, point) = match format {
+        "comma" => (",", "."),
+        "period" => (".", ","),
+        // A narrow space that no line is broken at.
+        "space" => ("\u{202f}", ","),
+        _ => ("", "."),
+    };
+    let mut out = String::new();
+    // Nothing is left of a small negative number but its sign.
+    if number < 0.0 && written.bytes().any(|b| matches!(b, b'1'..=b'9')) {
+        out.push('-');
+    }
+    for (index, digit) in whole.chars().enumerate() {
+        if index > 0 && (whole.len() - index).is_multiple_of(3) {
+            out.push_str(group);
+        }
+        out.push(digit);
+    }
+    if !part.is_empty() {
+        out.push_str(point);
+        out.push_str(part);
+    }
+    out
+}
+
 fn paint_text(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec<Cmd>) {
     let v = node.view();
-    let text = v.text("text");
+    let text = shown_text(&v);
     if text.is_empty() {
         return;
     }
@@ -537,7 +657,18 @@ fn paint_text(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec
     let outline_width = v.f32("outline_width") * k;
     let outline =
         (outline_width > 0.0 && outline_color.a > 0.0).then_some((outline_width, outline_color));
-    let cmd = |rect: Rect, color: Color, outline: Option<(f32, Color)>| Cmd::Text {
+    let moving = |coloured: bool| MovingText {
+        parts: node
+            .moving
+            .iter()
+            .filter(|m| coloured || m.prop != "color")
+            .cloned()
+            .collect(),
+        unit: k,
+        fade: alpha,
+    };
+    let cmd = |rect: Rect, color: Color, outline: Option<(f32, Color)>, coloured: bool| Cmd::Text {
+        moving: moving(coloured),
         font: v.choice("font"),
         spacing: v.f32("letter_spacing") * k,
         outline,
@@ -557,9 +688,10 @@ fn paint_text(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec
             rect.translate(v.vec2("shadow_offset") * k),
             shadow,
             None,
+            false,
         ));
     }
-    out.push(cmd(rect, v.color("color").faded(alpha), outline));
+    out.push(cmd(rect, v.color("color").faded(alpha), outline, true));
 }
 
 /// Where an image of `natural` size goes in `rect` for a stretch mode.
@@ -654,6 +786,7 @@ fn paint_check_box(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mu
         font: "sans".into(),
         spacing: 0.0,
         outline: None,
+        moving: MovingText::default(),
     });
 }
 
@@ -812,6 +945,39 @@ fn paint_ring(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec
     }
 }
 
+fn paint_path(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Vec<Cmd>) {
+    let v = node.view();
+    let width = v.f32("stroke_width") * k;
+    let trim = path::trim_ranges(v.f32("trim_start"), v.f32("trim_end"), v.f32("trim_offset"));
+    let from = v.color("color").faded(alpha);
+    let fill = if !v.is_set("gradient_to") {
+        PathFill::Box(Fill::Solid(from))
+    } else if v.choice("gradient_along") == "along" {
+        PathFill::Along {
+            from,
+            mid: middle_stop(&v, alpha),
+            to: v.color("gradient_to").faded(alpha),
+        }
+    } else {
+        let radial = v.choice("gradient_along") == "radial";
+        PathFill::Box(gradient(&v, from, radial, alpha))
+    };
+    if width <= 0.0 || trim.is_empty() || !fill.is_visible() {
+        return;
+    }
+    let path = path::placed(node);
+    if !path.is_empty() {
+        out.push(Cmd::Path {
+            path,
+            width,
+            round: v.choice("caps") == "round",
+            trim,
+            fill,
+            rect,
+        });
+    }
+}
+
 fn field_frame(
     v: &crate::model::node::View<'_>,
     rect: Rect,
@@ -878,6 +1044,7 @@ fn paint_text_input(
             font: request.font,
             spacing: request.spacing,
             outline: None,
+            moving: MovingText::default(),
         });
     }
     if let Some(caret) = edit.caret {
@@ -922,6 +1089,7 @@ fn paint_combo(node: &ResolvedNode, rect: Rect, k: f32, alpha: f32, out: &mut Ve
             font: "sans".into(),
             spacing: 0.0,
             outline: None,
+            moving: MovingText::default(),
         });
     }
     out.push(Cmd::Chevron {
@@ -937,13 +1105,10 @@ fn paint_list(root: &ResolvedNode, key: &[NodeId], open: &OpenList, out: &mut Ve
     let Some(node) = path.last() else {
         return;
     };
-    let turned: Vec<_> = path
-        .iter()
-        .filter(|n| n.view().f32("angle") != 0.0)
-        .collect();
+    let turned: Vec<_> = path.iter().filter(|n| n.angle() != 0.0).collect();
     for around in &turned {
         out.push(Cmd::PushRotation {
-            degrees: around.view().f32("angle"),
+            degrees: around.angle(),
             pivot: rotation_pivot(around),
         });
     }
@@ -998,6 +1163,7 @@ fn paint_list(root: &ResolvedNode, key: &[NodeId], open: &OpenList, out: &mut Ve
             font: "sans".into(),
             spacing: 0.0,
             outline: None,
+            moving: MovingText::default(),
         });
         out.push(Cmd::PopClip);
     }
@@ -1080,12 +1246,24 @@ pub fn hit_test<'a>(
             }
         }
         let passes_clicks = node.view().choice("visibility") == "hit_test_invisible";
-        if !passes_clicks && rect.contains(p) && is_solid(node) && accept(node) {
+        // A path is where its line is, not all of its box.
+        let on = if node.kind == Kind::Path {
+            on_path(node, p)
+        } else {
+            rect.contains(p) && is_solid(node)
+        };
+        if !passes_clicks && on && accept(node) {
             return Some(node);
         }
         None
     }
     go(root, p, None, accept)
+}
+
+/// Whether `p` is on the line of a path, or near enough to a thin one.
+fn on_path(node: &ResolvedNode, p: Vec2) -> bool {
+    let reach = (node.view().f32("stroke_width") * node.world.uniform() * 0.5).max(4.0);
+    path::placed(node).flatten(0.25).distance(p) <= reach
 }
 
 /// Whether a node takes clicks on its own area (as opposed to only its children).

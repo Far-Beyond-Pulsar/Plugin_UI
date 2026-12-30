@@ -38,7 +38,8 @@ use widget_asset::layout::{TextMetrics, layout, place_transforms, text_size};
 use widget_asset::model::animation::Track;
 use widget_asset::model::schema::{Kind, PropType, ValueClass};
 use widget_asset::model::{AnimationId, NodeId, ParamId, TrackTarget, Vec2, WidgetAsset};
-use widget_asset::resolve::{ResolvedNode, drive, drive_slot, resolve_with};
+use widget_asset::parts::{Moving, Part};
+use widget_asset::resolve::{ResolvedNode, drive, drive_slot, move_children, resolve_with};
 
 use crate::animation::Playback;
 use crate::assets::LoadedWidget;
@@ -88,6 +89,11 @@ const PAINT_ONLY: &[&str] = &[
     "segments",
     "segment_gap",
     "caps",
+    "stroke_width",
+    "gradient_along",
+    "trim_start",
+    "trim_end",
+    "trim_offset",
     "value",
     "min",
     "max",
@@ -108,7 +114,6 @@ const PAINT_ONLY: &[&str] = &[
     "check_color",
     "box_color",
     "text_color",
-    "angle",
     "enabled",
     "stretch",
     "slice",
@@ -133,7 +138,15 @@ const PAINT_ONLY: &[&str] = &[
 
 /// Properties that move a node as it is drawn. Its layout stays, so only the
 /// transforms are worked out again.
-const TRANSFORM_ONLY: &[&str] = &["translate", "scale", "pivot"];
+const TRANSFORM_ONLY: &[&str] = &[
+    "translate",
+    "scale",
+    "pivot",
+    "angle",
+    "follow_path",
+    "follow_at",
+    "follow_turn",
+];
 
 /// What the runtime did, for tests and measurements.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1161,7 +1174,10 @@ fn needs_of(node: &ResolvedNode, prop: &str, text: &dyn TextMetrics) -> Dirty {
         Dirty::Transform
     } else if prop == "localize" {
         Dirty::Resolve
-    } else if prop == "text" && node.kind == Kind::Text && !node.view().bool("wrap") {
+    } else if matches!(prop, "text" | "number" | "decimals" | "number_format")
+        && node.kind == Kind::Text
+        && !node.view().bool("wrap")
+    {
         // A new text that takes the room the old one did (a counter in a
         // face with tabular figures, a right-aligned number in a fixed
         // slot) moves nothing.
@@ -1188,6 +1204,8 @@ enum BoundTo {
     Param(ParamId, ValueClass),
     /// The child to take at each level from the root down.
     Prop(Vec<usize>, PropType),
+    /// The letters, words, lines or children of a widget, one after another.
+    Parts(Vec<usize>, Moving),
     Slot(Vec<usize>, PropType),
 }
 
@@ -1233,13 +1251,15 @@ fn bind(asset: &WidgetAsset, playbacks: &[Playback], tree: &ResolvedNode) -> Vec
                 way_to(tree, node, &mut way).then_some(way)
             };
             let ty = asset.target_type(&track.target);
+            let moving = asset.moving(track, 0);
             let to = match (&track.target, ty) {
                 (TrackTarget::Param { param }, _) => asset
                     .parameter(*param)
                     .map(|p| BoundTo::Param(*param, p.class)),
-                (TrackTarget::Prop { node, .. }, Some(ty)) => {
-                    way(*node).map(|w| BoundTo::Prop(w, ty))
-                }
+                (TrackTarget::Prop { node, .. }, Some(ty)) => way(*node).map(|w| match moving {
+                    Some(moving) => BoundTo::Parts(w, moving),
+                    None => BoundTo::Prop(w, ty),
+                }),
                 (TrackTarget::Slot { node, .. }, Some(ty)) => {
                     way(*node).map(|w| BoundTo::Slot(w, ty))
                 }
@@ -1254,7 +1274,33 @@ fn bind(asset: &WidgetAsset, playbacks: &[Playback], tree: &ResolvedNode) -> Vec
             }
         }
     }
+    // A child moved with the others is not also moved on its own.
+    bound.sort_by_key(|bound| matches!(bound.to, BoundTo::Parts(..)));
     bound
+}
+
+fn node_at<'a>(tree: &'a mut ResolvedNode, way: &[usize]) -> &'a mut ResolvedNode {
+    way.iter()
+        .fold(tree, |node, index| &mut node.children[*index])
+}
+
+/// Put the parts of `node` where `moving` has them; returns what that needs.
+fn pose_parts(node: &mut ResolvedNode, moving: &Moving, text: &dyn TextMetrics) -> Dirty {
+    if moving.each.part != Part::Child {
+        return if node.move_parts(moving) {
+            Dirty::Paint
+        } else {
+            Dirty::Nothing
+        };
+    }
+    let mut dirty = Dirty::Nothing;
+    move_children(node, moving, |child, prop| {
+        let needs = needs_of(child, prop, text);
+        if needs > dirty {
+            dirty = needs;
+        }
+    });
+    dirty
 }
 
 /// Put what the animations change where they have it now; returns what that
@@ -1269,8 +1315,23 @@ fn pose(
 ) -> Dirty {
     let mut dirty = Dirty::Nothing;
     for bound in tracks {
-        let (BoundTo::Prop(way, ty) | BoundTo::Slot(way, ty)) = &bound.to else {
-            continue;
+        let (way, ty) = match &bound.to {
+            BoundTo::Prop(way, ty) | BoundTo::Slot(way, ty) => (way, ty),
+            BoundTo::Parts(way, moving) => {
+                let Some((_, t)) = bound.at(asset, playbacks) else {
+                    continue;
+                };
+                let moving = Moving {
+                    t,
+                    ..moving.clone()
+                };
+                let needs = pose_parts(node_at(tree, way), &moving, text);
+                if needs > dirty {
+                    dirty = needs;
+                }
+                continue;
+            }
+            BoundTo::Param(..) => continue,
         };
         let Some((track, t)) = bound.at(asset, playbacks) else {
             continue;
@@ -1278,10 +1339,7 @@ fn pose(
         let Some(value) = track.sample(ty, t) else {
             continue;
         };
-        let mut node = &mut *tree;
-        for index in way {
-            node = &mut node.children[*index];
-        }
+        let node = node_at(tree, way);
         let needs = match &track.target {
             TrackTarget::Prop { prop, .. } => {
                 let shown = crate::language::shown(node, prop, &value, language);
@@ -1500,7 +1558,9 @@ fn update_item(
     let playbacks = &instance.animations;
     if fresh || !item.animations.iter().eq(playbacks.iter().map(|p| &p.id)) {
         let goes_on = |id: &AnimationId| playbacks.iter().any(|p| p.id == *id);
-        if !item.animations.iter().all(goes_on) {
+        // Another animation can move as a whole what this one moved in parts.
+        let in_parts = |bound: &BoundTrack| matches!(bound.to, BoundTo::Parts(..));
+        if !item.animations.iter().all(goes_on) || item.tracks.iter().any(in_parts) {
             dirty = Dirty::Resolve;
         }
         item.animations.clear();

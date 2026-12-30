@@ -80,6 +80,7 @@ pub fn layout(root: &mut ResolvedNode, viewport: Vec2, metrics: &dyn TextMetrics
         Affine::IDENTITY,
     );
     finalize(root, Affine::IDENTITY);
+    crate::path::follow(root);
 }
 
 /// Place `root`, laid out before, by the render transforms its nodes have now.
@@ -95,6 +96,7 @@ pub fn place_transforms(root: &mut ResolvedNode) {
         }
     }
     visit(root, Affine::IDENTITY);
+    crate::path::follow(root);
 }
 
 fn set_local(node: &mut ResolvedNode) {
@@ -104,10 +106,11 @@ fn set_local(node: &mut ResolvedNode) {
     node.local = node
         .fitted
         .after(&Affine::about(pivot_abs, scale, translate));
+    node.turned = 0.0;
 }
 
 /// Fill in `world` down the tree.
-fn finalize(node: &mut ResolvedNode, parent: Affine) {
+pub(crate) fn finalize(node: &mut ResolvedNode, parent: Affine) {
     node.world = parent.after(&node.local);
     let world = node.world;
     for child in &mut node.children {
@@ -211,6 +214,7 @@ pub fn measure(node: &mut ResolvedNode, avail: Vec2, m: &dyn TextMetrics) {
             }
         }
         Kind::RingProgress => Vec2::new(64.0, 64.0),
+        Kind::Path => crate::path::natural_size(node),
         Kind::TextInput => {
             let v = node.view();
             let p = v.insets("padding");
@@ -254,7 +258,7 @@ pub fn text_size(node: &ResolvedNode, avail_w: f32, m: &dyn TextMetrics) -> Vec2
     let v = node.view();
     let wrap = v.bool("wrap") && avail_w.is_finite() && avail_w > 0.0;
     m.measure(&TextRequest {
-        text: v.text("text"),
+        text: crate::display::shown_text(&v),
         size: v.f32("font_size"),
         weight: v.choice("weight"),
         italic: v.bool("italic"),

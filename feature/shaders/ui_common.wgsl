@@ -1,7 +1,7 @@
 // What both UI passes share: the primitive's coverage and colour. Everything
 // is analytic: rounded boxes by signed distance, soft shadows by integrating a
 // Gaussian over the rounded box, glyphs from the atlas (a coverage raster or a
-// multi-channel distance field), images from the scene's texture table.
+// multi-channel distance field), paths by the distance to their nearest piece, images from the scene's texture table.
 // Output is premultiplied alpha.
 
 struct UiGlobals {
@@ -33,10 +33,13 @@ const KIND_GLYPH: u32 = 4u;
 const KIND_FIELD_GLYPH: u32 = 5u;
 const KIND_STROKE: u32 = 6u;
 const KIND_ARC: u32 = 7u;
+const KIND_PATH: u32 = 8u;
+const KIND_POINTS: u32 = 9u;
 const FLAG_LINEAR_GRADIENT: u32 = 256u;
 const FLAG_RADIAL_GRADIENT: u32 = 512u;
 const FLAG_MIDDLE_STOP: u32 = 1024u;
 const FLAG_ROUND_CAPS: u32 = 2048u;
+const FLAG_ALONG_GRADIENT: u32 = 4096u;
 const NO_TEXTURE: u32 = 0xffffffffu;
 // The distance field's spread in atlas texels (`widget_text::msdf`).
 const FIELD_SPREAD: f32 = 4.0;
@@ -61,6 +64,12 @@ fn quad_corner(vertex: u32) -> vec2<f32> {
     return corners[vertex];
 }
 
+// Whether the row draws anything: padding and a path's points do not.
+fn draws(p: UiPrimitive) -> bool {
+    let kind = p.info.x & 255u;
+    return kind != 0u && kind != KIND_POINTS;
+}
+
 // How far the quad reaches beyond the primitive's box.
 fn quad_reach(p: UiPrimitive, pixel: f32) -> f32 {
     let kind = p.info.x & 255u;
@@ -70,7 +79,8 @@ fn quad_reach(p: UiPrimitive, pixel: f32) -> f32 {
     if kind == KIND_STROKE {
         return p.border_softness.x + pixel;
     }
-    if kind == KIND_GLYPH {
+    // The cells of a path meet edge to edge.
+    if kind == KIND_GLYPH || kind == KIND_PATH {
         return 0.0;
     }
     return pixel;
@@ -164,27 +174,87 @@ fn arc_band(from_centre: vec2<f32>, radius: f32, thickness: f32, arc: vec2<f32>,
     return max(band, far * sin(clamp(past, -1.570796, 1.570796)));
 }
 
+// A point of a path: its place, how far along the path it is, and 1 if a piece
+// leads on from it plus 2 if the line ends there (`helio_ui_api::points_row`).
+fn path_point(first_row: u32, index: u32) -> vec4<f32> {
+    let row = first_row + (index >> 3u);
+    switch index & 7u {
+        case 0u: { return primitives[row].rect; }
+        case 1u: { return primitives[row].radii; }
+        case 2u: { return primitives[row].uv; }
+        case 3u: { return primitives[row].clip; }
+        case 4u: { return primitives[row].clip_radii; }
+        case 5u: { return primitives[row].transform; }
+        case 6u: { return vec4<f32>(primitives[row].translation, primitives[row].border_softness); }
+        default: { return primitives[row].params; }
+    }
+}
+
+// The signed distance to a path's line and how far along it the nearest point is,
+// among the pieces its cell names.
+fn path_line(p: UiPrimitive, instance: u32, point: vec2<f32>) -> vec2<f32> {
+    let first_row = instance - p.info.w;
+    let half = p.border_softness.x * 0.5;
+    let flat_ends = (p.info.x & FLAG_ROUND_CAPS) == 0u;
+    var nearest = vec2<f32>(1e7, 0.0);
+    for (var run = 0u; run < 2u; run += 1u) {
+        let first = u32(select(p.radii.z, p.radii.x, run == 0u));
+        let count = u32(select(p.radii.w, p.radii.y, run == 0u));
+        if count == 0u {
+            continue;
+        }
+        var a = path_point(first_row, first);
+        for (var i = 1u; i <= count; i += 1u) {
+            let b = path_point(first_row, first + i);
+            let joined = (u32(a.w) & 1u) != 0u;
+            let start = (u32(a.w) & 2u) != 0u;
+            let end = (u32(b.w) & 2u) != 0u;
+            if joined {
+                let ab = b.xy - a.xy;
+                let long = max(dot(ab, ab), 1e-12);
+                let at = dot(point - a.xy, ab) / long;
+                let t = clamp(at, 0.0, 1.0);
+                var far = length(point - a.xy - ab * t) - half;
+                // Past a flat end the line is cut straight.
+                if flat_ends && ((at < 0.0 && start) || (at > 1.0 && end)) {
+                    let past = max(-at, at - 1.0) * sqrt(long);
+                    let beside = abs(ab.x * (point.y - a.y) - ab.y * (point.x - a.x)) / sqrt(long) - half;
+                    far = max(past, beside);
+                }
+                if far < nearest.x {
+                    nearest = vec2<f32>(far, mix(a.z, b.z, t));
+                }
+            }
+            a = b;
+        }
+    }
+    return nearest;
+}
+
 // Premultiplied, still in sRGB: gradients interpolate premultiplied.
 fn premultiplied(packed: u32) -> vec4<f32> {
     let c = unpack4x8unorm(packed);
     return vec4<f32>(c.rgb * c.a, c.a);
 }
 
-fn fill_colour(p: UiPrimitive, local: vec2<f32>) -> vec4<f32> {
+// The fill at `local` of what spans `box_`; `along` is how far along a path it is.
+fn fill_colour(p: UiPrimitive, box_: vec4<f32>, local: vec2<f32>, along: f32) -> vec4<f32> {
     let flags = p.info.x;
     let first = premultiplied(p.colors.x);
-    if (flags & (FLAG_LINEAR_GRADIENT | FLAG_RADIAL_GRADIENT)) == 0u {
+    if (flags & (FLAG_LINEAR_GRADIENT | FLAG_RADIAL_GRADIENT | FLAG_ALONG_GRADIENT)) == 0u {
         return first;
     }
-    let half = max(p.rect.zw * 0.5, vec2<f32>(1e-4));
-    let q = local - p.rect.xy - half;
-    var t = 0.0;
-    if (flags & FLAG_RADIAL_GRADIENT) != 0u {
+    let half = max(box_.zw * 0.5, vec2<f32>(1e-4));
+    let q = local - box_.xy - half;
+    var t = along;
+    if (flags & FLAG_ALONG_GRADIENT) != 0u {
+        // `along` as it is.
+    } else if (flags & FLAG_RADIAL_GRADIENT) != 0u {
         t = length(q / half);
     } else {
         // CSS angles: 0 points up, 90 right; the gradient spans the box.
         let direction = vec2<f32>(sin(p.params.x), -cos(p.params.x));
-        let span = abs(direction.x) * p.rect.z + abs(direction.y) * p.rect.w;
+        let span = abs(direction.x) * box_.z + abs(direction.y) * box_.w;
         t = dot(q, direction) / max(span, 1e-4) + 0.5;
     }
     t = clamp(t, 0.0, 1.0);
@@ -302,7 +372,7 @@ fn shade(in: UiVarying) -> vec4<f32> {
     if kind == KIND_BOX {
         let outer = coverage(box_distance, pixel);
         let border = p.border_softness.x;
-        let fill = fill_colour(p, in.local);
+        let fill = fill_colour(p, p.rect, in.local, 0.0);
         if border > 0.0 {
             let inner = coverage(box_distance + border, pixel);
             // Between dashes the fill shows to the edge.
@@ -350,6 +420,9 @@ fn shade(in: UiVarying) -> vec4<f32> {
         // around the edge the two share.
         let behind = max(track - filled, 0.0) + min(track, filled) * (1.0 - fill.a);
         colour = fill * filled + premultiplied(p.colors.w) * behind;
+    } else if kind == KIND_PATH {
+        let line = path_line(p, in.instance, in.local);
+        colour = fill_colour(p, p.uv, in.local, line.y) * coverage(line.x, pixel);
     }
 
     // The clip, with its own rounded corners.

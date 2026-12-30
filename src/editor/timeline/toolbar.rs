@@ -36,7 +36,7 @@ fn clock_label(clock: AnimationClock) -> String {
 }
 
 /// A number with what it is before it.
-fn labelled(label: String, control: impl IntoElement, cx: &App) -> Div {
+pub(super) fn labelled(label: String, control: impl IntoElement, cx: &App) -> Div {
     h_flex()
         .flex_none()
         .gap_1()
@@ -61,6 +61,7 @@ impl TimelinePanel {
         let adding = self.adding(animation, cx);
         let selected = self.selected_marker(animation).cloned();
         let marker = selected.map(|m| self.marker_name(animation.id, &m, window, cx));
+        let parts = self.parts(animation, window, cx);
         let settings = self.settings(animation, window, cx);
         chrome::toolbar(cx)
             .flex_wrap()
@@ -70,6 +71,7 @@ impl TimelinePanel {
             .child(chrome::divider(cx))
             .child(adding)
             .children(marker)
+            .children(parts)
             .child(chrome::divider(cx))
             .children(settings)
             .into_any_element()

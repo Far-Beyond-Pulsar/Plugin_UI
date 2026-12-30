@@ -132,7 +132,8 @@ pub fn value_editor<V: 'static>(
                 .child(NumberInput::new(&input).small().disabled(disabled))
                 .into_any_element()
         }
-        PropType::Text { multiline } => {
+        PropType::Text { .. } | PropType::Path => {
+            let multiline = matches!(ty, PropType::Text { multiline: true });
             let (g, s) = (get.clone(), set.clone());
             let input = fields.text(
                 key.to_string(),

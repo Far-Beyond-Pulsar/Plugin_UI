@@ -13,6 +13,7 @@ use super::super::canvas::geometry::{Guide, GuideAxis, Handle};
 use super::super::canvas::metrics::paint_text;
 use super::super::canvas::paint::{Painter, Surface};
 use super::super::frame::Frame;
+use super::points::PointMarks;
 use crate::editor::canvas::paint::hsla;
 
 /// Size of a selection handle, in canvas pixels.
@@ -68,6 +69,8 @@ pub struct OverlayData {
     pub resizable: bool,
     /// Anchors of the primary canvas child: `(min, max)` and its panel.
     pub anchors: Option<(Vec2, Vec2, Rect)>,
+    /// The points of the path being edited.
+    pub points: Option<PointMarks>,
     pub guides: Vec<Guide>,
     pub marquee: Option<Rect>,
     pub drop: Option<DropPreview>,
@@ -297,6 +300,10 @@ pub fn paint_designer(
         }
     }
 
+    if let Some(points) = &data.points {
+        paint_points(window, &surface, points, colors);
+    }
+
     // Snap guides.
     for guide in &data.guides {
         let (a, b) = match guide.axis {
@@ -359,6 +366,7 @@ pub fn paint_designer(
                 TextAlign::Left,
                 false,
                 1.2,
+                None,
             );
         }
     }
@@ -427,6 +435,46 @@ fn paint_handles(
     }
 }
 
+/// The points of a path: squares on the anchors, dots on the control points.
+fn paint_points(window: &mut Window, surface: &Surface, points: &PointMarks, colors: Colors) {
+    let mut mark = |window: &mut Window, at: Vec2, round: bool, active: bool| {
+        let (at, half) = (surface.point(at), px(HANDLE_SIZE * 0.5 - 1.0));
+        window.paint_quad(PaintQuad {
+            bounds: Bounds::new(
+                point(at.x - half, at.y - half),
+                size(half * 2.0, half * 2.0),
+            ),
+            corner_radii: Corners::all(if round { half } else { px(1.0) }),
+            background: if active {
+                colors.warning
+            } else {
+                gpui::white()
+            }
+            .into(),
+            border_widths: Edges::all(px(1.5)),
+            border_color: colors.warning,
+            border_style: BorderStyle::Solid,
+        });
+    };
+    for (from, to) in &points.line {
+        let (from, to) = (surface.point(*from), surface.point(*to));
+        line(window, from, to, 1.0, colors.warning.opacity(0.5));
+    }
+    for (at, anchor) in &points.controls {
+        line(
+            window,
+            surface.point(*anchor),
+            surface.point(*at),
+            1.0,
+            colors.warning,
+        );
+        mark(window, *at, true, false);
+    }
+    for (at, active) in &points.anchors {
+        mark(window, *at, false, *active);
+    }
+}
+
 /// The name of the selected widget and its size, above its top-left corner.
 #[allow(clippy::too_many_arguments)]
 fn paint_label(
@@ -471,6 +519,7 @@ fn paint_label(
         TextAlign::Left,
         false,
         1.2,
+        None,
     );
 }
 

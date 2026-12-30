@@ -10,12 +10,14 @@ use pulsar_keyframes::{evaluate, Interp, Key, Tick, Value, TICKS_PER_SECOND};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 use std::collections::{BTreeSet, HashSet};
+use std::sync::Arc;
 
 use super::geom::{json_array2, json_array4, num, Color};
 use super::id::{NodeId, ParamId};
 use super::node::Node;
 use super::schema::{PropDef, PropType, SlotKind, ValueClass};
 use super::widget::WidgetAsset;
+use crate::parts::{parts_for, Each, Moving, Part};
 
 /// An animation's id within its widget. Never reused, so the events and script
 /// nodes that name it survive a rename.
@@ -83,6 +85,10 @@ pub struct Track {
     pub id: u32,
     #[serde(flatten)]
     pub target: TrackTarget,
+    /// The parts of the widget go through the keys one after another, not the
+    /// widget as a whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub each: Option<Each>,
     /// Sorted by time, one at a time.
     #[serde(default)]
     pub keys: Vec<Key>,
@@ -156,6 +162,7 @@ impl Animation {
                 self.tracks.push(Track {
                     id,
                     target: target.clone(),
+                    each: None,
                     keys: Vec::new(),
                 });
                 self.tracks.len() - 1
@@ -299,6 +306,7 @@ pub fn can_animate(def: &PropDef) -> bool {
             | "focus_left"
             | "focus_right"
             | "default_focus"
+            | "follow_path"
     )
 }
 
@@ -584,12 +592,56 @@ impl WidgetAsset {
 
     /// Whether the keys of `track` are values of what it changes.
     pub fn track_fits(&self, track: &Track) -> bool {
+        let parts = track.each.map(|each| each.part);
         self.target_class(&track.target).is_some_and(|class| {
             track
                 .keys
                 .iter()
                 .all(|k| from_key(class, &k.value).is_some())
+        }) && parts.is_none_or(|part| self.parts_of(&track.target).contains(&part))
+    }
+
+    /// The parts that can go through a track of `target` one after another.
+    pub fn parts_of(&self, target: &TrackTarget) -> &'static [Part] {
+        match target {
+            TrackTarget::Prop { node, prop } => {
+                let node = self.node(*node);
+                node.map_or(&[], |node| parts_for(node.info(), prop))
+            }
+            _ => &[],
+        }
+    }
+
+    /// How `track` moves the parts of its widget at `t`; `None` for one that
+    /// moves the widget as a whole, or that does not fit it.
+    pub fn moving(&self, track: &Track, t: Tick) -> Option<Moving> {
+        let each = track.each.filter(|_| self.track_fits(track))?;
+        let TrackTarget::Prop { node, prop } = &track.target else {
+            return None;
+        };
+        let def = self.node(*node)?.info().def(prop)?;
+        Some(Moving {
+            each,
+            prop: def.key,
+            ty: def.ty,
+            track: Arc::new(track.clone()),
+            t,
         })
+    }
+
+    /// How many parts of its widget `track` moves, as the file has it: a script
+    /// or a translation can give a text more.
+    pub fn count_parts(&self, track: &Track) -> usize {
+        let node = track.target.node().and_then(|n| self.node(n));
+        let (Some(each), Some(node)) = (track.each, node) else {
+            return 0;
+        };
+        if each.part == Part::Child {
+            return node.children.iter().filter(|c| !c.is_collapsed()).count();
+        }
+        let text = crate::display::shown_text(&node.view());
+        let lines: Vec<_> = text.lines().map(|_| 0..0).collect();
+        crate::parts::split(&text, each.part, &lines).len()
     }
 
     /// Drop the tracks `gone` says have lost their target.
@@ -603,9 +655,19 @@ impl WidgetAsset {
     pub fn posed(&self, animation: &Animation, t: Tick) -> Self {
         let mut posed = self.clone();
         for track in &animation.tracks {
-            if let Some(value) = self.track_value(track, t) {
-                posed.set_target(&track.target, Some(value));
+            let Some(value) = self.track_value(track, t) else {
+                continue;
+            };
+            let moving = self.moving(track, t);
+            if track.each.is_some() && moving.is_none() {
+                continue;
             }
+            let node = track.target.node().and_then(|n| posed.node_mut(n));
+            if let (Some(moving), Some(node)) = (moving, node) {
+                let rest = node.props.get(moving.prop).cloned();
+                node.moving.push((moving, rest));
+            }
+            posed.set_target(&track.target, Some(value));
         }
         posed
     }

@@ -8,6 +8,7 @@
 
 mod input;
 pub mod overlay;
+pub(crate) mod points;
 mod toolbar;
 
 use std::cell::Cell;
@@ -33,6 +34,7 @@ use super::commands::Ctx;
 use super::common::panel::dock_panel;
 use super::frame::{Frame, FrameKey};
 use super::icons::{LibraryDrag, NodeDrag, PaletteDrag};
+use crate::path::AnchorId;
 use overlay::{Colors, DropPreview, OverlayData, ViewShot};
 
 /// What a mouse drag on the canvas is doing.
@@ -49,6 +51,8 @@ pub(crate) enum Gesture {
     },
     Move(MoveGesture),
     Resize(ResizeGesture),
+    /// Dragging a point of a path.
+    Point(points::PointGesture),
     /// Dragging a widget that a box arranges, to a new place in the tree.
     Reorder {
         ids: Vec<NodeId>,
@@ -98,6 +102,8 @@ pub struct DesignerPanel {
     pub(crate) frame: Option<Arc<Frame>>,
     pub(crate) hover: Option<NodeId>,
     pub(crate) gesture: Option<Gesture>,
+    /// The point of a path pressed last, which shows its control points.
+    pub(crate) point: Option<(NodeId, AnchorId)>,
     pub(crate) drop_preview: Option<DropPreview>,
     pub(crate) guides: Vec<Guide>,
     /// The pointer, in canvas pixels.
@@ -151,6 +157,7 @@ impl DesignerPanel {
             frame: None,
             hover: None,
             gesture: None,
+            point: None,
             drop_preview: None,
             guides: Vec::new(),
             mouse: None,
@@ -273,6 +280,9 @@ impl DesignerPanel {
                 .copied()?;
             Some((v.vec2("anchor_min"), v.vec2("anchor_max"), parent))
         });
+        let points = self
+            .drawn_path(&frame, cx)
+            .map(|d| d.marks(self.active_point(&d)));
         let mut locked = HashSet::new();
         widget.root.walk(&mut |n| {
             if n.editor.locked {
@@ -310,6 +320,7 @@ impl DesignerPanel {
             resizable: primary_is_canvas
                 && primary.is_some_and(|p| widget.node(p).is_some_and(|n| !n.editor.locked)),
             anchors,
+            points,
             guides: self.guides.clone(),
             marquee,
             drop: self.drop_preview.clone(),

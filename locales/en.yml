@@ -7,6 +7,9 @@ UiEditor.Edit.Wrap: Wrap
 UiEditor.Edit.Unwrap: Unwrap
 UiEditor.Edit.Move: Move
 UiEditor.Edit.Resize: Resize
+UiEditor.Edit.MovePoint: "Move point"
+UiEditor.Edit.AddPoint: "Add point"
+UiEditor.Edit.RemovePoint: "Remove point"
 UiEditor.Edit.SendBackward: Send backward
 UiEditor.Edit.BringForward: Bring forward
 UiEditor.Edit.Nudge: Nudge
@@ -93,6 +96,7 @@ UiEditor.Designer.Title: Designer
 UiEditor.Designer.MoveHere: Move here
 UiEditor.Designer.AddKind: Add %{name}
 UiEditor.Designer.DragMove: Move
+UiEditor.Designer.PathTip: "Drag a point to move it, or hold %{command} to bend the path there. Double-click the line to add a point, %{alt}-click one to remove it."
 UiEditor.Designer.DragAdd: Add
 UiEditor.Designer.NoIdYet: That widget has no id yet. Open it once in the widget editor, then drag it in
 UiEditor.Designer.OnlyWidgetsAndImages: Only widgets and images can be dropped here
@@ -271,6 +275,8 @@ UiEditor.Problem.TooDeep: "The tree is %{depth} levels deep; deep nesting is slo
 UiEditor.Problem.HoldsOne: "%{kind} holds one widget but has %{count}"
 UiEditor.Problem.HoldsNone: "%{kind} can't hold widgets"
 UiEditor.Problem.EmptyText: "The text is empty"
+UiEditor.Problem.BadPath: "The path can't be read from character %{at} on, so nothing is drawn"
+UiEditor.Problem.EmptyPath: "The path has no line, so nothing is drawn"
 UiEditor.Problem.NoImage: "No image is chosen"
 UiEditor.Problem.NewerKind: "Made by a newer version; it is kept but can't be shown"
 UiEditor.Problem.NoCanvasSize: "It has no size on the canvas, so it can't be seen"
@@ -280,6 +286,8 @@ UiEditor.Problem.ParameterNameShared: "Two parameters share this name"
 UiEditor.Problem.BadDefault: "The default value isn't a valid value for the parameter's type"
 UiEditor.Problem.TargetGone: "This parameter drives a widget that no longer exists"
 UiEditor.Problem.TrackGone: "The animation `%{name}` changes something this widget no longer has, or of another type; that track does nothing"
+UiEditor.Problem.PartsCut: "The animation `%{name}` ends before the last of %{count} parts is done; it needs %{seconds} seconds"
+UiEditor.Problem.NoPathToFollow: "It follows `%{name}`, but no path in this widget is called that"
 UiEditor.Problem.NoAnimationNamed: "Widget %{path} has no animation `%{name}`"
 UiEditor.Problem.AnimationIgnored: "A script plays or reads an animation the widget does not have; it was ignored."
 UiEditor.Problem.TargetNoProperty: "This parameter drives `%{property}` on %{name}, which has no such property"
@@ -313,6 +321,7 @@ UiEditor.Fix.RenameTo: "Rename to %{name}"
 UiEditor.Fix.Unlink: "Unlink"
 UiEditor.Fix.RemoveValue: "Remove value"
 UiEditor.Fix.RemoveTrack: "Remove track"
+UiEditor.Fix.LengthenAnimation: "Make it longer"
 UiEditor.Fix.ResetDefault: "Reset default"
 UiEditor.Fix.FillSlot: "Fill slot %{name}"
 UiEditor.Fix.Unassign: "Unassign"
@@ -366,6 +375,19 @@ UiEditor.Timeline.AddMarker: "Add a marker here"
 UiEditor.Timeline.AddMarkerTip: "Mark the moment at the playhead; reaching it raises an event (M)"
 UiEditor.Timeline.Easing: "Easing"
 UiEditor.Timeline.EasingTip: "Shape how the value moves from the selected keys to the next ones"
+UiEditor.Timeline.PartsTip: "Move the widget as a whole, or its parts one after another"
+UiEditor.Timeline.Whole: "As a whole"
+UiEditor.Timeline.Letters: "Letters"
+UiEditor.Timeline.Words: "Words"
+UiEditor.Timeline.Lines: "Lines"
+UiEditor.Timeline.Children: "Children"
+UiEditor.Timeline.Forward: "First to last"
+UiEditor.Timeline.Backward: "Last to first"
+UiEditor.Timeline.FromMiddle: "From the middle"
+UiEditor.Timeline.FromEnds: "From both ends"
+UiEditor.Timeline.Mixed: "Mixed"
+UiEditor.Timeline.ShareDelay: "Share the delay among all"
+UiEditor.Timeline.Delay: "Delay"
 UiEditor.Timeline.AddKey: "Add a key here"
 UiEditor.Timeline.AddKeyTip: "Add a key at the playhead"
 UiEditor.Timeline.RemoveKeyTip: "Remove the key at the playhead"
@@ -405,5 +427,6 @@ UiEditor.Edit.RemoveKeys: "Delete keys"
 UiEditor.Edit.PasteKeys: "Paste keys"
 UiEditor.Edit.SetEasing: "Set easing"
 UiEditor.Edit.RemoveTrack: "Remove track"
+UiEditor.Edit.TrackParts: "Change what the track moves"
 UiEditor.Edit.AddMarker: "Add marker"
 UiEditor.Edit.RenameMarker: "Rename marker"

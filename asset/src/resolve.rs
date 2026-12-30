@@ -19,6 +19,7 @@ use crate::model::node::{Arg, Props};
 use crate::model::schema::{Kind, PropDef, SlotKind};
 use crate::model::validate::WidgetSource;
 use crate::model::{NodeId, ParamId, WidgetAsset, WidgetId};
+use crate::parts::{Moving, Part};
 
 /// How deep instances can nest before resolving stops (a guard against a
 /// pathological library; real cycles are caught separately).
@@ -78,6 +79,10 @@ pub struct ResolvedNode {
     pub local: Affine,
     /// Parent space to widget space, set after layout.
     pub world: Affine,
+    /// Degrees it is turned by the path it follows, on top of its own rotation.
+    pub turned: f32,
+    /// How an animation moves the letters, words and lines of this text.
+    pub moving: Vec<Moving>,
     /// The properties of this node that a parameter of the *edited* widget
     /// drives, directly or through an instance's pass-through binding: setting
     /// that parameter changes exactly these, so a retained tree is updated in
@@ -97,6 +102,28 @@ impl ResolvedNode {
         crate::model::node::View {
             props: &self.slot,
             table: crate::model::node::Table::Slot(self.slot_kind),
+        }
+    }
+
+    /// Degrees clockwise it is drawn turned about its pivot.
+    pub fn angle(&self) -> f32 {
+        self.view().f32("angle") + self.turned
+    }
+
+    /// Move the letters, words or lines of this text as `moving` says. They hold
+    /// the property, and the text as a whole does not. Whether that is news.
+    pub fn move_parts(&mut self, moving: &Moving) -> bool {
+        self.props.remove(moving.prop);
+        match self.moving.iter_mut().find(|m| m.prop == moving.prop) {
+            Some(held) if held == moving => false,
+            Some(held) => {
+                held.clone_from(moving);
+                true
+            }
+            None => {
+                self.moving.push(moving.clone());
+                true
+            }
         }
     }
 
@@ -257,6 +284,8 @@ fn expand(
         fitted: Affine::IDENTITY,
         local: Affine::IDENTITY,
         world: Affine::IDENTITY,
+        turned: 0.0,
+        moving: Vec::new(),
         drivers: frame.drivers.get(&node.id).cloned().unwrap_or_default(),
     };
 
@@ -284,7 +313,35 @@ fn expand(
                 .collect();
         }
     }
+    for (moving, rest) in &node.moving {
+        match rest {
+            Some(rest) => out.props.0.insert(moving.prop.to_string(), rest.clone()),
+            None => out.props.remove(moving.prop),
+        };
+        if moving.each.part == Part::Child {
+            move_children(&mut out, moving, |_, _| {});
+        } else {
+            out.move_parts(moving);
+        }
+    }
     out
+}
+
+/// Give each child of `node` what `moving` has for it, and `changed` those that
+/// did not hold it. A collapsed one has no turn.
+pub fn move_children(
+    node: &mut ResolvedNode,
+    moving: &Moving,
+    mut changed: impl FnMut(&ResolvedNode, &str),
+) {
+    let there = |child: &&mut ResolvedNode| child.view().choice("visibility") != "collapsed";
+    let count = node.children.iter_mut().filter(there).count();
+    let children = node.children.iter_mut().filter(there);
+    for (child, value) in children.zip(moving.samples(count)) {
+        if value.is_some_and(|value| drive(child, moving.prop, &value)) {
+            changed(child, moving.prop);
+        }
+    }
 }
 
 fn expand_instance(

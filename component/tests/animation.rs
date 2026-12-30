@@ -18,6 +18,7 @@ use widget_asset::model::schema::{Kind, ValueClass};
 use widget_asset::model::{
     AnimationClock, AnimationId, NodeId, PlayMode, TrackTarget, Vec2, WidgetAsset,
 };
+use widget_asset::parts::{Each, Order, Part};
 use widget_component::events;
 use widget_component::runtime::{Stats, WidgetRuntime, ensure_runtime};
 use widget_component::{WidgetComponent, animation, report};
@@ -389,4 +390,127 @@ fn a_wrong_name_is_said_once_and_changes_nothing() {
     let said = report::titles();
     let said = said.iter().filter(|t| t.contains("`Shwo`")).count();
     assert_eq!(said, 1);
+}
+
+/// Every track of `Show` moves `part`, a tenth of a second apart.
+fn in_parts(w: &mut WidgetAsset, id: AnimationId, part: Part) {
+    for track in &mut w.animation_mut(id).expect("animation").tracks {
+        track.each = Some(Each {
+            part,
+            delay: S / 10,
+            order: Order::Forward,
+            spread: false,
+        });
+    }
+}
+
+#[test]
+fn letters_fly_in_one_after_another_without_a_layout() {
+    let mut w = WidgetAsset::new();
+    w.design_size = Vec2::new(1280.0, 720.0);
+    let root = w.root.id;
+    let title = add(&mut w, root, Kind::Text, "Title", [0.0, 0.0, 400.0, 40.0]);
+    set(&mut w, title, "text", json!("AAA"));
+    let show = w.add_animation("Show");
+    let down = |y: f64| Value::Vector(vec![0.0, y]);
+    let place = prop(title, "translate");
+    line(&mut w, show, &place, down(100.0), down(0.0));
+    in_parts(&mut w, show, Part::Letter);
+    w.animation_mut(show).expect("show").duration = 2 * S;
+
+    let mut game = Game::show("anim_letters.widget", &w);
+    let tops = |game: &Game| -> Vec<f32> {
+        let mut scene = game.runtime.lock();
+        let frame = scene.frame(VIEW, DVec3::ZERO, None, &no_images);
+        let layer = frame.expect("a frame").screen.clone();
+        let glyphs = layer.batches[0].primitives.iter();
+        glyphs.map(|p| p.rect[1] + p.rect[3] * 0.5).collect()
+    };
+    let rest = tops(&game);
+    assert_eq!(rest.len(), 3);
+    let before = game.stats();
+    game.play("Show");
+    game.tick(0.5);
+    let lower: Vec<f32> = tops(&game).iter().zip(&rest).map(|(a, b)| a - b).collect();
+    for (lower, expected) in lower.iter().zip([50.0, 60.0, 70.0]) {
+        assert!((lower - expected).abs() < 1.5, "{lower} for {expected}");
+    }
+    assert_eq!(game.shown(title, "translate"), json!([0.0, 0.0]));
+    game.tick(1.0);
+    for (now, rest) in tops(&game).iter().zip(&rest) {
+        assert!(
+            (now - rest).abs() < 0.01,
+            "every letter ends where it stands"
+        );
+    }
+    let after = game.stats();
+    assert_eq!(after.layouts, before.layouts, "letters lay nothing out");
+    assert_eq!(after.resolves, before.resolves);
+    game.ask(WidgetComponent::stop_animation, "Show");
+    game.tick(0.1);
+    assert_eq!(tops(&game), rest);
+}
+
+#[test]
+fn the_rows_of_a_list_come_in_one_after_another() {
+    let mut w = WidgetAsset::new();
+    w.design_size = Vec2::new(1280.0, 720.0);
+    let root = w.root.id;
+    let offsets = [0.0, 0.0, 200.0, 200.0];
+    let list = add(&mut w, root, Kind::VerticalBox, "List", offsets);
+    let rows: Vec<NodeId> = (0..3)
+        .map(|_| {
+            let mut row = w.new_node(Kind::Text);
+            row.set_prop("text", json!("Row"));
+            let id = row.id;
+            w.add(list, None, row).expect("added");
+            id
+        })
+        .collect();
+    let show = w.add_animation("Show");
+    let (from, to) = (Value::Number(0.0), Value::Number(1.0));
+    line(&mut w, show, &prop(list, "opacity"), from, to);
+    in_parts(&mut w, show, Part::Child);
+
+    let mut game = Game::show("anim_rows.widget", &w);
+    let shown = |game: &Game| -> Vec<f64> {
+        let opacity = |row: &NodeId| game.shown(*row, "opacity").as_f64().expect("a number");
+        rows.iter().map(|r| (opacity(r) * 100.0).round()).collect()
+    };
+    let before = game.stats();
+    game.play("Show");
+    game.tick(0.5);
+    assert_eq!(shown(&game), [50.0, 40.0, 30.0]);
+    assert_eq!(game.shown(list, "opacity"), json!(1.0));
+    assert_eq!(game.stats().layouts, before.layouts);
+    game.ask(WidgetComponent::stop_animation, "Show");
+    game.tick(0.1);
+    assert_eq!(shown(&game), [100.0; 3]);
+}
+
+#[test]
+fn a_number_counts_up_in_the_text() {
+    let mut w = WidgetAsset::new();
+    w.design_size = Vec2::new(1280.0, 720.0);
+    let root = w.root.id;
+    let score = add(&mut w, root, Kind::Text, "Score", [0.0, 0.0, 400.0, 40.0]);
+    set(&mut w, score, "text", json!("Score {number}"));
+    set(&mut w, score, "number_format", json!("comma"));
+    let show = w.add_animation("Show");
+    let (from, to) = (Value::Number(0.0), Value::Number(5000.0));
+    line(&mut w, show, &prop(score, "number"), from, to);
+
+    let mut game = Game::show("anim_number.widget", &w);
+    game.play("Show");
+    game.tick(0.5);
+    let scene = game.runtime.lock();
+    let mut said = String::new();
+    scene.screen_views[&VIEW].items[&game.entity]
+        .tree
+        .walk(&mut |n| {
+            if n.key.last() == Some(&score) {
+                said = widget_asset::display::shown_text(&n.view());
+            }
+        });
+    assert_eq!(said, "Score 2,500");
 }

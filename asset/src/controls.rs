@@ -497,7 +497,7 @@ pub fn locate<'a>(
 
 /// `p` turned back by the rotation `node` is drawn with.
 pub fn unrotated(node: &ResolvedNode, p: Vec2) -> Vec2 {
-    let angle = node.view().f32("angle");
+    let angle = node.angle();
     if angle == 0.0 {
         return p;
     }

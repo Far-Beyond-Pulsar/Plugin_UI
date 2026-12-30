@@ -20,7 +20,7 @@ use super::{DesignerPanel, Gesture, MoveGesture, MoveItem, ResizeGesture};
 /// Put the slots of `ids`, and the animation the drag keys, back as they were
 /// when it began. Only what the drag changes is restored, so edits others make
 /// meanwhile stay.
-fn restore_slots(
+pub(super) fn restore_slots(
     widget: &mut WidgetAsset,
     before: &WidgetAsset,
     ids: &[NodeId],
@@ -40,15 +40,15 @@ fn restore_slots(
 }
 
 /// Pixels the pointer must travel before a press becomes a drag.
-const DRAG_THRESHOLD: f32 = 3.0;
+pub(super) const DRAG_THRESHOLD: f32 = 3.0;
 /// How close, in canvas pixels, an edge must be to snap.
-const SNAP_PIXELS: f32 = 6.0;
+pub(super) const SNAP_PIXELS: f32 = 6.0;
 
 fn contains(r: &Rect, p: Vec2) -> bool {
     p.x >= r.x && p.x <= r.right() && p.y >= r.y && p.y <= r.bottom()
 }
 
-fn distance(a: Vec2, b: Vec2) -> f32 {
+pub(super) fn distance(a: Vec2, b: Vec2) -> f32 {
     ((a.x - b.x).powi(2) + (a.y - b.y).powi(2)).sqrt()
 }
 
@@ -138,7 +138,12 @@ impl DesignerPanel {
         let shot = self.shot(cx);
         let widget_point = self.layout_point(canvas_px, cx);
 
-        // The handles of a single selected canvas widget come first.
+        // The points of a selected path come first, then the handles of a single
+        // selected canvas widget.
+        if self.press_point(event, canvas_px, &frame, cx) {
+            cx.notify();
+            return;
+        }
         let (selected, primary) = {
             let sel = self.ctx.sel.read(cx);
             (sel.ids().to_vec(), sel.primary())
@@ -384,6 +389,7 @@ impl DesignerPanel {
             }
             Gesture::Move(g) => self.drag_move(g, canvas_px, event.modifiers, cx),
             Gesture::Resize(g) => self.drag_resize(g, canvas_px, event.modifiers, cx),
+            Gesture::Point(g) => self.drag_point(g, canvas_px, &frame, event.modifiers, cx),
             Gesture::Reorder {
                 ids,
                 start_mouse,
@@ -542,6 +548,7 @@ impl DesignerPanel {
                     d.commit_gesture(before, "UiEditor.Edit.Resize", cx)
                 });
             }
+            Gesture::Point(g) => self.drop_point(&g, cx),
             Gesture::Reorder { ids, active, .. } => {
                 if active {
                     if let (Some(frame), Some(mouse)) = (self.frame.clone(), self.mouse) {
@@ -617,6 +624,7 @@ impl DesignerPanel {
                         restore_slots(&mut before, &g.before, &[g.id], g.keying);
                         d.cancel_gesture(before, cx)
                     }),
+                    Gesture::Point(g) => self.cancel_point(&g, cx),
                     _ => {}
                 }
                 self.guides.clear();
@@ -625,6 +633,10 @@ impl DesignerPanel {
                 cx.stop_propagation();
                 return;
             }
+        }
+        if self.point_key(key, cx) {
+            cx.stop_propagation();
+            return;
         }
         match (key, m.secondary()) {
             ("f", false) => self.frame_selection(cx),

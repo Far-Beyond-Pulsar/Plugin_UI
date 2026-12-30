@@ -7,6 +7,9 @@ UiEditor.Edit.Wrap: Envolver
 UiEditor.Edit.Unwrap: Desfazer envoltório
 UiEditor.Edit.Move: Mover
 UiEditor.Edit.Resize: Redimensionar
+UiEditor.Edit.MovePoint: "Mover ponto"
+UiEditor.Edit.AddPoint: "Adicionar ponto"
+UiEditor.Edit.RemovePoint: "Remover ponto"
 UiEditor.Edit.SendBackward: Recuar
 UiEditor.Edit.BringForward: Avançar
 UiEditor.Edit.Nudge: Deslocar
@@ -93,6 +96,7 @@ UiEditor.Designer.Title: Designer
 UiEditor.Designer.MoveHere: Mover para cá
 UiEditor.Designer.AddKind: Adicionar %{name}
 UiEditor.Designer.DragMove: Mover
+UiEditor.Designer.PathTip: "Arraste um ponto para movê-lo, ou segure %{command} para curvar o traçado ali. Clique duas vezes na linha para adicionar um ponto e use %{alt}+clique em um ponto para removê-lo."
 UiEditor.Designer.DragAdd: Adicionar
 UiEditor.Designer.NoIdYet: Esse widget ainda não tem id. Abra-o uma vez no editor de widgets e depois arraste-o
 UiEditor.Designer.OnlyWidgetsAndImages: Só é possível soltar widgets e imagens aqui
@@ -271,6 +275,8 @@ UiEditor.Problem.TooDeep: "A árvore tem %{depth} níveis; aninhamento profundo 
 UiEditor.Problem.HoldsOne: "%{kind} comporta um widget, mas tem %{count}"
 UiEditor.Problem.HoldsNone: "%{kind} não pode conter widgets"
 UiEditor.Problem.EmptyText: "O texto está vazio"
+UiEditor.Problem.BadPath: "O traçado não pode ser lido a partir do caractere %{at}, por isso nada é desenhado"
+UiEditor.Problem.EmptyPath: "O traçado não tem linha, por isso nada é desenhado"
 UiEditor.Problem.NoImage: "Nenhuma imagem foi escolhida"
 UiEditor.Problem.NewerKind: "Criado por uma versão mais nova; é mantido, mas não pode ser exibido"
 UiEditor.Problem.NoCanvasSize: "Não tem tamanho na tela, então não pode ser visto"
@@ -280,6 +286,8 @@ UiEditor.Problem.ParameterNameShared: "Dois parâmetros têm este nome"
 UiEditor.Problem.BadDefault: "O valor padrão não é válido para o tipo do parâmetro"
 UiEditor.Problem.TargetGone: "Este parâmetro controla um widget que não existe mais"
 UiEditor.Problem.TrackGone: "A animação `%{name}` altera algo que este widget não tem mais ou que é de outro tipo; essa faixa não faz nada"
+UiEditor.Problem.PartsCut: "A animação `%{name}` termina antes da última de %{count} partes; ela precisa de %{seconds} segundos"
+UiEditor.Problem.NoPathToFollow: "Ele segue `%{name}`, mas nenhum traçado deste widget tem esse nome"
 UiEditor.Problem.NoAnimationNamed: "O widget %{path} não tem a animação `%{name}`"
 UiEditor.Problem.AnimationIgnored: "Um script reproduz ou lê uma animação que o widget não tem; ela foi ignorada."
 UiEditor.Problem.TargetNoProperty: "Este parâmetro controla `%{property}` em %{name}, que não tem essa propriedade"
@@ -313,6 +321,7 @@ UiEditor.Fix.RenameTo: "Renomear para %{name}"
 UiEditor.Fix.Unlink: "Desvincular"
 UiEditor.Fix.RemoveValue: "Remover valor"
 UiEditor.Fix.RemoveTrack: "Remover faixa"
+UiEditor.Fix.LengthenAnimation: "Alongar"
 UiEditor.Fix.ResetDefault: "Redefinir padrão"
 UiEditor.Fix.FillSlot: "Preencher slot %{name}"
 UiEditor.Fix.Unassign: "Remover atribuição"
@@ -366,6 +375,19 @@ UiEditor.Timeline.AddMarker: "Adicionar um marcador aqui"
 UiEditor.Timeline.AddMarkerTip: "Marcar o momento do cursor; ao alcançá-lo, um evento é disparado (M)"
 UiEditor.Timeline.Easing: "Suavização"
 UiEditor.Timeline.EasingTip: "Definir como o valor vai das chaves selecionadas às seguintes"
+UiEditor.Timeline.PartsTip: "Mover o widget inteiro ou suas partes uma após a outra"
+UiEditor.Timeline.Whole: "Inteiro"
+UiEditor.Timeline.Letters: "Letras"
+UiEditor.Timeline.Words: "Palavras"
+UiEditor.Timeline.Lines: "Linhas"
+UiEditor.Timeline.Children: "Filhos"
+UiEditor.Timeline.Forward: "Do primeiro ao último"
+UiEditor.Timeline.Backward: "Do último ao primeiro"
+UiEditor.Timeline.FromMiddle: "Do meio"
+UiEditor.Timeline.FromEnds: "Das duas pontas"
+UiEditor.Timeline.Mixed: "Misturado"
+UiEditor.Timeline.ShareDelay: "Dividir o atraso entre todos"
+UiEditor.Timeline.Delay: "Atraso"
 UiEditor.Timeline.AddKey: "Adicionar uma chave aqui"
 UiEditor.Timeline.AddKeyTip: "Adicionar uma chave no cursor"
 UiEditor.Timeline.RemoveKeyTip: "Remover a chave do cursor"
@@ -405,5 +427,6 @@ UiEditor.Edit.RemoveKeys: "Excluir chaves"
 UiEditor.Edit.PasteKeys: "Colar chaves"
 UiEditor.Edit.SetEasing: "Definir suavização"
 UiEditor.Edit.RemoveTrack: "Remover faixa"
+UiEditor.Edit.TrackParts: "Alterar o que a faixa move"
 UiEditor.Edit.AddMarker: "Adicionar marcador"
 UiEditor.Edit.RenameMarker: "Renomear marcador"

@@ -42,6 +42,7 @@ pub mod loading;
 pub mod navigation;
 #[cfg(feature = "gpu")]
 pub mod paint;
+mod path;
 pub mod report;
 #[cfg(feature = "gpu")]
 pub mod runtime;
