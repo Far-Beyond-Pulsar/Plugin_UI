@@ -1473,11 +1473,6 @@ impl Render for DetailsPanel {
             .size_full()
             .bg(theme.sidebar)
             .track_focus(&self.focus_handle)
-            .child(chrome::titled_header(
-                IconName::Settings,
-                rust_i18n::t!("UiEditor.Details.Title").to_string(),
-                cx,
-            ))
             .children(header)
             .children(node.is_some().then(|| {
                 div()

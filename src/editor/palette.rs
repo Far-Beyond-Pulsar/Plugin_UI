@@ -145,11 +145,6 @@ impl Render for PalettePanel {
             .size_full()
             .bg(theme.sidebar)
             .track_focus(&self.focus_handle)
-            .child(chrome::titled_header(
-                IconName::Component,
-                rust_i18n::t!("UiEditor.Palette.Title").to_string(),
-                cx,
-            ))
             .child(
                 div()
                     .px_2()
