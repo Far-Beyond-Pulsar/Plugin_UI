@@ -9,11 +9,12 @@
 use pulsar_keyframes::{evaluate, Interp, Key, Tick, Value, TICKS_PER_SECOND};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use super::geom::{json_array2, json_array4, num, Color};
 use super::id::{NodeId, ParamId};
-use super::schema::{PropDef, PropType, ValueClass};
+use super::node::Node;
+use super::schema::{PropDef, PropType, SlotKind, ValueClass};
 use super::widget::WidgetAsset;
 
 /// An animation's id within its widget. Never reused, so the events and script
@@ -165,25 +166,75 @@ impl Animation {
         pulsar_keyframes::set_key(&mut self.tracks[index].keys, id, t, value)
     }
 
-    /// Add a marker at `t`; its id.
+    /// Add a marker at `t` named `name` (made unique); its id.
     pub fn add_marker(&mut self, t: Tick, name: &str) -> u32 {
         let id = self.alloc_id();
+        let name = self.free_marker_name(id, name);
         self.markers.push(Marker {
             id,
             t: t.clamp(0, self.duration),
-            name: name.to_string(),
+            name,
         });
         self.markers.sort_by_key(|m| m.t);
         id
     }
 
-    /// Change the length. Keys and markers past the new end are dropped.
-    pub fn set_duration(&mut self, duration: Tick) {
-        self.duration = duration.max(1);
-        let end = self.duration;
-        self.markers.retain(|m| m.t <= end);
+    /// Give a marker a name no other has. An empty one changes nothing.
+    pub fn rename_marker(&mut self, id: u32, name: &str) {
+        if name.trim().is_empty() {
+            return;
+        }
+        let name = self.free_marker_name(id, name);
+        if let Some(marker) = self.markers.iter_mut().find(|m| m.id == id) {
+            marker.name = name;
+        }
+    }
+
+    fn free_marker_name(&self, id: u32, name: &str) -> String {
+        let others = self.markers.iter().filter(|m| m.id != id);
+        let taken: HashSet<String> = others.map(|m| m.name.clone()).collect();
+        super::ops::next_free(&super::ops::sanitize_name(name, "Marker"), &taken)
+    }
+
+    /// Move the keys and markers in `ids` by `delta` together, as far as the
+    /// ends of the animation let all of them go. A moved key replaces one it
+    /// lands on.
+    pub fn move_by(&mut self, ids: &BTreeSet<u32>, delta: Tick) {
+        let (keys, marks) = (self.tracks.iter().flat_map(|t| &t.keys), &self.markers);
+        let times: Vec<Tick> = keys
+            .filter(|k| ids.contains(&k.id))
+            .map(|k| k.t)
+            .chain(marks.iter().filter(|m| ids.contains(&m.id)).map(|m| m.t))
+            .collect();
+        let (Some(first), Some(last)) = (times.iter().min(), times.iter().max()) else {
+            return;
+        };
+        // Keys left behind a shortened end may be moved back, not further out.
+        let delta = delta.min((self.duration - last).max(0)).max(-first);
+        let end = self.duration.max(last + delta);
         for track in &mut self.tracks {
-            track.keys.retain(|k| k.t <= end);
+            pulsar_keyframes::move_keys(&mut track.keys, ids, delta, end);
+        }
+        for marker in self.markers.iter_mut().filter(|m| ids.contains(&m.id)) {
+            marker.t += delta;
+        }
+        self.markers.sort_by_key(|m| m.t);
+    }
+
+    /// Remove the keys and markers in `ids`, and the tracks left with no key.
+    pub fn remove(&mut self, ids: &BTreeSet<u32>) {
+        self.markers.retain(|m| !ids.contains(&m.id));
+        self.tracks.retain_mut(|track| {
+            let had = track.keys.len();
+            track.keys.retain(|k| !ids.contains(&k.id));
+            track.keys.len() == had || !track.keys.is_empty()
+        });
+    }
+
+    /// Give the segments that leave the keys in `ids` the shape `interp`.
+    pub fn set_interp(&mut self, ids: &BTreeSet<u32>, interp: Interp) {
+        for track in &mut self.tracks {
+            pulsar_keyframes::set_interp(&mut track.keys, ids, interp);
         }
     }
 
@@ -552,46 +603,150 @@ impl WidgetAsset {
     pub fn posed(&self, animation: &Animation, t: Tick) -> Self {
         let mut posed = self.clone();
         for track in &animation.tracks {
-            match &track.target {
-                TrackTarget::Param { param } => {
-                    let Some(p) = posed.parameters.iter_mut().find(|p| p.id == *param) else {
-                        continue;
-                    };
-                    if let Some(value) = track.sample_class(p.class, t) {
-                        p.default = value;
-                    }
-                }
-                target => {
-                    let Some(value) = self.target_type(target).and_then(|ty| track.sample(&ty, t))
-                    else {
-                        continue;
-                    };
-                    let kind = target.node().map(|n| self.slot_kind_of(n));
-                    let node = target.node().and_then(|n| posed.node_mut(n));
-                    match (target, node, kind) {
-                        (TrackTarget::Prop { prop, .. }, Some(node), _) => {
-                            node.set_prop(prop, value)
-                        }
-                        (TrackTarget::Slot { slot, .. }, Some(node), Some(kind)) => {
-                            node.set_slot(kind, slot, value)
-                        }
-                        _ => {}
-                    }
-                }
+            if let Some(value) = self.track_value(track, t) {
+                posed.set_target(&track.target, Some(value));
             }
         }
         posed
     }
 }
 
-/// The shapes a segment can be given, in the order an editor offers them.
-pub const INTERPS: [Interp; 6] = [
+/// Where an edit goes while an animation is shown at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Keying {
+    pub animation: AnimationId,
+    pub t: Tick,
+    /// Key what is changed even if the animation did not change it before.
+    pub every: bool,
+}
+
+/// The properties of `now` and what is in it that differ from `was`, a tree of
+/// the same shape. `None` stands for a value that is no longer set.
+fn changed(was: &Node, now: &Node, parent: SlotKind, out: &mut Vec<(TrackTarget, Option<Json>)>) {
+    if was.id != now.id {
+        return;
+    }
+    let node = now.id;
+    if was.props != now.props {
+        for def in &now.info().props {
+            if was.view().json(def.key) != now.view().json(def.key) {
+                let prop = def.key.to_string();
+                let value = now.props.get(def.key).cloned();
+                out.push((TrackTarget::Prop { node, prop }, value));
+            }
+        }
+    }
+    if was.slot != now.slot {
+        for def in parent.props() {
+            if was.slot_view(parent).json(def.key) != now.slot_view(parent).json(def.key) {
+                let slot = def.key.to_string();
+                let value = now.slot.get(def.key).cloned();
+                out.push((TrackTarget::Slot { node, slot }, value));
+            }
+        }
+    }
+    let inner = now.info().slot;
+    for (was, now) in was.children.iter().zip(&now.children) {
+        changed(was, now, inner, out);
+    }
+}
+
+impl WidgetAsset {
+    /// What `track` gives its target at `t`; `None` when it does not fit it.
+    pub fn track_value(&self, track: &Track, t: Tick) -> Option<Json> {
+        match &track.target {
+            TrackTarget::Param { param } => track.sample_class(self.parameter(*param)?.class, t),
+            target => track.sample(&self.target_type(target)?, t),
+        }
+    }
+
+    /// Change values as they are at a time of an animation: `change` gets the
+    /// widget as it is there. What it changes of a property the animation
+    /// changes becomes a key at that time, and the rest changes the widget, or
+    /// with [`Keying::every`] gets a track. Such a track also keeps the value
+    /// from before at the start, so that there is something to move from.
+    ///
+    /// `change` may set properties and parameters, not add or remove widgets.
+    pub fn edit_at(&mut self, at: Keying, change: impl FnOnce(&mut Self)) {
+        let Some(animation) = self.animation(at.animation) else {
+            return change(self);
+        };
+        let posed = self.posed(animation, at.t);
+        let mut after = posed.clone();
+        change(&mut after);
+
+        let mut changes = Vec::new();
+        for (was, now) in posed.parameters.iter().zip(&after.parameters) {
+            if was.default != now.default {
+                let target = TrackTarget::Param { param: now.id };
+                changes.push((target, Some(now.default.clone())));
+            }
+        }
+        changed(&posed.root, &after.root, SlotKind::None, &mut changes);
+
+        for (target, value) in changes {
+            let tracked = animation_track(self, at.animation, &target);
+            let class = self.target_class(&target).filter(|_| tracked || at.every);
+            let shown = after.target_value(&target);
+            let key = class.and_then(|c| to_key(c, shown.as_ref()?));
+            let Some(key) = key else {
+                self.set_target(&target, value);
+                continue;
+            };
+            let from = self.target_value(&target);
+            let from = class.and_then(|c| to_key(c, from.as_ref()?));
+            let Some(animation) = self.animation_mut(at.animation) else {
+                return;
+            };
+            if let (false, true, Some(from)) = (tracked, at.t > 0, from) {
+                animation.set_key(&target, 0, from);
+            }
+            animation.set_key(&target, at.t, key);
+        }
+    }
+
+    /// Set what `target` holds while nothing animates it; `None` resets it.
+    fn set_target(&mut self, target: &TrackTarget, value: Option<Json>) {
+        match target {
+            TrackTarget::Param { param } => {
+                let parameter = self.parameters.iter_mut().find(|p| p.id == *param);
+                if let (Some(parameter), Some(value)) = (parameter, value) {
+                    parameter.default = value;
+                }
+            }
+            TrackTarget::Prop { node, prop } => match (self.node_mut(*node), value) {
+                (Some(node), Some(value)) => node.set_prop(prop, value),
+                (Some(node), None) => node.reset_prop(prop),
+                _ => {}
+            },
+            TrackTarget::Slot { node, slot } => {
+                let kind = self.slot_kind_of(*node);
+                match (self.node_mut(*node), value) {
+                    (Some(node), Some(value)) => node.set_slot(kind, slot, value),
+                    (Some(node), None) => drop(node.slot.remove(slot)),
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+fn animation_track(widget: &WidgetAsset, id: AnimationId, target: &TrackTarget) -> bool {
+    let animation = widget.animation(id);
+    animation.is_some_and(|a| a.track_of(target).is_some())
+}
+
+/// The shapes a segment can be given, in the order an editor offers them. The
+/// ones with tangents set by hand need a view of the curve.
+pub const EASES: [Interp; 8] = [
     Interp::Auto,
-    Interp::Ease,
     Interp::Linear,
+    Interp::EaseIn,
+    Interp::EaseOut,
+    Interp::Ease,
+    Interp::BackIn,
+    Interp::BackOut,
     Interp::Step,
-    Interp::User,
-    Interp::Break,
 ];
 
 #[cfg(test)]
@@ -789,5 +944,96 @@ mod tests {
             let v = a.tracks[0].sample(&ty, t * S / 10).unwrap();
             assert!((0.0..=1.0).contains(&v.as_f64().unwrap()), "{v}");
         }
+    }
+
+    /// A widget with a button on its canvas and an open animation.
+    fn animated_button() -> (WidgetAsset, NodeId, AnimationId) {
+        let mut w = WidgetAsset::new();
+        let button = w.new_node(Kind::Button);
+        let id = button.id;
+        w.add(w.root.id, None, button).unwrap();
+        let animation = w.add_animation("Show");
+        (w, id, animation)
+    }
+
+    fn opacity(node: NodeId) -> TrackTarget {
+        let prop = "opacity".to_string();
+        TrackTarget::Prop { node, prop }
+    }
+
+    #[test]
+    fn an_edit_at_a_time_keys_what_is_animated_and_changes_the_rest() {
+        let (mut w, node, animation) = animated_button();
+        let keying = |t, every| Keying {
+            animation,
+            t,
+            every,
+        };
+        let set = |w: &mut WidgetAsset, prop: &str, v: f64| {
+            w.node_mut(node).unwrap().set_prop(prop, json!(v))
+        };
+
+        // Nothing animates it yet: the widget itself changes.
+        w.edit_at(keying(S / 2, false), |w| set(w, "opacity", 0.8));
+        assert!(w.animation(animation).unwrap().tracks.is_empty());
+        assert_eq!(w.target_value(&opacity(node)), Some(json!(0.8)));
+
+        // Keyed: the value before is held at the start, the widget is as it was.
+        w.edit_at(keying(S / 2, true), |w| set(w, "opacity", 0.25));
+        let keys = |w: &WidgetAsset| -> Vec<(Tick, Value)> {
+            let track = w.animation(animation).unwrap().track_of(&opacity(node));
+            let keys = &track.expect("a track").keys;
+            keys.iter().map(|k| (k.t, k.value.clone())).collect()
+        };
+        let near = |v: &Value, to: f64| matches!(v, Value::Number(n) if (n - to).abs() < 1e-6);
+        assert_eq!(w.target_value(&opacity(node)), Some(json!(0.8)));
+        assert!(matches!(&keys(&w)[..], [(0, a), (t, b)]
+            if *t == S / 2 && near(a, 0.8) && near(b, 0.25)));
+
+        // Animated now, so an edit is a key without being asked for.
+        w.edit_at(keying(S, false), |w| {
+            set(w, "opacity", 1.0);
+            set(w, "angle", 30.0);
+        });
+        assert_eq!(keys(&w).len(), 3);
+        assert_eq!(w.animation(animation).unwrap().tracks.len(), 1);
+        let angle = TrackTarget::Prop {
+            node,
+            prop: "angle".into(),
+        };
+        assert_eq!(w.target_value(&angle), Some(json!(30.0)));
+        // What is shown there is what was set.
+        let posed = w.posed(w.animation(animation).unwrap(), S / 2);
+        assert_eq!(posed.target_value(&opacity(node)), Some(json!(0.25)));
+    }
+
+    #[test]
+    fn keys_and_markers_move_together_and_an_empty_track_goes() {
+        let (mut w, node, id) = animated_button();
+        let a = w.animation_mut(id).unwrap();
+        let first = a.set_key(&opacity(node), S / 4, Value::Number(0.0));
+        let last = a.set_key(&opacity(node), S / 2, Value::Number(1.0));
+        let marker = a.add_marker(S / 4, "in");
+        let times = |a: &Animation| -> Vec<Tick> { a.tracks[0].keys.iter().map(|k| k.t).collect() };
+
+        a.move_by(&[first, last, marker].into(), S * 9);
+        assert_eq!(
+            times(a),
+            [S * 3 / 4, S],
+            "the last key stops all at the end"
+        );
+        assert_eq!(a.markers[0].t, S * 3 / 4);
+        a.move_by(&[first, last].into(), -S * 9);
+        assert_eq!(times(a), [0, S / 4]);
+
+        a.duration = S / 8;
+        a.move_by(&[last].into(), S);
+        assert_eq!(times(a), [0, S / 4], "past a shortened end, no further out");
+
+        a.set_interp(&[first].into(), Interp::BackOut);
+        assert_eq!(a.tracks[0].keys[0].interp, Interp::BackOut);
+        a.remove(&[first, last].into());
+        assert!(a.tracks.is_empty());
+        assert_eq!(a.markers.len(), 1);
     }
 }

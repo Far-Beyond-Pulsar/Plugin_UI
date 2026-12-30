@@ -12,11 +12,8 @@ use widget_component::WidgetComponent;
 const WIDGET_FILES: &str = "pulsar.ui.widget";
 
 /// Moves the animations on.
-const ANIMATION: System = System::new(
-    "pulsar.ui.animation",
-    widget_component::animation::system,
-)
-.after(&[COMPONENTS]);
+const ANIMATION: System =
+    System::new("pulsar.ui.animation", widget_component::animation::system).after(&[COMPONENTS]);
 /// Takes the pointer events and raises the clicks as `on_action`.
 #[cfg(feature = "gpu")]
 const SYSTEMS: &[System] = &[

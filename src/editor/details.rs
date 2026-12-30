@@ -20,7 +20,7 @@ use ui::{
 use crate::model::node::{Arg, Node};
 use crate::model::schema::{Children, PropDef, PropType, SlotKind};
 use crate::model::validate::WidgetSource;
-use crate::model::ParamId;
+use crate::model::{ParamId, TrackTarget};
 
 use super::canvas::geometry::{AnchorPreset, Pin};
 use super::commands::Ctx;
@@ -45,6 +45,11 @@ dock_panel!(
     rust_i18n::t!("UiEditor.Details.Title").to_string()
 );
 
+/// The buttons after a value: its key button, when it has one, and `last`.
+fn with_key(key: Option<AnyElement>, last: AnyElement) -> AnyElement {
+    h_flex().children(key).child(last).into_any_element()
+}
+
 impl DetailsPanel {
     pub fn new(ctx: Ctx, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let filter = cx.new(|cx| {
@@ -55,6 +60,12 @@ impl DetailsPanel {
             cx.observe(&ctx.doc, |_, _, cx| cx.notify()),
             cx.observe(&ctx.sel, |_, _, cx| cx.notify()),
             cx.observe(&ctx.lib, |_, _, cx| cx.notify()),
+            // Not while playing: the values are read when it stops.
+            cx.observe(&ctx.motion, |_, motion, cx| {
+                if !motion.read(cx).clock.playing {
+                    cx.notify();
+                }
+            }),
             cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
@@ -74,20 +85,16 @@ impl DetailsPanel {
 
     // ── Reading the model ──────────────────────────────────────────────────
 
+    /// The value shown for property `key` of the selected widget: at the
+    /// playhead while an animation is previewed.
     fn prop_json(&self, key: &str, cx: &App) -> Option<Json> {
-        let node = self.ctx.widget(cx).node(self.ctx.primary(cx)?)?;
-        Some(node.view().json(key).into_owned())
+        let (node, prop) = (self.ctx.primary(cx)?, key.to_string());
+        self.ctx.shown(&TrackTarget::Prop { node, prop }, cx)
     }
 
     fn slot_json(&self, key: &str, cx: &App) -> Option<Json> {
-        let id = self.ctx.primary(cx)?;
-        let widget = self.ctx.widget(cx);
-        let node = widget.node(id)?;
-        Some(
-            node.slot_view(widget.slot_kind_of(id))
-                .json(key)
-                .into_owned(),
-        )
+        let (node, slot) = (self.ctx.primary(cx)?, key.to_string());
+        self.ctx.shown(&TrackTarget::Slot { node, slot }, cx)
     }
 
     // ── Pieces ─────────────────────────────────────────────────────────────
@@ -196,7 +203,7 @@ impl DetailsPanel {
         let set_here = node.props.get(key).is_some_and(|v| !v.is_null());
         let current = match &driver {
             Some((_, _, default)) => default.clone(),
-            None => node.view().json(key).into_owned(),
+            None => self.prop_json(key, cx).unwrap_or_default(),
         };
         let compatible: Vec<(ParamId, String)> = widget
             .parameters
@@ -261,6 +268,8 @@ impl DetailsPanel {
             driver.clone().map(|(id, name, _)| (id, name)),
             compatible,
         );
+        let targets = self.ctx.selected_props(key, cx);
+        let menu = with_key(self.ctx.key_button(targets, cx), menu);
         let tip = match &driver {
             Some((_, name, _)) => {
                 rust_i18n::t!("UiEditor.Details.DrivenBy", name = name).to_string()
@@ -522,7 +531,7 @@ impl DetailsPanel {
                 continue;
             }
             let key = def.key;
-            let current = node.slot_view(parent_kind).json(key).into_owned();
+            let current = self.slot_json(key, cx).unwrap_or_default();
             let is_set = node.slot.get(key).is_some();
             let get = move |this: &Self, cx: &App| this.slot_json(key, cx);
             let set = move |this: &mut Self, value: Json, cx: &mut Context<Self>| {
@@ -548,6 +557,8 @@ impl DetailsPanel {
                 .tooltip(rust_i18n::t!("UiEditor.Details.ResetToDefault").to_string())
                 .on_click(move |_, _, cx| ctx.reset_slot_prop(key, cx))
                 .into_any_element();
+            let targets = self.ctx.selected_slots(key, cx);
+            let reset = with_key(self.ctx.key_button(targets, cx), reset);
             rows.push(self.labelled(def.label, def.tip, editor, Some(reset), cx));
         }
         if rows.is_empty() {
@@ -646,7 +657,10 @@ impl DetailsPanel {
     ) -> AnyElement {
         let v = node.slot_view(SlotKind::Canvas);
         let (amin, amax) = (v.vec2("anchor_min"), v.vec2("anchor_max"));
-        let offsets = v.quad("offsets");
+        let offsets = self
+            .slot_json("offsets", cx)
+            .and_then(|j| crate::model::geom::json_array4(&j))
+            .unwrap_or([0.0; 4]);
         let (stretch_x, stretch_y) = (
             (amin.x - amax.x).abs() > 1e-6,
             (amin.y - amax.y).abs() > 1e-6,
@@ -737,11 +751,20 @@ impl DetailsPanel {
             );
         }
         let mut it = inputs.into_iter();
-        v_flex()
+        let targets = self.ctx.selected_slots("offsets", cx);
+        h_flex()
             .w_full()
-            .gap_1()
-            .child(h_flex().gap_1().children(it.by_ref().take(2)))
-            .child(h_flex().gap_1().children(it))
+            .gap_2()
+            .items_start()
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1()
+                    .child(h_flex().gap_1().children(it.by_ref().take(2)))
+                    .child(h_flex().gap_1().children(it)),
+            )
+            .children(self.ctx.key_button(targets, cx))
             .into_any_element()
     }
 

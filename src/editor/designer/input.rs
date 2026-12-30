@@ -12,11 +12,26 @@ use super::super::canvas::geometry::{self, Snap};
 use super::super::commands::DropSpot;
 use super::super::icons::{LibraryDrag, NodeDrag, PaletteDrag};
 use super::overlay::{handle_bounds, to_canvas_rect, DropPreview, ViewShot};
+use crate::editor::motion::edit_shown;
+use crate::model::animation::Keying;
+
 use super::{DesignerPanel, Gesture, MoveGesture, MoveItem, ResizeGesture};
 
-/// Put the slots of `ids` back as they were when the drag began. Only what
-/// the drag moves is restored, so edits others make meanwhile stay.
-fn restore_slots(widget: &mut WidgetAsset, before: &WidgetAsset, ids: &[NodeId]) {
+/// Put the slots of `ids`, and the animation the drag keys, back as they were
+/// when it began. Only what the drag changes is restored, so edits others make
+/// meanwhile stay.
+fn restore_slots(
+    widget: &mut WidgetAsset,
+    before: &WidgetAsset,
+    ids: &[NodeId],
+    keying: Option<Keying>,
+) {
+    if let Some(at) = keying {
+        let was = before.animation(at.animation);
+        if let (Some(old), Some(now)) = (was, widget.animation_mut(at.animation)) {
+            *now = old.clone();
+        }
+    }
     for &id in ids {
         if let (Some(old), Some(node)) = (before.node(id), widget.node_mut(id)) {
             node.slot = old.slot.clone();
@@ -226,8 +241,10 @@ impl DesignerPanel {
             })
             .unwrap_or_default();
         let before = self.ctx.doc.read(cx).snapshot();
+        let keying = self.ctx.keying(cx);
         self.gesture = Some(Gesture::Resize(ResizeGesture {
             before,
+            keying,
             id,
             handle,
             start_mouse,
@@ -297,8 +314,10 @@ impl DesignerPanel {
                 .and_then(|p| frame.world.get(&p))
                 .map_or(1.0, |w| w.uniform());
         let before = self.ctx.doc.read(cx).snapshot();
+        let keying = self.ctx.keying(cx);
         self.gesture = Some(Gesture::Move(MoveGesture {
             before,
+            keying,
             start_mouse,
             items,
             targets,
@@ -442,14 +461,16 @@ impl DesignerPanel {
             .collect();
         let ctx = self.ctx.clone();
         // Start each live change from the slots before the drag.
-        let before = g.before.clone();
+        let (before, keying) = (g.before.clone(), g.keying);
         let ids: Vec<NodeId> = items.iter().map(|i| i.0).collect();
         ctx.doc.update(cx, |doc, cx| {
             doc.live(cx, |w| {
-                restore_slots(w, &before, &ids);
-                for (id, rect, parent) in &items {
-                    super::super::commands::set_canvas_rect(w, *id, *parent, *rect);
-                }
+                restore_slots(w, &before, &ids, keying);
+                edit_shown(w, keying, |w| {
+                    for (id, rect, parent) in &items {
+                        super::super::commands::set_canvas_rect(w, *id, *parent, *rect);
+                    }
+                });
             })
         });
     }
@@ -479,11 +500,13 @@ impl DesignerPanel {
             rect = snapped;
             self.guides = guides;
         }
-        let (id, parent, before) = (g.id, g.parent, g.before.clone());
+        let (id, parent, before, keying) = (g.id, g.parent, g.before.clone(), g.keying);
         self.ctx.doc.update(cx, |doc, cx| {
             doc.live(cx, |w| {
-                restore_slots(w, &before, &[id]);
-                super::super::commands::set_canvas_rect(w, id, parent, rect);
+                restore_slots(w, &before, &[id], keying);
+                edit_shown(w, keying, |w| {
+                    super::super::commands::set_canvas_rect(w, id, parent, rect)
+                });
             })
         });
     }
@@ -505,7 +528,7 @@ impl DesignerPanel {
                     let ids: Vec<NodeId> = g.items.iter().map(|i| i.id).collect();
                     self.ctx.doc.update(cx, |d, cx| {
                         let mut before = d.snapshot();
-                        restore_slots(&mut before, &g.before, &ids);
+                        restore_slots(&mut before, &g.before, &ids, g.keying);
                         d.commit_gesture(before, "UiEditor.Edit.Move", cx)
                     });
                 } else if let Some(id) = g.narrow_to {
@@ -515,7 +538,7 @@ impl DesignerPanel {
             Gesture::Resize(g) => {
                 self.ctx.doc.update(cx, |d, cx| {
                     let mut before = d.snapshot();
-                    restore_slots(&mut before, &g.before, &[g.id]);
+                    restore_slots(&mut before, &g.before, &[g.id], g.keying);
                     d.commit_gesture(before, "UiEditor.Edit.Resize", cx)
                 });
             }
@@ -585,13 +608,13 @@ impl DesignerPanel {
                         let ids: Vec<NodeId> = g.items.iter().map(|i| i.id).collect();
                         self.ctx.doc.update(cx, |d, cx| {
                             let mut before = d.snapshot();
-                            restore_slots(&mut before, &g.before, &ids);
+                            restore_slots(&mut before, &g.before, &ids, g.keying);
                             d.cancel_gesture(before, cx)
                         })
                     }
                     Gesture::Resize(g) => self.ctx.doc.update(cx, |d, cx| {
                         let mut before = d.snapshot();
-                        restore_slots(&mut before, &g.before, &[g.id]);
+                        restore_slots(&mut before, &g.before, &[g.id], g.keying);
                         d.cancel_gesture(before, cx)
                     }),
                     _ => {}

@@ -415,3 +415,168 @@ fn reverting_unsaved_edits_asks_first(cx: &mut TestAppContext) {
     draw(cx);
     assert!(!doc.read_with(cx, |d, _| d.is_dirty()));
 }
+
+/// The editor with an animation open at half a second.
+fn animating<'a>(
+    name: &str,
+    cx: &'a mut TestAppContext,
+) -> (
+    gpui::Entity<WidgetEditor>,
+    NodeId,
+    &'a mut VisualTestContext,
+) {
+    cx.update(ui::init);
+    let (path, _, button) = sample_file(name);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut w = WidgetAsset::parse(&text).unwrap().0;
+    let id = w.add_animation("Show");
+    std::fs::write(&path, w.to_text()).unwrap();
+    let (editor, cx) = cx.add_window_view(|window, cx| WidgetEditor::new(path, None, window, cx));
+    draw(cx);
+    editor.update(cx, |e, cx| {
+        e.ctx.motion.update(cx, |m, cx| {
+            m.choose(id);
+            m.seek(0.5, 1.0);
+            cx.notify();
+        })
+    });
+    draw(cx);
+    (editor, button, cx)
+}
+
+fn left_of(asset: &WidgetAsset, id: NodeId) -> f32 {
+    let node = asset.node(id).unwrap();
+    node.slot_view(SlotKind::Canvas).quad("offsets")[0]
+}
+
+#[gpui::test]
+fn dragging_with_auto_key_sets_keys_and_leaves_the_widget_as_it_was(cx: &mut TestAppContext) {
+    let (editor, button, cx) = animating("autokey.widget", cx);
+    editor.update(cx, |e, cx| {
+        e.ctx.motion.update(cx, |m, _| m.auto_key = true)
+    });
+    let from = center_of(&editor, button, cx);
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    for step in 1..=4 {
+        let to = point(from.x - px(10.0 * step as f32), from.y);
+        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+        draw(cx);
+    }
+    let end = point(from.x - px(40.0), from.y);
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    draw(cx);
+
+    editor.read_with(cx, |e, cx| {
+        let widget = e.ctx.widget(cx);
+        assert_eq!(left_of(widget, button), 800.0, "the widget at rest");
+        let tracks = &widget.animations[0].tracks;
+        let times: Vec<_> = tracks[0].keys.iter().map(|k| k.t).collect();
+        assert_eq!(times, [0, 24_000], "where it was, and where it was dragged");
+        // The canvas shows the key, and so does Details.
+        let posed = widget.posed(&widget.animations[0], 24_000);
+        let drawn = e.ctx.frame().unwrap().layout[&button].x;
+        assert!(left_of(&posed, button) < 790.0);
+        assert!((drawn - left_of(&posed, button)).abs() < 0.5);
+        // At rest again, everything shows the widget itself.
+        assert!(e.ctx.keying(cx).is_some());
+    });
+    editor.update(cx, |e, cx| e.ctx.doc.update(cx, |d, cx| d.undo(cx)));
+    draw(cx);
+    editor.read_with(cx, |e, cx| {
+        let tracks = &e.ctx.widget(cx).animations[0].tracks;
+        assert!(tracks.is_empty(), "the drag is one undo step");
+    });
+}
+
+#[gpui::test]
+fn an_edit_keys_only_what_is_animated_without_auto_key(cx: &mut TestAppContext) {
+    let (editor, button, cx) = animating("keyed.widget", cx);
+    let shown = |e: &WidgetEditor, prop: &str, cx: &gpui::App| {
+        let (node, prop) = (button, prop.to_string());
+        let target = crate::model::TrackTarget::Prop { node, prop };
+        (
+            e.ctx.shown(&target, cx).unwrap(),
+            e.ctx.widget(cx).target_value(&target).unwrap(),
+        )
+    };
+    editor.update(cx, |e, cx| {
+        e.ctx.select(vec![button], cx);
+        let targets = e.ctx.selected_props("opacity", cx);
+        e.ctx.key_targets(&targets, cx);
+        e.ctx.set_prop("opacity", serde_json::json!(0.25), cx);
+        e.ctx.set_prop("angle", serde_json::json!(30.0), cx);
+    });
+    draw(cx);
+    editor.update(cx, |e, cx| {
+        let widget = e.ctx.widget(cx);
+        assert_eq!(widget.animations[0].tracks.len(), 1);
+        assert_eq!(shown(e, "opacity", cx), (0.25.into(), 1.0.into()));
+        assert_eq!(shown(e, "angle", cx), (30.0.into(), 30.0.into()));
+        e.ctx.motion.update(cx, |m, cx| {
+            m.rest();
+            cx.notify();
+        });
+        assert_eq!(shown(e, "opacity", cx), (1.0.into(), 1.0.into()));
+    });
+    draw(cx);
+}
+
+/// Shows the timeline alone, as tall and wide as a dock.
+struct Alone(gpui::Entity<crate::editor::timeline::TimelinePanel>);
+
+impl gpui::Render for Alone {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div().w(px(1400.0)).h(px(300.0)).child(self.0.clone())
+    }
+}
+
+#[gpui::test]
+fn the_timeline_draws_drags_and_plays(cx: &mut TestAppContext) {
+    let (editor, button, cx) = animating("timeline.widget", cx);
+    let timeline = editor.read_with(cx, |e, _| e.timeline.clone());
+    editor.update(cx, |e, cx| {
+        e.ctx.select(vec![button], cx);
+        let targets = e.ctx.selected_props("opacity", cx);
+        e.ctx.key_targets(&targets, cx);
+    });
+    let (_, cx) = cx.add_window_view(|_, _| Alone(timeline.clone()));
+    draw(cx);
+    let times = |cx: &mut VisualTestContext| -> Vec<i64> {
+        editor.read_with(cx, |e, cx| {
+            let tracks = e.ctx.widget(cx).animations[0].tracks.iter();
+            tracks.flat_map(|t| &t.keys).map(|k| k.t).collect()
+        })
+    };
+    assert_eq!(times(cx), [24_000]);
+    let (at, pps) = timeline.read_with(cx, |t, cx| t.key_on_screen(cx).unwrap());
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    for x in [0.05, 0.1] {
+        let to = point(at.x + px(pps * x), at.y);
+        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+        draw(cx);
+    }
+    let to = point(at.x + px(pps * 0.1), at.y);
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    draw(cx);
+    assert_eq!(times(cx), [28_800], "on the frame a tenth of a second on");
+    editor.update(cx, |e, cx| e.ctx.doc.update(cx, |d, cx| d.undo(cx)));
+    assert_eq!(times(cx), [24_000]);
+
+    cx.simulate_keystrokes("k m space");
+    draw(cx);
+    editor.read_with(cx, |e, cx| {
+        assert_eq!(e.ctx.widget(cx).animations[0].markers.len(), 1);
+        assert!(e.ctx.motion.read(cx).clock.playing);
+    });
+    cx.simulate_keystrokes("space delete");
+    draw(cx);
+    editor.read_with(cx, |e, cx| {
+        assert!(e.ctx.widget(cx).animations[0].markers.is_empty());
+        assert!(!e.ctx.motion.read(cx).clock.playing);
+    });
+}

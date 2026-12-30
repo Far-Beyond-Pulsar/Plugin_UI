@@ -275,7 +275,10 @@ const ANIMATION_METHODS: [(&str, &str, &str); 6] = [
 
 /// What `animation` is called in the palette.
 fn animation_name(widget: &WidgetAsset, animation: &Animation) -> String {
-    let same = widget.animations.iter().filter(|a| a.name == animation.name);
+    let same = widget
+        .animations
+        .iter()
+        .filter(|a| a.name == animation.name);
     if same.count() > 1 {
         format!("{} #{}", animation.name, animation.id.0)
     } else {
