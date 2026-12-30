@@ -321,7 +321,7 @@ fn it_can_be_paused_sought_and_run_backwards() {
     game.speed("Show", -0.5);
     game.tick(0.25);
     assert_eq!(game.left(m.panel), -37.5);
-    assert_eq!(game.heard(), [String::new(); 0], "seeking passes no marker");
+    assert!(game.heard().is_empty(), "seeking passes no marker");
     game.tick(4.0);
     assert_eq!(game.heard(), ["Show Middle", "Show finished"]);
     assert_eq!(game.left(m.panel), -100.0);

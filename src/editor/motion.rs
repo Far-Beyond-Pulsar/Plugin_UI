@@ -64,10 +64,6 @@ impl Motion {
         seconds_to_ticks(self.clock.t.into())
     }
 
-    pub fn preview(&self) -> bool {
-        self.preview
-    }
-
     pub fn choose(&mut self, id: AnimationId) {
         if self.chosen != Some(id) {
             self.chosen = Some(id);
