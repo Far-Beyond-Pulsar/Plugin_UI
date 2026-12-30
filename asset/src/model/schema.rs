@@ -827,6 +827,14 @@ pub const COMMON: &[PropDef] = &[
         PropType::Text { multiline: false },
         Def::T(""),
     ),
+    p(
+        "touch_key",
+        "Touch key",
+        "Behavior",
+        PropType::Text { multiline: false },
+        Def::T(""),
+    )
+    .tip("Makes this an on-screen control that drives an input key, such as `Touch.ButtonA` or `Touch.LeftStick`: a button holds it down, any other widget is a stick"),
     p("opacity", "Opacity", "Appearance", UNIT, Def::F(1.0)),
     p(
         "clip",

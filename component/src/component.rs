@@ -198,6 +198,10 @@ pub struct WidgetComponent {
     /// menu).
     #[property(category = "Widget")]
     pub stays_in_cutscenes: bool,
+    /// Shown only in a game on a phone or tablet (Android, iOS): for on-screen
+    /// sticks and buttons.
+    #[property(category = "Widget")]
+    pub touch_only: bool,
     /// Screen: the point of the viewport (0 to 1) the widget is placed
     /// against, and the same point of the widget.
     #[property(category = "Screen")]
@@ -322,6 +326,7 @@ impl Default for WidgetComponent {
             z_order: 0,
             world_space: false,
             stays_in_cutscenes: false,
+            touch_only: false,
             screen_anchor: [0.0, 0.0],
             screen_position: [0.0, 0.0],
             screen_size: [0.0, 0.0],
