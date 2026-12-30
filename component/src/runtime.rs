@@ -47,6 +47,7 @@ use crate::component::{BoundImages, FocusRequest, WidgetComponent, WidgetParams}
 use crate::controls::ControlValues;
 use crate::field::Field;
 use crate::happened::WidgetEvent;
+use crate::interaction::FocusMemory;
 use crate::paint::{self, Mapping};
 
 /// A widget's loaded images, with how it wants them held.
@@ -439,6 +440,8 @@ pub struct WidgetScene {
     pub(crate) focus_cleared: bool,
     /// The widgets with a Focused First button, as last checked.
     pub(crate) focus_offered: Vec<Entity>,
+    /// The buttons sub-menus were opened from.
+    pub(crate) focus_memory: FocusMemory,
     pub stats: Stats,
 }
 
@@ -711,7 +714,7 @@ impl WidgetScene {
     /// Whether the presentation keeps `instance`, a screen widget, off the
     /// screen: the HUD is hidden, or a loading screen shows that it does not
     /// draw over.
-    fn is_put_away(&self, instance: &Instance) -> bool {
+    pub(crate) fn is_put_away(&self, instance: &Instance) -> bool {
         let loading = self.loading.1.as_ref();
         (self.hud_hidden && !instance.placing.stays)
             || loading.is_some_and(|screen| !screen.over.contains(&instance.owner))
