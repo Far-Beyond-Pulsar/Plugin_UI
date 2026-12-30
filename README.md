@@ -101,6 +101,20 @@ Scripts use *Set Focus*, *Clear Focus* and *Get Focus* on the widget component, 
 events **Focused** and **Unfocused**, and the component event *On Back*. Controllers are read by
 the input plugin, so a project without it has the keyboard only.
 
+## Animations
+
+A `.widget` holds named animations: tracks of keys that change properties, layout and parameters over
+time, and markers. The keys and their curves are the engine's (`pulsar_keyframes`), the ones a
+sequence has. A file with an animation is written as format 2, and one without stays format 1.
+
+- `widget_asset::model::animation` is the model: what can be animated, `posed` (the widget at a time),
+  `edit_at` (an edit at a time, which becomes keys) and the playhead. The editor and the runtime use
+  the same evaluation.
+- `widget_component::animation` plays them. A frame in which nothing plays reads no component.
+- Scripts use *Play*, *Pause*, *Stop*, *Seek* and *Set Speed* on the widget component. The end and each
+  marker raise an event, `widget::<widget id>.anim.<animation id>.finished` and `.marker.<marker id>`.
+- An animation of an instanced widget cannot be played from outside it.
+
 ## The editor
 
 | Panel | What |
@@ -110,6 +124,7 @@ the input plugin, so a project without it has the keyboard only.
 | Hierarchy | outline with rename, reorder/reparent by drag, hide/lock, search, context menu |
 | Details | schema-driven properties, layout (anchor picker), instance parameters, widget settings |
 | Parameters | declare parameters and see what they drive |
+| Timeline | the animations: tracks and keys on the shared time surface (`ui::timeline`), markers, easing, Auto Key, preview in the designer |
 | Issues | validation with one-click repairs |
 
 Every edit is one undo step (a whole drag is one). The designer paints through GPUI's renderer
