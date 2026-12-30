@@ -308,6 +308,8 @@ impl Default for WidgetAsset {
 
 impl Asset for WidgetAsset {
     const KIND: &'static str = "widget";
+    const FORMAT_KEY: &'static str = "format";
+    const FORMAT_VERSION: u32 = FORMAT;
 
     const SHARED_FIELDS: &'static [&'static str] = &[
         "id",
@@ -376,7 +378,9 @@ impl Asset for WidgetAsset {
 
         if let Some(format) = obj.get("format").and_then(Json::as_u64) {
             if format > FORMAT as u64 {
-                notes.push(format!("written by a newer version (format {format}); fields this version doesn't know are kept"));
+                notes.push(format!(
+                    "written by a newer version (format {format}); it opens but is not saved over"
+                ));
             }
         }
 

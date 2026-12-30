@@ -86,6 +86,10 @@ pub trait Asset: Clone + PartialEq + Send + 'static {
     /// What the file type is called in messages.
     const KIND: &'static str;
 
+    /// The key of the file's format number, and the format this build writes.
+    const FORMAT_KEY: &'static str;
+    const FORMAT_VERSION: u32;
+
     /// The fields that replicate between people editing the file (`*` is one
     /// path segment, `**` the rest), as they appear in [`Self::shared_value`].
     const SHARED_FIELDS: &'static [&'static str];
