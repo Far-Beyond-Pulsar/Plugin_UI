@@ -16,6 +16,7 @@ use ui::tag::Tag;
 use ui::{
     h_flex, v_flex, ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable, StyledExt,
 };
+use ui_common::{chrome, tokens};
 
 use crate::model::node::{Arg, Node};
 use crate::model::schema::{Children, PropDef, PropType, SlotKind};
@@ -24,7 +25,6 @@ use crate::model::ParamId;
 
 use super::canvas::geometry::{AnchorPreset, Pin};
 use super::commands::Ctx;
-use super::common::chrome::{empty_message, panel_header};
 use super::common::panel::dock_panel;
 use super::fields::{Fields, NumberSpec};
 use super::icons::kind_icon;
@@ -122,7 +122,7 @@ impl DetailsPanel {
                         } else {
                             IconName::ChevronRight
                         })
-                        .size(px(12.0))
+                        .size(tokens::ICON_ROW)
                         .text_color(theme.muted_foreground),
                     )
                     .child(
@@ -163,7 +163,7 @@ impl DetailsPanel {
                     .id(SharedString::from(format!("label-{label}")))
                     .w(px(96.0))
                     .flex_shrink_0()
-                    .pt(px(5.0))
+                    .pt_1()
                     .text_xs()
                     .text_color(theme.muted_foreground)
                     .truncate()
@@ -294,6 +294,7 @@ impl DetailsPanel {
             .icon(IconName::EllipsisVertical)
             .ghost()
             .xsmall()
+            .tooltip(rust_i18n::t!("UiEditor.Details.MoreTip").to_string())
             .popup_menu(move |menu, window, cx| {
                 let mut menu = menu;
                 let c = ctx.clone();
@@ -383,7 +384,7 @@ impl DetailsPanel {
                     .items_center()
                     .child(
                         Icon::new(kind_icon(node.kind))
-                            .size(px(18.0))
+                            .size(tokens::ICON_BAR)
                             .text_color(theme.info),
                     )
                     .child(
@@ -566,9 +567,9 @@ impl DetailsPanel {
         let v = node.slot_view(SlotKind::Canvas);
         let (amin, amax) = (v.vec2("anchor_min"), v.vec2("anchor_max"));
         let current = AnchorPreset::matching(amin, amax);
-        let mut grid = v_flex().gap(px(2.0));
+        let mut grid = v_flex().gap_0p5();
         for row in 0..4 {
-            let mut line = h_flex().gap(px(2.0));
+            let mut line = h_flex().gap_0p5();
             for col in 0..4 {
                 let preset = AnchorPreset::at(row, col);
                 let ctx = self.ctx.clone();
@@ -579,7 +580,7 @@ impl DetailsPanel {
                         .id(SharedString::from(format!("anchor-{row}-{col}")))
                         .relative()
                         .size(px(26.0))
-                        .rounded(px(4.0))
+                        .rounded(theme.radius)
                         .border_1()
                         .border_color(if selected { theme.info } else { theme.border })
                         .bg(if selected {
@@ -832,7 +833,7 @@ impl DetailsPanel {
                         .items_center()
                         .child(
                             Icon::new(IconName::Component)
-                                .size(px(15.0))
+                                .size(tokens::ICON_BAR)
                                 .text_color(theme.info),
                         )
                         .child(
@@ -883,11 +884,11 @@ impl DetailsPanel {
                         .items_center()
                         .px_2()
                         .py_1()
-                        .rounded(px(5.0))
+                        .rounded(theme.radius)
                         .bg(theme.info.opacity(0.12))
                         .child(
                             Icon::new(IconName::Link)
-                                .size(px(12.0))
+                                .size(tokens::ICON_ROW)
                                 .text_color(theme.info),
                         )
                         .child(
@@ -937,6 +938,7 @@ impl DetailsPanel {
                     .icon(IconName::EllipsisVertical)
                     .ghost()
                     .xsmall()
+                    .tooltip(rust_i18n::t!("UiEditor.Details.MoreTip").to_string())
                     .popup_menu(move |menu, window, cx| {
                         let mut menu = menu;
                         let c = ctx.clone();
@@ -1240,7 +1242,7 @@ impl DetailsPanel {
                 .items_center()
                 .px_1()
                 .py_0p5()
-                .rounded(px(4.0))
+                .rounded(theme.radius)
                 .when(path.is_some(), |d| {
                     d.cursor_pointer().hover(|s| s.bg(theme.list_hover))
                 })
@@ -1250,7 +1252,7 @@ impl DetailsPanel {
                     } else {
                         IconName::TriangleAlert
                     })
-                    .size(px(13.0))
+                    .size(tokens::ICON_ROW)
                     .text_color(if ok { theme.info } else { theme.danger }),
                 )
                 .child(
@@ -1471,10 +1473,9 @@ impl Render for DetailsPanel {
             .size_full()
             .bg(theme.sidebar)
             .track_focus(&self.focus_handle)
-            .child(panel_header(
+            .child(chrome::titled_header(
                 IconName::Settings,
                 rust_i18n::t!("UiEditor.Details.Title").to_string(),
-                None,
                 cx,
             ))
             .children(header)
@@ -1489,7 +1490,7 @@ impl Render for DetailsPanel {
             .child(if body.is_empty() {
                 div()
                     .flex_1()
-                    .child(empty_message(
+                    .child(chrome::empty_state(
                         IconName::Search,
                         rust_i18n::t!("UiEditor.Details.NoMatching").to_string(),
                         rust_i18n::t!("UiEditor.Details.TryAnother").to_string(),

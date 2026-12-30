@@ -2,6 +2,7 @@
 
 use gpui::*;
 use ui::{h_flex, ActiveTheme, Icon, IconName};
+use ui_common::tokens;
 
 use crate::model::{Kind, NodeId, WidgetId};
 
@@ -70,14 +71,14 @@ impl Render for DragGhost {
             .items_center()
             .px_2()
             .py_1()
-            .rounded(px(6.0))
+            .rounded(theme.radius)
             .bg(theme.popover)
             .border_1()
             .border_color(theme.info)
             .shadow_md()
             .child(
                 Icon::new(self.icon.clone())
-                    .size(px(14.0))
+                    .size(tokens::ICON_BUTTON)
                     .text_color(theme.info),
             )
             .child(

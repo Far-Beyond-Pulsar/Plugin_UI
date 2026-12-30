@@ -37,13 +37,13 @@ use ui::dock::{PanelEvent, PanelView};
 use ui::tag::Tag;
 use ui::workspace::Workspace;
 use ui::{h_flex, ActiveTheme, Icon, IconName, Sizable, StyledExt};
+use ui_common::{chrome, tokens};
 
 use crate::library;
 use crate::model::validate::WidgetSource;
 use crate::model::{Severity, WidgetAsset};
 
 use commands::Ctx;
-use common::chrome::{banner, toolbar_divider};
 use common::document::Document;
 use common::panel::{build_workspace, Dock, Layout};
 use common::toolbar::{document_controls, file_banners, status_tag};
@@ -159,26 +159,17 @@ impl WidgetEditor {
         let worst = issues.iter().map(|i| i.severity).max();
         let copy_id = id.to_string();
 
-        h_flex()
-            .w_full()
-            .flex_shrink_0()
-            .h(px(40.0))
-            .px_2()
-            .gap_2()
-            .items_center()
-            .bg(theme.secondary)
-            .border_b_1()
-            .border_color(theme.border)
+        chrome::toolbar(cx)
             .child(document_controls(
                 "widget",
                 &self.ctx.doc,
                 &self.confirm,
                 cx,
             ))
-            .child(toolbar_divider(cx))
+            .child(chrome::divider(cx))
             .child(
                 Icon::new(IconName::Component)
-                    .size(px(15.0))
+                    .size(tokens::ICON_BAR)
                     .text_color(theme.info),
             )
             .child(
@@ -247,10 +238,13 @@ impl WidgetEditor {
         }
         let ctx = self.ctx.clone();
         Some(
-            banner(
-                Severity::Warning,
+            chrome::message(
+                Severity::Warning.into(),
                 rust_i18n::t!("UiEditor.Banner.SharedId", names = others.join(", ")).to_string(),
-                vec![Button::new("new-widget-id")
+                cx,
+            )
+            .child(
+                Button::new("new-widget-id")
                     .label(rust_i18n::t!("UiEditor.Banner.GiveNewId").to_string())
                     .small()
                     .on_click(move |_, _, cx| {
@@ -258,8 +252,7 @@ impl WidgetEditor {
                             d.edit("UiEditor.Edit.NewWidgetId", None, cx, |w| w.regenerate_id());
                             d.save(cx);
                         })
-                    })],
-                cx,
+                    }),
             )
             .into_any_element(),
         )

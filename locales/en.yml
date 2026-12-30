@@ -135,6 +135,7 @@ UiEditor.Details.Title: Details
 UiEditor.Details.Search: Search properties
 UiEditor.Details.DrivenBy: Driven by the parameter %{name}. Change its default in the Parameters panel.
 UiEditor.Details.ResetToDefault: Reset to default
+UiEditor.Details.MoreTip: More actions
 UiEditor.Details.UnlinkFrom: Unlink from %{name}
 UiEditor.Details.MakeParameter: Make a parameter from this
 UiEditor.Details.LinkToParameter: Link to parameter

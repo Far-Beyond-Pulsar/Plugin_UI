@@ -7,12 +7,12 @@ use ui::button::{Button, ButtonVariants};
 use ui::menu::DropdownMenu;
 use ui::tag::Tag;
 use ui::{h_flex, ActiveTheme, Disableable, IconName, Selectable, Sizable};
+use ui_common::chrome;
 
 use crate::display::PreviewState;
 use crate::model::{SlotKind, Vec2};
 
 use super::super::canvas::geometry::AlignKind;
-use super::super::common::chrome::toolbar_divider;
 use super::super::state::{Screen, SCREEN_PRESETS};
 use super::DesignerPanel;
 
@@ -102,7 +102,7 @@ impl DesignerPanel {
             .items_center()
             .px_1p5()
             .py_1()
-            .rounded(px(8.0))
+            .rounded(theme.radius)
             .bg(theme.popover.opacity(0.94))
             .border_1()
             .border_color(theme.border)
@@ -146,7 +146,7 @@ impl DesignerPanel {
                         })
                     }),
             )
-            .child(toolbar_divider(cx))
+            .child(chrome::divider(cx))
             .child(
                 Button::new("screen-size")
                     .icon(IconName::AppWindow)
@@ -228,7 +228,7 @@ impl DesignerPanel {
                         menu
                     }),
             )
-            .child(toolbar_divider(cx))
+            .child(chrome::divider(cx))
             .child(toggle(
                 "view-grid",
                 IconName::GridPlus,
@@ -265,7 +265,7 @@ impl DesignerPanel {
                 |v| v.placeholders = !v.placeholders,
             ))
             .when(canvas_selected >= 2, |bar| {
-                let mut bar = bar.child(toolbar_divider(cx));
+                let mut bar = bar.child(chrome::divider(cx));
                 for kind in AlignKind::ALL {
                     let c = self.ctx.clone();
                     bar = bar.child(
@@ -330,7 +330,7 @@ impl DesignerPanel {
                     .gap_2()
                     .px_2()
                     .py_0p5()
-                    .rounded(px(6.0))
+                    .rounded(theme.radius)
                     .bg(theme.popover.opacity(0.9))
                     .border_1()
                     .border_color(theme.border)
@@ -350,7 +350,7 @@ impl DesignerPanel {
                     .gap_1p5()
                     .px_2()
                     .py_0p5()
-                    .rounded(px(6.0))
+                    .rounded(theme.radius)
                     .bg(theme.warning.opacity(0.16))
                     .border_1()
                     .border_color(theme.warning.opacity(0.5))

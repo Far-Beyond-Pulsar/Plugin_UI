@@ -135,6 +135,7 @@ UiEditor.Details.Title: 详细信息
 UiEditor.Details.Search: 搜索属性
 UiEditor.Details.DrivenBy: 由参数 %{name} 驱动。请在参数面板中更改其默认值。
 UiEditor.Details.ResetToDefault: 重置为默认值
+UiEditor.Details.MoreTip: 更多操作
 UiEditor.Details.UnlinkFrom: 取消与 %{name} 的链接
 UiEditor.Details.MakeParameter: 将其设为参数
 UiEditor.Details.LinkToParameter: 链接到参数

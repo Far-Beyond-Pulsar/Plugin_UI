@@ -9,11 +9,11 @@ use ui::menu::DropdownMenu;
 use ui::scroll::ScrollbarAxis;
 use ui::tag::Tag;
 use ui::{h_flex, v_flex, ActiveTheme, IconName, Sizable, StyledExt};
+use ui_common::chrome;
 
 use crate::model::{ParamId, ValueClass};
 
 use super::commands::Ctx;
-use super::common::chrome::{empty_message, panel_header};
 use super::common::panel::dock_panel;
 use super::fields::Fields;
 use super::value_editor::{type_for_class, value_editor};
@@ -174,7 +174,7 @@ impl ParametersPanel {
                     .gap_0p5()
                     .items_center()
                     .pl_1p5()
-                    .rounded(px(5.0))
+                    .rounded(theme.radius)
                     .bg(if ok {
                         theme.info.opacity(0.14)
                     } else {
@@ -314,16 +314,18 @@ impl Render for ParametersPanel {
             .size_full()
             .bg(theme.sidebar)
             .track_focus(&self.focus_handle)
-            .child(panel_header(
-                IconName::ControlSlider,
-                rust_i18n::t!("UiEditor.Parameters.Title").to_string(),
-                Some(add.into_any_element()),
-                cx,
-            ))
+            .child(
+                chrome::titled_header(
+                    IconName::ControlSlider,
+                    rust_i18n::t!("UiEditor.Parameters.Title").to_string(),
+                    cx,
+                )
+                .child(add),
+            )
             .child(if empty {
                 div()
                     .flex_1()
-                    .child(empty_message(
+                    .child(chrome::empty_state(
                         IconName::ControlSlider,
                         rust_i18n::t!("UiEditor.Parameters.None").to_string(),
                         rust_i18n::t!("UiEditor.Parameters.NoneHint").to_string(),
