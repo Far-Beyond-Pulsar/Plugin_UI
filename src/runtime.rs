@@ -108,6 +108,15 @@ pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
 
     #[cfg(feature = "gpu")]
     crate::rendering::build(p);
+
+    // What `--render-movie` plays for a job that names a widget's animation.
+    #[cfg(feature = "gpu")]
+    p.add(pulsar_movie::MovieDriverRegistration {
+        origin: p.origin(),
+        id: crate::movie::DRIVER_ID,
+        label: "Widget animation",
+        create: crate::movie::WidgetDriver::create,
+    });
 }
 
 #[cfg(test)]

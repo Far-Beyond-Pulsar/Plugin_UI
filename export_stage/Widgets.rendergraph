@@ -1,0 +1,59 @@
+{
+  "format_version": 1,
+  "name": "Widgets",
+  "description": "The screen's widgets and nothing else: what an exported widget animation is drawn with. It fills no pixel by itself, so the picture stays clear where no widget is.",
+  "nodes": [
+    {
+      "id": "start",
+      "kind": "core.on_frame_start",
+      "params": {},
+      "position": [
+        0.0,
+        120.0
+      ]
+    },
+    {
+      "id": "widgets",
+      "kind": "helio.pass.ui_screen",
+      "params": {},
+      "position": [
+        300.0,
+        120.0
+      ]
+    },
+    {
+      "id": "output",
+      "kind": "core.output",
+      "params": {},
+      "position": [
+        600.0,
+        120.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": "start",
+        "pin": "out"
+      },
+      "to": {
+        "node": "widgets",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "widgets",
+        "pin": "out"
+      },
+      "to": {
+        "node": "output",
+        "pin": "in"
+      }
+    }
+  ],
+  "comments": [],
+  "sections": [],
+  "space_pins": true
+}

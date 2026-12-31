@@ -4,6 +4,7 @@
 //! Which animation is open and the time shown are the editor's
 //! ([`super::motion`]), so the canvas and the other panels follow.
 
+mod export;
 mod input;
 mod parts;
 mod toolbar;
@@ -68,6 +69,8 @@ pub struct TimelinePanel {
     copied: Vec<(TrackTarget, Key)>,
     was_playing: bool,
     focus_handle: FocusHandle,
+    /// The Export dialog, with what was chosen in it last.
+    export: Option<Entity<export::ExportDialog>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -128,6 +131,7 @@ impl TimelinePanel {
             copied: Vec::new(),
             was_playing: false,
             focus_handle: cx.focus_handle(),
+            export: None,
             _subscriptions: subscriptions,
         }
     }
