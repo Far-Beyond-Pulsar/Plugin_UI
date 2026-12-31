@@ -77,6 +77,15 @@ triggers and a collider the camera is inside of (`component/src/interaction/sigh
 drawn without a collider hides the widget but does not stop a press, and without a running
 simulation nothing does.
 
+## Text size
+
+A player can make the interface and the subtitle larger or smaller, apart from each other. The
+settings are `accessibility.interface_scale` (0.75 to 1.5) and `accessibility.subtitle_scale`
+(0.75 to 2), chosen with *Set Graphics Number*, kept with *Save Graphics Options* and put back
+with *Reset Graphics Options*. The interface size scales a screen widget whole, text and controls
+together, as the project's UI Scale does; widgets in the world keep their size. The project's own
+values are under **Project Settings > Accessibility**.
+
 ## Keyboard and gamepad
 
 One button or control of the game's widgets at a time can have the **focus**. It is drawn with its

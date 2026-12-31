@@ -18,7 +18,7 @@ use pulsar_findings::Message;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 
-use crate::scaling::ScreenScaling;
+use crate::scaling::{PlayerSizes, ScreenScaling};
 use glam::{DMat4, DVec3, Vec3};
 use helio_ui_api::{UiBatch, UiFrame, UiLayer, UiPlacement, UiPlacements};
 use physics_api::world::{Physics, PhysicsHere};
@@ -390,6 +390,8 @@ pub struct WidgetScene {
     pub(crate) physics: Option<Arc<dyn Physics>>,
     /// How screen widgets are scaled (`set_scaling`).
     scaling: ScreenScaling,
+    /// The player's own sizes over it (`set_player_sizes`).
+    sizes: PlayerSizes,
     /// The screen widgets that don't stay are not shown.
     hud_hidden: bool,
     /// The subtitle and its revision.
@@ -755,6 +757,15 @@ impl WidgetScene {
         }
     }
 
+    /// Make screen widgets and the subtitle as large as the player chose. A
+    /// change relays the screen views out; the same sizes cost nothing.
+    pub fn set_player_sizes(&mut self, sizes: PlayerSizes) {
+        if self.sizes != sizes {
+            self.sizes = sizes;
+            self.revision += 1;
+        }
+    }
+
     /// Hide the screen widgets but those that stay, and show `subtitle`,
     /// which changes with `revision`. The components are not touched; the same
     /// values again cost nothing.
@@ -911,6 +922,10 @@ impl WidgetScene {
         let evicted = view.built.is_some_and(|(_, e)| e != epoch);
         text.atlas().tick();
         let world = size.is_none();
+        let scaling = ScreenScaling {
+            scale: self.scaling.scale * self.sizes.interface,
+            ..self.scaling
+        };
         let mut shown: Vec<(i32, u64, Entity)> = Vec::new();
         for (entity, instance) in &self.instances {
             if instance.placing.world_space != world || !instance.is_shown() {
@@ -933,7 +948,7 @@ impl WidgetScene {
                 images,
                 &mut self.stats,
                 &mut self.next,
-                self.scaling,
+                scaling,
                 &self.language,
                 self.field.as_ref(),
                 self.open.as_ref(),
@@ -1015,10 +1030,11 @@ impl WidgetScene {
             view.subtitle = None;
             return None;
         };
+        let scale = self.scaling.scale * self.sizes.subtitles;
         let of = (
             self.subtitle.0,
             epoch,
-            self.scaling.scale.to_bits(),
+            scale.to_bits(),
             self.language.revision(),
         );
         if view.subtitle.as_ref().is_none_or(|p| p.of != of) {
@@ -1026,7 +1042,7 @@ impl WidgetScene {
                 subtitle,
                 &self.language,
                 output,
-                self.scaling.scale,
+                scale,
                 crate::text_system(),
             );
             self.next += 1;
