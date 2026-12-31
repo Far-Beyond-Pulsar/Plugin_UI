@@ -89,6 +89,10 @@ pub enum Status {
 /// Tells every open editor that some file was saved, so the ones showing
 /// other files that refer to it can look again.
 pub struct SaveBus {
+    #[expect(
+        dead_code,
+        reason = "nothing announces a save yet, so other editors do not refresh"
+    )]
     pub revision: u64,
 }
 
@@ -107,6 +111,10 @@ impl SaveBus {
         bus
     }
 
+    #[expect(
+        dead_code,
+        reason = "nothing announces a save yet, so other editors do not refresh"
+    )]
     pub fn announce(cx: &mut App) {
         let bus = Self::get(cx);
         bus.update(cx, |bus, cx| {
@@ -353,7 +361,7 @@ impl<A: Asset> Document<A> {
     /// Share this file's history with every other view of it.
     pub fn adopt_undo(&mut self, service: &UndoService) {
         if let Some(path) = &self.path {
-            service.adopt(&DocumentId::for_path(path), &mut self.history);
+            service.adopt(&DocumentId::for_path(path), &self.history);
         }
     }
 

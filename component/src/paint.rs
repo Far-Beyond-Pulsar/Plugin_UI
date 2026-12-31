@@ -245,7 +245,6 @@ impl Painter<'_> {
         self.out.push(p);
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn text_run(
         &mut self,
         rect: Rect,
@@ -363,7 +362,7 @@ impl Painter<'_> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn image(
         &mut self,
         rect: Rect,
@@ -606,10 +605,10 @@ pub fn primitives(
                 slice_scale,
                 ..
             } => {
-                if let Some(image) = images(path) {
-                    if image.slot != api::NO_TEXTURE {
-                        painter.image(*rect, image, *tint, stretch, *radii, *slice, *slice_scale);
-                    }
+                if let Some(image) = images(path)
+                    && image.slot != api::NO_TEXTURE
+                {
+                    painter.image(*rect, image, *tint, stretch, *radii, *slice, *slice_scale);
                 }
             }
             Cmd::Check { rect, color } => {
