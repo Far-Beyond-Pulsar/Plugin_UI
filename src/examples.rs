@@ -33,6 +33,8 @@ pub(crate) static EXAMPLES: &[EmbeddedFile] = &[
     example!("DialogFrame.widget"),
     example!("ConfirmDialog.widget"),
     example!("HudScreen.widget"),
+    example!("PauseMenu.widget"),
+    example!("Inventory.widget"),
 ];
 
 fn open(folder: PluginFolder) -> Arc<dyn FolderSource> {
