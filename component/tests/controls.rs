@@ -779,3 +779,115 @@ fn a_rust_class_reads_what_happened_for_one_frame() {
     game.click(110.0, BUTTON);
     assert!(game.events().iter().any(|e| e.clicked("Play")));
 }
+
+/// A screen widget of two buttons over each other, the upper one Focused
+/// First.
+fn menu(upper: &str, lower: &str) -> WidgetAsset {
+    let mut w = WidgetAsset::new();
+    w.design_size = Vec2::new(1280.0, 720.0);
+    let root = w.root.id;
+    let first = add(&mut w, root, Kind::Button, upper, [100., 50., 200., 40.]);
+    set(&mut w, first, "default_focus", json!(true));
+    add(&mut w, root, Kind::Button, lower, [100., 100., 200., 40.]);
+    w
+}
+
+impl Game {
+    /// Another widget on screen, above the first and not shown yet.
+    fn add_menu(&mut self, file: &str, widget: &WidgetAsset) -> Entity {
+        let path = write(file, widget);
+        let entity = spawn(&mut self.world, &path, [0.0; 3]);
+        let mut component = self
+            .world
+            .get_mut::<WidgetComponent>(entity)
+            .expect("the component");
+        component.z_order = 1;
+        component.enabled = false;
+        drop(component);
+        self.tick();
+        entity
+    }
+
+    /// Show or hide the widget on `entity`, and let the focus settle.
+    fn show_menu(&mut self, entity: Entity, shown: bool) {
+        self.world
+            .get_mut::<WidgetComponent>(entity)
+            .expect("the component")
+            .enabled = shown;
+        self.tick();
+    }
+
+    fn settle(&mut self) -> String {
+        for _ in 0..3 {
+            self.tick();
+        }
+        let scene = self.runtime.lock();
+        let Some((widget, node)) = interaction::focused(&scene) else {
+            return String::new();
+        };
+        drop(scene);
+        let component = self
+            .world
+            .get::<WidgetComponent>(widget)
+            .expect("the component");
+        let (_, loaded) = component.loaded().expect("loaded");
+        loaded
+            .asset
+            .root
+            .children
+            .iter()
+            .find(|child| node.last() == Some(&child.id))
+            .map(|child| child.name.clone())
+            .unwrap_or_default()
+    }
+}
+
+#[test]
+fn closing_a_sub_menu_puts_the_focus_back_on_the_button_that_opened_it() {
+    // Over the main menu, and in its place.
+    for hide_main in [false, true] {
+        let mut game = Game::show(
+            &format!("controls/main{hide_main}.widget"),
+            &menu("Play", "Options"),
+        );
+        let main = game.entity;
+        let options = game.add_menu(
+            &format!("controls/options{hide_main}.widget"),
+            &menu("Sound", "Back"),
+        );
+        assert_eq!(game.settle(), "Play");
+        game.key("ArrowDown");
+        assert_eq!(game.settle(), "Options");
+
+        game.show_menu(options, true);
+        if hide_main {
+            game.show_menu(main, false);
+        }
+        assert_eq!(game.settle(), "Sound");
+        game.key("ArrowDown");
+        assert_eq!(game.settle(), "Back");
+
+        if hide_main {
+            game.show_menu(main, true);
+        }
+        game.show_menu(options, false);
+        assert_eq!(game.settle(), "Options", "hide_main {hide_main}");
+
+        // Opened again, the sub-menu starts at its own first button.
+        game.show_menu(options, true);
+        assert_eq!(game.settle(), "Sound", "hide_main {hide_main}");
+    }
+}
+
+#[test]
+fn a_menu_closed_altogether_starts_at_its_first_button_again() {
+    let mut game = Game::show("controls/pause.widget", &menu("Resume", "Quit"));
+    let pause = game.entity;
+    assert_eq!(game.settle(), "Resume");
+    game.key("ArrowDown");
+    assert_eq!(game.settle(), "Quit");
+    game.show_menu(pause, false);
+    assert_eq!(game.settle(), "");
+    game.show_menu(pause, true);
+    assert_eq!(game.settle(), "Resume");
+}

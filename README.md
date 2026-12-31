@@ -97,6 +97,11 @@ input mode nothing takes the focus by itself; a script can give it with *Set Foc
 button has it the keys move it, although the game still reads them too, so a menu should set the
 UI input mode.
 
+When a sub-menu closes, the focus goes back to the button it was opened from, whether the
+sub-menu was drawn over that menu or took its place. A sub-menu opened again starts at its own
+Focused first button, and leaving the UI input mode or closing every menu forgets the way back
+(`component/src/interaction/memory.rs`).
+
 Each button says where a direction leads (**Up**, **Down**, **Left**, **Right**): another
 button's name, `stop`, `wrap` (come back in from the far side) or empty (the nearest one). A
 button with **Focusable** off is skipped. Controls have the same settings. While a text input has
