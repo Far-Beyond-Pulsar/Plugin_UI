@@ -410,7 +410,7 @@ impl Render for DesignerPanel {
 }
 
 /// An icon for the empty designer, used when the file can't be shown.
-#[allow(dead_code)]
+#[expect(dead_code)]
 pub(crate) fn empty_icon() -> IconName {
     IconName::Frame
 }

@@ -437,7 +437,7 @@ fn paint_handles(
 
 /// The points of a path: squares on the anchors, dots on the control points.
 fn paint_points(window: &mut Window, surface: &Surface, points: &PointMarks, colors: Colors) {
-    let mut mark = |window: &mut Window, at: Vec2, round: bool, active: bool| {
+    let mark = |window: &mut Window, at: Vec2, round: bool, active: bool| {
         let (at, half) = (surface.point(at), px(HANDLE_SIZE * 0.5 - 1.0));
         window.paint_quad(PaintQuad {
             bounds: Bounds::new(
@@ -476,7 +476,7 @@ fn paint_points(window: &mut Window, surface: &Surface, points: &PointMarks, col
 }
 
 /// The name of the selected widget and its size, above its top-left corner.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn paint_label(
     window: &mut Window,
     cx: &mut App,
@@ -524,7 +524,7 @@ fn paint_label(
 }
 
 /// Diamonds at the anchor points on the panel, with lines to the widget.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn paint_anchors(
     window: &mut Window,
     origin: Point<Pixels>,

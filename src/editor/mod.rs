@@ -19,6 +19,10 @@ pub mod hierarchy;
 pub mod icons;
 pub mod issues;
 pub mod keys;
+#[cfg_attr(
+    not(feature = "builtin"),
+    expect(dead_code, reason = "only the builtin provider registers the tools")
+)]
 pub mod mcp;
 pub mod menus;
 pub mod motion;
@@ -43,7 +47,6 @@ use ui::workspace::Workspace;
 use ui::{h_flex, ActiveTheme, Icon, IconName, Sizable, StyledExt};
 
 use crate::library;
-use crate::model::validate::WidgetSource;
 use crate::model::{Severity, WidgetAsset};
 
 use commands::Ctx;
@@ -71,9 +74,9 @@ fn as_panel<P: PanelView + 'static>(panel: P) -> Arc<dyn PanelView> {
 
 pub struct WidgetEditor {
     pub(crate) ctx: Ctx,
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     pub(crate) designer: Entity<DesignerPanel>,
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     pub(crate) timeline: Entity<TimelinePanel>,
     workspace: Entity<Workspace>,
     focus_handle: FocusHandle,

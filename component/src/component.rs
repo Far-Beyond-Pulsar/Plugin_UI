@@ -107,7 +107,6 @@ fn params_from_json(value: Json) -> ReflectResult<WidgetParams> {
     serialize_json_with = params_to_json,
     deserialize_json_with = params_from_json
 )]
-#[allow(dead_code)]
 type RegisteredWidgetParams = WidgetParams;
 
 // The inspector edits the values as one line of JSON, such as
@@ -927,17 +926,15 @@ pub fn image_paths(component: &WidgetComponent) -> Vec<String> {
     };
     let mut paths = widget.images.clone();
     for parameter in &widget.asset.parameters {
-        if parameter.class == ValueClass::Image {
-            if let Some(path) = component
+        if parameter.class == ValueClass::Image
+            && let Some(path) = component
                 .parameters
                 .value_of(&widget.asset, parameter)
                 .and_then(Json::as_str)
                 .filter(|p| !p.trim().is_empty())
-            {
-                if !paths.iter().any(|p| p == path) {
-                    paths.push(path.to_string());
-                }
-            }
+            && !paths.iter().any(|p| p == path)
+        {
+            paths.push(path.to_string());
         }
     }
     paths

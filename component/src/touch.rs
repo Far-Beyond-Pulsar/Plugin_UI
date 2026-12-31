@@ -152,7 +152,7 @@ impl Fingers {
 
     fn let_go(&self, key: String) -> Option<VirtualKey> {
         let held = self.0.values().any(|control| control.key == key);
-        (!held).then(|| VirtualKey {
+        (!held).then_some(VirtualKey {
             key,
             x: 0.0,
             y: 0.0,

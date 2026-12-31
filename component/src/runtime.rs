@@ -664,7 +664,7 @@ impl WidgetScene {
             return;
         };
         self.stats.reads += 1;
-        let placing = Placing::of(&component);
+        let placing = Placing::of(component);
         let widget = component.loaded().map(|(v, w)| (v, w.clone()));
         let path: &str = &component.widget_asset;
         if component.focus_request.seq > self.focus_seq {
@@ -907,16 +907,16 @@ impl WidgetScene {
                 return view.layer.clone();
             }
         }
-        if !self.screen_views.contains_key(&size) && self.screen_views.len() >= MAX_VIEWS {
-            if let Some(oldest) = self
+        if !self.screen_views.contains_key(&size)
+            && self.screen_views.len() >= MAX_VIEWS
+            && let Some(oldest) = self
                 .screen_views
                 .iter()
                 .min_by_key(|(_, v)| v.last_used)
                 .map(|(k, _)| *k)
-            {
-                self.screen_views.remove(&oldest);
-                self.published.remove(&oldest);
-            }
+        {
+            self.screen_views.remove(&oldest);
+            self.published.remove(&oldest);
         }
         let mut view = self.screen_views.remove(&size).unwrap_or_else(|| {
             let mut view = View::default();
@@ -1556,7 +1556,7 @@ fn words_tree(
     tree
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn update_item(
     view: &mut View,
     entity: Entity,
