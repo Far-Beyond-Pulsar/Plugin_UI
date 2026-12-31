@@ -101,13 +101,26 @@ pub(super) enum Step {
         value: Option<Json>,
         easing: Option<Easing>,
     },
-    Marker { seconds: f64, name: String },
+    Marker {
+        seconds: f64,
+        name: String,
+    },
     /// Take keys and markers out.
-    RemoveKeys { ids: BTreeSet<u32> },
+    RemoveKeys {
+        ids: BTreeSet<u32>,
+    },
     /// Move keys and markers together.
-    Move { ids: BTreeSet<u32>, by_seconds: f64 },
-    Ease { ids: BTreeSet<u32>, easing: Easing },
-    RemoveTrack { track: u32 },
+    Move {
+        ids: BTreeSet<u32>,
+        by_seconds: f64,
+    },
+    Ease {
+        ids: BTreeSet<u32>,
+        easing: Easing,
+    },
+    RemoveTrack {
+        track: u32,
+    },
     /// Letters, words, lines or children one after another; without `part`,
     /// the widget as a whole again.
     Parts {
