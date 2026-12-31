@@ -17,8 +17,8 @@ use crate::model::Kind;
 
 use super::commands::Ctx;
 use super::common::chrome::{empty_message, panel_header};
-use super::common::panel::dock_panel;
 use super::icons::{kind_icon, DragGhost, LibraryDrag, PaletteDrag, PALETTE_GROUPS};
+use ui_asset_editor::panel::dock_panel;
 
 const ROW_HEIGHT: f32 = 30.0;
 
