@@ -668,7 +668,7 @@ fn offering(scene: &WidgetScene) -> Vec<Entity> {
 }
 
 /// Where `widget` stands among the screen widgets: the greater is on top.
-fn stacking(scene: &WidgetScene, widget: Entity) -> Option<impl Ord> {
+fn stacking(scene: &WidgetScene, widget: Entity) -> Option<impl Ord + use<>> {
     scene
         .instances
         .get(&widget)
