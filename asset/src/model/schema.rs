@@ -115,7 +115,9 @@ impl ValueClass {
         match self {
             ValueClass::Bool => value.as_bool().map(Json::Bool),
             ValueClass::Float => json_f32(value).map(num),
-            ValueClass::Int => json_f32(value).map(|n| json!(n.round() as i64)),
+            ValueClass::Int => json_f32(value)
+                .filter(|n| n.abs() < i64::MAX as f32)
+                .map(|n| json!(n.round() as i64)),
             ValueClass::Text | ValueClass::Image | ValueClass::Choice => {
                 value.as_str().map(|s| json!(s))
             }

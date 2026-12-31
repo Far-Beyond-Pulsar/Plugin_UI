@@ -46,13 +46,14 @@ impl BuiltinEditorProvider for WidgetEditorBuiltinProvider {
     }
 }
 
-/// Registers the editor provider.
+/// Registers the editor provider, and what an assistant works on widgets with.
 pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
     p.add(plugin_manager::PluginEditorProvider {
         origin: p.origin(),
         id: "com.pulsar.ui-editor",
         create: || Arc::new(WidgetEditorBuiltinProvider),
     });
+    p.add(crate::editor::asset_format::format(p.origin()));
     for tool in crate::editor::mcp::tools(p.origin()) {
         p.add(tool);
     }

@@ -333,7 +333,14 @@ fn resolve_image_path(root: &std::path::Path, value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::format_number;
+    // By name: `gpui::*` has a `test` that would shadow the one `gpui::test` writes.
+    use super::super::common::document::Document;
+    use super::{format_number, Fields};
+    use crate::model::WidgetAsset;
+    use gpui::{
+        div, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _,
+        Render, Styled as _, TestAppContext, VisualTestContext, Window,
+    };
 
     #[test]
     fn numbers_print_without_trailing_zeros() {
@@ -342,5 +349,126 @@ mod tests {
         assert_eq!(format_number(0.126, 2), "0.13");
         assert_eq!(format_number(-0.0, 1), "-0");
         assert_eq!(format_number(100.0, 0), "100");
+    }
+
+    /// A panel with one text box: the widget's description.
+    struct Panel {
+        doc: Entity<Document<WidgetAsset>>,
+        fields: Fields<Self>,
+    }
+
+    impl Render for Panel {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let doc = self.doc.read(cx);
+            let (link, text) = (doc.link(), doc.asset().description.clone());
+            self.fields.follow(link, "");
+            let input = self.fields.text(
+                "description".into(),
+                false,
+                "",
+                &text,
+                |this, cx| Some(this.doc.read(cx).asset().description.clone()),
+                |this, text, cx| {
+                    this.doc.update(cx, |doc, cx| {
+                        doc.edit("UiEditor.Edit.EditDescription", None, cx, |widget| {
+                            widget.description = text
+                        })
+                    })
+                },
+                window,
+                cx,
+            );
+            div().size_full().child(ui::input::TextInput::new(&input))
+        }
+    }
+
+    /// The panel in a window with the keys the host binds, its box in focus with
+    /// the text "Menu".
+    fn typing(cx: &mut TestAppContext) -> (Entity<Panel>, &mut VisualTestContext) {
+        cx.update(|cx| {
+            ui::init(cx);
+            plugin_editor_api::bind_undo_keys(cx);
+        });
+        let mut panel = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let doc = cx.new(|cx| {
+                let mut doc = Document::<WidgetAsset>::open(None, cx);
+                doc.edit("UiEditor.Edit.EditDescription", None, cx, |widget| {
+                    widget.description = "Menu".into()
+                });
+                doc
+            });
+            let made = cx.new(|cx| {
+                cx.observe(&doc, |_, _, cx| cx.notify()).detach();
+                Panel {
+                    doc,
+                    fields: Fields::default(),
+                }
+            });
+            panel = Some(made.clone());
+            ui::Root::new(made.into(), window, cx)
+        });
+        let panel = panel.unwrap();
+        draw(cx);
+        panel.update_in(cx, |panel, window, cx| {
+            let input = panel.fields.inputs["description"].clone();
+            input.update(cx, |input, cx| input.focus(window, cx));
+        });
+        draw(cx);
+        assert_eq!(texts(&panel, cx), ["Menu", "Menu"]);
+        (panel, cx)
+    }
+
+    fn draw(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear());
+        cx.run_until_parked();
+    }
+
+    fn type_in(text: &str, cx: &mut VisualTestContext) {
+        cx.simulate_input(text);
+        draw(cx);
+    }
+
+    /// The text in the box, which has to be in focus still, and in the document.
+    fn texts(panel: &Entity<Panel>, cx: &mut VisualTestContext) -> [String; 2] {
+        panel.update_in(cx, |panel, window, cx| {
+            let input = panel.fields.inputs["description"].read(cx);
+            assert!(input.focus_handle(cx).is_focused(window));
+            let held = panel.doc.read(cx).asset().description.clone();
+            [input.value().to_string(), held]
+        })
+    }
+
+    #[gpui::test]
+    fn undone_text_does_not_come_back_with_the_next_key(cx: &mut TestAppContext) {
+        let (panel, cx) = typing(cx);
+        let doc = panel.read_with(cx, |panel, _| panel.doc.clone());
+        type_in("s", cx);
+        assert_eq!(texts(&panel, cx), ["Menus", "Menus"]);
+
+        doc.update(cx, |doc, cx| doc.undo(cx));
+        draw(cx);
+        assert_eq!(texts(&panel, cx), ["Menu", "Menu"]);
+        doc.update(cx, |doc, cx| doc.redo(cx));
+        draw(cx);
+        assert_eq!(texts(&panel, cx), ["Menus", "Menus"]);
+        doc.update(cx, |doc, cx| doc.undo(cx));
+        draw(cx);
+        type_in("x", cx);
+        assert_eq!(texts(&panel, cx), ["Menux", "Menux"]);
+    }
+
+    #[gpui::test]
+    fn the_undo_key_in_a_box_keeps_its_cursor(cx: &mut TestAppContext) {
+        let (panel, cx) = typing(cx);
+        cx.simulate_keystrokes("home");
+        type_in("x", cx);
+        assert_eq!(texts(&panel, cx), ["xMenu", "xMenu"]);
+        cx.simulate_keystrokes("secondary-z");
+        draw(cx);
+        assert_eq!(texts(&panel, cx), ["Menu", "Menu"]);
+        type_in("y", cx);
+        assert_eq!(texts(&panel, cx), ["yMenu", "yMenu"], "where it was typed");
     }
 }

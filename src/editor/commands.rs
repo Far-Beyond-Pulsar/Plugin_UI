@@ -757,7 +757,7 @@ impl Ctx {
 // ── Pieces shared with the canvas ──────────────────────────────────────────
 
 /// A new node of `kind`, with the children a fresh one of that kind should have.
-fn build_node(w: &mut WidgetAsset, kind: Kind) -> Node {
+pub(super) fn build_node(w: &mut WidgetAsset, kind: Kind) -> Node {
     let mut node = w.new_node(kind);
     if kind == Kind::NamedSlot {
         node.name = w.unique_name("Content");
@@ -773,7 +773,7 @@ fn build_node(w: &mut WidgetAsset, kind: Kind) -> Node {
 }
 
 /// Put `node` where `drop` says, giving it the size it should have on a canvas.
-fn place(w: &mut WidgetAsset, mut node: Node, drop: DropSpot) -> Result<(), OpError> {
+pub(super) fn place(w: &mut WidgetAsset, mut node: Node, drop: DropSpot) -> Result<(), OpError> {
     let kind = node.kind;
     apply_canvas_defaults(w, &mut node, kind, drop);
     w.add(drop.container, drop.index, node).map(|_| ())

@@ -388,6 +388,19 @@ impl<A: Asset> Document<A> {
         cx.notify();
     }
 
+    /// Hold `asset` instead, as one step that the editor's own controls did not
+    /// make: a text box shows it even while it is being typed in. Whether
+    /// anything changed.
+    pub fn replace(&mut self, label: &'static str, asset: A, cx: &mut Context<Self>) -> bool {
+        let before = self.revision;
+        self.edit(label, None, cx, |held| *held = asset);
+        let changed = self.revision != before;
+        if changed {
+            self.remote_revision += 1;
+        }
+        changed
+    }
+
     // ── Gestures ───────────────────────────────────────────────────────────
     //
     // A drag changes the asset many times but should undo as one step. The
@@ -455,6 +468,7 @@ impl<A: Asset> Document<A> {
         if done {
             self.status = None;
             self.revision += 1;
+            self.remote_revision += 1;
             cx.notify();
         }
     }
@@ -474,6 +488,7 @@ impl<A: Asset> Document<A> {
         if done {
             self.status = None;
             self.revision += 1;
+            self.remote_revision += 1;
             cx.notify();
         }
     }

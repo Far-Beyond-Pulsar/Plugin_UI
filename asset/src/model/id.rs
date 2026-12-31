@@ -67,6 +67,19 @@ impl std::fmt::Display for NodeId {
 #[serde(transparent)]
 pub struct ParamId(pub u32);
 
+/// The highest id of a node, a parameter, an animation or a part of one. Far
+/// enough below what a `u32` holds that counting on from it cannot overflow.
+pub const MAX_ID: u32 = i32::MAX as u32;
+
+/// The id or the counter of ids that `value` holds; 0, which nothing has, when
+/// there is none up to [`MAX_ID`].
+pub(super) fn read_id(value: Option<&serde_json::Value>) -> u32 {
+    let id = value.and_then(serde_json::Value::as_u64);
+    id.and_then(|id| u32::try_from(id).ok())
+        .filter(|id| *id <= MAX_ID)
+        .unwrap_or(0)
+}
+
 /// A reference to an image (or other file asset) in the project.
 ///
 /// The engine has no id service for file assets yet, so these are

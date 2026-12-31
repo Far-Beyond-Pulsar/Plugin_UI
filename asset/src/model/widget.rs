@@ -6,7 +6,7 @@ use serde_json::{json, Map, Value as Json};
 
 use super::animation::{Animation, AnimationId};
 use super::geom::{json_array2, num, Vec2};
-use super::id::{NodeId, ParamId, WidgetId};
+use super::id::{read_id, NodeId, ParamId, WidgetId, MAX_ID};
 use super::node::Node;
 use super::schema::{Kind, SlotKind, ValueClass};
 use super::Asset;
@@ -108,7 +108,8 @@ impl Parameter {
                 list.iter()
                     .filter_map(|t| {
                         Some(Target {
-                            node: NodeId(t.get("node")?.as_u64()? as u32),
+                            // None has the id 0: the link is dropped.
+                            node: NodeId(read_id(t.get("node"))),
                             prop: t.get("prop")?.as_str()?.to_string(),
                         })
                     })
@@ -116,7 +117,7 @@ impl Parameter {
             })
             .unwrap_or_default();
         Some(Parameter {
-            id: ParamId(obj.get("id").and_then(Json::as_u64).unwrap_or(0) as u32),
+            id: ParamId(read_id(obj.get("id"))),
             name,
             class,
             default,
@@ -253,6 +254,12 @@ impl WidgetAsset {
         }
     }
 
+    /// The names of the top-level fields of the file that this version doesn't
+    /// know. They are kept.
+    pub fn unknown_fields(&self) -> impl Iterator<Item = &str> {
+        self.extra.keys().map(String::as_str)
+    }
+
     /// The names of this widget's named slots, in tree order.
     pub fn slot_names(&self) -> Vec<String> {
         let mut names = Vec::new();
@@ -307,14 +314,14 @@ impl WidgetAsset {
             );
         }
         obj.insert("next_node_id".into(), json!(self.next_node_id));
-        if !self.parameters.is_empty() {
+        // These two are kept once there was one, so its id is not given out again.
+        if self.next_param_id > 1 {
             obj.insert("next_param_id".into(), json!(self.next_param_id));
         }
         obj.insert("root".into(), self.root.to_json());
         if !self.animations.is_empty() {
             obj.insert("animations".into(), json!(self.animations));
         }
-        // Kept once there was one, so its id is not given out again.
         if self.next_animation_id > 1 {
             obj.insert("next_animation_id".into(), json!(self.next_animation_id));
         }
@@ -495,12 +502,9 @@ impl Asset for WidgetAsset {
             parameters,
             animations,
             root,
-            next_node_id: obj.get("next_node_id").and_then(Json::as_u64).unwrap_or(0) as u32,
-            next_param_id: obj.get("next_param_id").and_then(Json::as_u64).unwrap_or(0) as u32,
-            next_animation_id: obj
-                .get("next_animation_id")
-                .and_then(Json::as_u64)
-                .unwrap_or(0) as u32,
+            next_node_id: read_id(obj.get("next_node_id")),
+            next_param_id: read_id(obj.get("next_param_id")),
+            next_animation_id: read_id(obj.get("next_animation_id")),
             needs_stamp,
             extra: obj
                 .iter()
@@ -585,11 +589,12 @@ impl WidgetAsset {
         }
 
         // Unique, non-zero animation ids.
-        let top = self.animations.iter().map(|a| a.id.0).max().unwrap_or(0);
+        let ids = self.animations.iter().map(|a| a.id.0);
+        let top = ids.filter(|id| *id <= MAX_ID).max().unwrap_or(0);
         self.next_animation_id = self.next_animation_id.max(top + 1);
         let mut seen_animations = HashSet::from([0]);
         for a in &mut self.animations {
-            if !seen_animations.insert(a.id.0) {
+            if a.id.0 > MAX_ID || !seen_animations.insert(a.id.0) {
                 a.id = AnimationId(self.next_animation_id);
                 self.next_animation_id += 1;
                 notes.push(format!(
@@ -684,6 +689,42 @@ mod tests {
         );
         let fresh = widget.alloc_id();
         assert!(!ids.contains(&fresh));
+    }
+
+    #[test]
+    fn ids_beyond_the_limit_are_given_anew_and_nothing_overflows() {
+        for id in [json!(u32::MAX), json!(4_294_967_297_u64)] {
+            let text = json!({
+                "next_node_id": id, "next_param_id": id, "next_animation_id": id,
+                "root": { "id": id, "name": "Root", "kind": "canvas" },
+                "parameters": [ { "id": id, "name": "P", "type": "text",
+                    "targets": [ { "node": id, "prop": "text" } ] } ],
+            });
+            let (mut widget, _) = WidgetAsset::parse(&text.to_string()).unwrap();
+            assert!(widget.root.id.0 <= 2);
+            assert_eq!(widget.parameters[0].id, ParamId(1));
+            assert!(widget.parameters[0].targets.is_empty());
+            assert!(widget.alloc_id().0 <= 3);
+            assert_eq!(widget.alloc_animation_id(), 1);
+        }
+        let mut animated = WidgetAsset::new();
+        animated.add_animation("Show");
+        let mut text = animated.to_json();
+        text["animations"][0]["id"] = json!(u32::MAX);
+        text["animations"][0]["next_id"] = json!(u32::MAX);
+        text["animations"][0]["markers"] = json!([{ "id": u32::MAX, "t": 0, "name": "M" }]);
+        let (widget, _) = WidgetAsset::parse(&text.to_string()).unwrap();
+        assert!(widget.animations[0].id.0 <= 2);
+        assert_eq!(widget.animations[0].markers[0].id, 1);
+    }
+
+    #[test]
+    fn the_id_of_the_last_parameter_is_not_given_out_again() {
+        let mut widget = WidgetAsset::new();
+        let old = widget.add_parameter("Title", ValueClass::Text);
+        widget.parameters.clear();
+        let (mut back, _) = WidgetAsset::parse(&widget.to_text()).unwrap();
+        assert_ne!(back.add_parameter("Other", ValueClass::Text), old);
     }
 
     #[test]

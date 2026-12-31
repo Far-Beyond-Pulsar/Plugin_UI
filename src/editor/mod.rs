@@ -7,6 +7,7 @@
 //! [`common::document::Document`], so every edit is undoable and every panel
 //! stays in step.
 
+pub mod asset_format;
 pub mod canvas;
 pub mod commands;
 pub mod common;
@@ -95,6 +96,7 @@ impl WidgetEditor {
             if let Some(undo) = undo {
                 doc.adopt_undo(undo);
             }
+            plugin_editor_api::track_asset(cx);
             doc
         });
         doc.update(cx, |d, cx| d.share(window, cx));

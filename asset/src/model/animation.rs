@@ -13,7 +13,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use super::geom::{json_array2, json_array4, num, Color};
-use super::id::{NodeId, ParamId};
+use super::id::{NodeId, ParamId, MAX_ID};
 use super::node::Node;
 use super::schema::{PropDef, PropType, SlotKind, ValueClass};
 use super::widget::WidgetAsset;
@@ -253,11 +253,13 @@ impl Animation {
         let ids = |a: &Self| {
             let keys = a.tracks.iter().flat_map(|t| t.keys.iter().map(|k| k.id));
             let rest = a.tracks.iter().map(|t| t.id);
-            keys.chain(rest).chain(a.markers.iter().map(|m| m.id)).max()
+            let all = keys.chain(rest).chain(a.markers.iter().map(|m| m.id));
+            all.filter(|id| *id <= MAX_ID).max()
         };
-        let mut next = self.next_id.max(ids(self).unwrap_or(0) + 1);
+        let counted = Some(self.next_id).filter(|id| *id <= MAX_ID);
+        let mut next = counted.unwrap_or(0).max(ids(self).unwrap_or(0) + 1);
         let mut own = |id: &mut u32| {
-            if !seen.insert(*id) {
+            if *id > MAX_ID || !seen.insert(*id) {
                 *id = next;
                 seen.insert(next);
                 next += 1;

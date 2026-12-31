@@ -393,10 +393,7 @@ impl Node {
                 (Kind::Unknown, Some(kind_key.to_string()))
             }
         };
-        let id = obj
-            .get("id")
-            .and_then(Json::as_u64)
-            .map_or(NodeId(0), |n| NodeId(n as u32));
+        let id = NodeId(super::id::read_id(obj.get("id")));
         let mut node = Node::new(id, name, kind);
         node.unknown_kind = unknown_kind;
 

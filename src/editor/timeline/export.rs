@@ -159,7 +159,7 @@ impl ExportDialog {
                         return true;
                     }
                     this.saving = false;
-                    let started = this.ctx.export(id, &settings, &picked, true, cx);
+                    let started = this.ctx.export(Some(id), &settings, &picked, true, cx);
                     match started {
                         Ok(made) => {
                             (this.made, this.error) = (Some(made), None);

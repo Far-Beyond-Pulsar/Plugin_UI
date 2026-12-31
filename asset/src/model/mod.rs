@@ -16,7 +16,7 @@ pub mod widget;
 
 pub use animation::{Animation, AnimationClock, AnimationId, PlayMode, TrackTarget};
 pub use geom::{Affine, Color, Insets, Rect, Vec2};
-pub use id::{AssetPath, NodeId, ParamId, WidgetId};
+pub use id::{AssetPath, NodeId, ParamId, WidgetId, MAX_ID};
 pub use node::{Arg, Instance, Node, Props};
 use pulsar_findings::Message;
 pub use schema::{Kind, SlotKind, ValueClass};

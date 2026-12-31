@@ -330,8 +330,9 @@ impl Affine {
 
 // ── JSON helpers ───────────────────────────────────────────────────────────
 
+/// `None` as well for a number too large for an `f32`.
 pub fn json_f32(v: &Json) -> Option<f32> {
-    v.as_f64().filter(|n| n.is_finite()).map(|n| n as f32)
+    v.as_f64().map(|n| n as f32).filter(|n| n.is_finite())
 }
 
 pub fn json_array4(v: &Json) -> Option<[f32; 4]> {
@@ -364,6 +365,14 @@ pub fn num(v: f32) -> Json {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_number_too_large_for_an_f32_is_none() {
+        let large = serde_json::json!(1e40);
+        assert_eq!(json_f32(&large), None);
+        assert_eq!(json_array2(&serde_json::json!([0, large])), None);
+        assert_eq!(json_f32(&serde_json::json!(1e30)), Some(1e30));
+    }
 
     #[test]
     fn colors_round_trip_through_hex() {

@@ -1,5 +1,5 @@
-//! An animation of a widget as a movie: what `--render-movie` plays for a job
-//! that names [`DRIVER_ID`].
+//! A widget as a movie, playing an animation or at rest: what `--render-movie`
+//! plays for a job that names [`DRIVER_ID`].
 //!
 //! The level is the plugin's own stage ([`STAGE_LEVEL`]): a widget, a camera
 //! and a pipeline that draws the screen's widgets and nothing else, so the
@@ -39,8 +39,8 @@ pub(crate) const STAGE: &[EmbeddedFile] = &[
 struct Input {
     /// The `.widget` file, project-relative.
     widget: String,
-    /// The animation: its name, or `#<id>`.
-    animation: String,
+    /// The animation: its name, or `#<id>`. Without one the widget is at rest.
+    animation: Option<String>,
 }
 
 pub struct WidgetDriver {
@@ -73,7 +73,9 @@ fn place(animation: &Animation, time: f64) -> f64 {
 impl WidgetDriver {
     pub fn create(input: &serde_json::Value) -> Result<Box<dyn MovieDriver>, String> {
         let input: Input = serde_json::from_value(input.clone()).map_err(|e| {
-            format!("`{DRIVER_ID}` needs driver_input.widget and driver_input.animation: {e}")
+            format!(
+                "`{DRIVER_ID}` needs driver_input.widget, and takes driver_input.animation: {e}"
+            )
         })?;
         Ok(Box::new(Self {
             input,
@@ -100,16 +102,20 @@ impl MovieDriver for WidgetDriver {
             widget: path,
             animation: wanted,
         } = &self.input;
-        let played = widget
-            .animation_ref(wanted)
-            .ok_or_else(|| format!("{path} has no animation `{wanted}`"))?;
+        let played = match wanted {
+            Some(wanted) => {
+                let found = widget.animation_ref(wanted);
+                Some(found.ok_or_else(|| format!("{path} has no animation `{wanted}`"))?)
+            }
+            None => None,
+        };
         self.others = widget
             .animations
             .iter()
-            .filter(|a| a.autoplay && a.id != played.id)
+            .filter(|a| a.autoplay && played.is_none_or(|played| a.id != played.id))
             .map(|a| format!("#{}", a.id.0))
             .collect();
-        self.played = Some(played.clone());
+        self.played = played.cloned();
         let entity = world
             .query::<&WidgetComponent>()
             .map(|(entity, _)| entity)
@@ -124,18 +130,22 @@ impl MovieDriver for WidgetDriver {
     }
 
     fn length(&self) -> f64 {
-        self.played.as_ref().map_or(0.0, length)
+        match (&self.input.animation, &self.played) {
+            // At rest every moment is alike; a job has to have one to draw.
+            (None, _) => 1.0,
+            (Some(_), played) => played.as_ref().map_or(0.0, length),
+        }
     }
 
     fn pose(&mut self, world: &mut World, time: f64) -> Result<Pose, String> {
-        let (Some(entity), Some(played)) = (self.entity, &self.played) else {
-            return Err("the widget was not prepared".into());
-        };
+        let entity = self.entity.ok_or("the widget was not prepared")?;
         for other in &self.others {
             WidgetComponent::stop_animation(world, entity, other.clone())?;
         }
-        let name = format!("#{}", played.id.0);
-        WidgetComponent::seek_animation(world, entity, name, place(played, time))?;
+        if let Some(played) = &self.played {
+            let name = format!("#{}", played.id.0);
+            WidgetComponent::seek_animation(world, entity, name, place(played, time))?;
+        }
         Ok(Pose::default())
     }
 }
@@ -145,13 +155,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_input_names_a_widget_and_an_animation() {
+    fn the_input_names_a_widget_and_may_name_an_animation() {
         let create = |input| WidgetDriver::create(&input).is_ok();
         assert!(create(
             serde_json::json!({"widget": "a.widget", "animation": "Show"})
         ));
-        assert!(!create(serde_json::json!({"widget": "a.widget"})));
+        assert!(create(serde_json::json!({"widget": "a.widget"})));
+        assert!(!create(serde_json::json!({"animation": "Show"})));
         assert!(!create(serde_json::Value::Null));
+    }
+
+    #[test]
+    fn a_widget_at_rest_has_a_moment_to_draw() {
+        let input = serde_json::json!({"widget": "a.widget", "animation": null});
+        assert!(WidgetDriver::create(&input).unwrap().length() > 0.0);
     }
 
     #[test]

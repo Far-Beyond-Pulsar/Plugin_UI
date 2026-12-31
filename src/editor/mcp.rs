@@ -1,21 +1,24 @@
-//! The widget editor as MCP tools, `widget_*`: a widget's animations made,
-//! read and exported by an assistant.
+//! The widget editor as MCP tools, `widget_*`: a widget's nodes and animations
+//! made, read and drawn by an assistant.
 //!
 //! A tool acts on an open [`WidgetEditor`] through the operations its panels
 //! use, so a change is one step of the same undo history and is shown at once.
 //! No tool edits a file behind an open editor's back.
 
+mod nodes;
 mod steps;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Entity, Global, WeakEntity};
+use plugin_editor_api::live_call::{self, NoReply};
 use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value as Json};
 
+use super::asset_format;
 use super::commands::Ctx;
 use super::common::document::Status as SaveStatus;
 use super::export::{Format, Settings, EXPORTS, MAX_SIDE};
@@ -108,11 +111,23 @@ fn parse<T: DeserializeOwned>(arguments: &str) -> Result<T, String> {
     serde_json::from_str(arguments).map_err(|e| format!("the arguments do not fit: {e}"))
 }
 
-/// Do `work` on the UI thread.
+/// Do `work` on the UI thread. When it does not get to it in time the work is
+/// withdrawn, so that a caller who tries again does not do it twice.
 fn on_ui<R: Send + 'static>(
     work: impl FnOnce(&mut App) -> Result<R, String> + Send + 'static,
 ) -> Result<R, String> {
-    ui_common::ui_call::call(UI_WAIT, work).and_then(|done| done)
+    let (request, reply) = live_call::call();
+    let asked = ui_common::ui_call::call(UI_WAIT, move |cx| {
+        if let Some(reply) = request.take() {
+            reply.send(work(cx));
+        }
+    });
+    // It has been waited for already.
+    let reply = reply.wait_until(Instant::now());
+    reply.map_err(|none| match (none, asked) {
+        (NoReply::Closed, Err(why)) => why,
+        (none, _) => none.explain("The widget editor"),
+    })?
 }
 
 fn answer(done: Result<Json, String>) -> ToolResult {
@@ -144,7 +159,13 @@ fn inspect(args: &Inspect, cx: &mut App) -> Result<Json, String> {
     let ctx = pick(args.widget.as_deref(), cx)?;
     let widget = ctx.widget(cx);
     if let Some(node) = args.node {
-        return steps::animatable(widget, NodeId(node));
+        let mut told = steps::animatable(widget, NodeId(node))?;
+        let mut stored = widget.node(NodeId(node)).map(Node::to_json);
+        if let Some(stored) = stored.as_mut().and_then(Json::as_object_mut) {
+            stored.remove("children");
+        }
+        told["stored"] = json!(stored);
+        return Ok(told);
     }
     if let Some(wanted) = &args.animation {
         let animation = animation(&ctx, Some(wanted), cx)?;
@@ -161,6 +182,36 @@ fn inspect(args: &Inspect, cx: &mut App) -> Result<Json, String> {
         "nodes": tree(&widget.root),
         "params": parameters.collect::<Vec<_>>(),
         "animations": widget.animations.iter().map(steps::summary).collect::<Vec<_>>(),
+    }))
+}
+
+/// Put `edited` in place of the open widget, as one undo step; whether it is
+/// another.
+fn put(ctx: &Ctx, label: &'static str, edited: WidgetAsset, cx: &mut App) -> bool {
+    ctx.doc.update(cx, |doc, cx| doc.replace(label, edited, cx))
+}
+
+// ── widget_edit ─────────────────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NodeEdit {
+    widget: Option<String>,
+    steps: Vec<nodes::Step>,
+}
+
+fn edit_nodes(args: &NodeEdit, cx: &mut App) -> Result<Json, String> {
+    let ctx = pick(args.widget.as_deref(), cx)?;
+    let mut edited: WidgetAsset = ctx.widget(cx).clone();
+    let added = nodes::run(&mut edited, &ctx.library_now(cx), &args.steps)?;
+    let changed = put(&ctx, "UiEditor.Edit.ChangeLayout", edited, cx);
+    let widget = ctx.widget(cx);
+    // A later step may have removed one.
+    let added = added.into_iter().filter_map(|id| widget.node(id)).map(tree);
+    Ok(json!({
+        "changed": changed,
+        "added": added.collect::<Vec<_>>(),
+        "problems": asset_format::told(&asset_format::problems(widget, &ctx.library_now(cx))),
     }))
 }
 
@@ -182,12 +233,7 @@ fn edit(args: &Edit, cx: &mut App) -> Result<Json, String> {
     };
     let mut edited: WidgetAsset = ctx.widget(cx).clone();
     let left = steps::run(&mut edited, on, &args.steps)?;
-    let changed = edited != *ctx.widget(cx);
-    ctx.doc.update(cx, |doc, cx| {
-        doc.edit("UiEditor.Edit.AnimationSetting", None, cx, |widget| {
-            *widget = edited;
-        })
-    });
+    let changed = put(&ctx, "UiEditor.Edit.AnimationSetting", edited, cx);
     let widget = ctx.widget(cx);
     let left = left.and_then(|id| widget.animation(id));
     Ok(json!({
@@ -242,6 +288,7 @@ struct Export {
     action: Action,
     widget: Option<String>,
     animation: Option<String>,
+    at_rest: bool,
     path: Option<PathBuf>,
     format: Option<Format>,
     width: Option<u32>,
@@ -255,9 +302,29 @@ struct Export {
 }
 
 impl Export {
-    fn settings(&self, widget: &WidgetAsset, animation: &Animation) -> Result<Settings, String> {
-        let mut settings = Settings::new(widget, animation);
+    /// Whether to draw the widget as it is without an animation: that was asked
+    /// for, or it has none.
+    fn is_at_rest(&self, widget: &WidgetAsset) -> Result<bool, String> {
+        if self.at_rest && self.animation.is_some() {
+            return Err("pass `animation` or `at_rest`, not both".into());
+        }
+        Ok(self.at_rest || (self.animation.is_none() && widget.animations.is_empty()))
+    }
+
+    /// `animation` is `None` for the widget at rest.
+    fn settings(
+        &self,
+        widget: &WidgetAsset,
+        animation: Option<&Animation>,
+    ) -> Result<Settings, String> {
+        let mut settings = match animation {
+            Some(animation) => Settings::new(widget, animation),
+            None => Settings::at_rest(widget),
+        };
         settings.format = self.format.unwrap_or(settings.format);
+        if animation.is_none() && settings.format != Format::Still {
+            return Err("a widget without an animation is drawn as a still only".into());
+        }
         settings.width = self.width.unwrap_or(settings.width);
         settings.height = self.height.unwrap_or(settings.height);
         settings.fps = self.fps.unwrap_or(settings.fps);
@@ -346,9 +413,13 @@ fn start_export(args: Export) -> Result<ToolResult, String> {
     let still = args.format.unwrap_or(Format::Still) == Format::Still;
     let made = on_ui(move |cx| {
         let ctx = pick(args.widget.as_deref(), cx)?;
-        let animation = animation(&ctx, args.animation.as_deref(), cx)?;
-        let id: AnimationId = animation.id;
-        let settings = args.settings(ctx.widget(cx), animation)?;
+        let widget = ctx.widget(cx);
+        let animation = match args.is_at_rest(widget)? {
+            true => None,
+            false => Some(animation(&ctx, args.animation.as_deref(), cx)?),
+        };
+        let id: Option<AnimationId> = animation.map(|animation| animation.id);
+        let settings = args.settings(widget, animation)?;
         let picked = ctx.lib.read(cx).root().join(&picked);
         ctx.export(id, &settings, &picked, args.overwrite, cx)
     })?;
@@ -415,13 +486,25 @@ pub fn tools(origin: &'static str) -> Vec<McpToolRegistration> {
             origin,
             name: "widget_inspect",
             title: "Inspect a widget",
-            description: "Read the widget open in the widget editor (open its file with editor_open_file): its tree of nodes with their ids, its parameters and its animations. With `node`, what of that node can be animated, with the value at rest. With `animation`, all tracks, keys and markers of it.",
+            description: "Read the widget open in the widget editor (open its file with editor_open_file): its tree of nodes with their ids, its parameters and its animations. With `node`, that node as it is stored (`stored`: what differs from the defaults) and what of it can be animated, with the value at rest. With `animation`, all tracks, keys and markers of it.",
             input_schema: schema!(
                 "",
                 r#""node":{"type":"integer","description":"A node's id."},"animation":{"type":"string","description":"An animation's name or #id."}"#
             ),
             annotations: Annotations::READ_ONLY,
             call: on_widget!(Inspect, inspect),
+        },
+        McpToolRegistration {
+            origin,
+            name: "widget_edit",
+            title: "Change a widget's nodes",
+            description: "Add, remove, move and change nodes of the open widget. All `steps` are one undo step, and when one cannot be done nothing changes. Each step is an object with one of these fields: add {parent, index, node: {kind, name, props, slot, children, widget, overrides, for_slot}}; remove {node}, with all under it; move {node, parent, index}; set {node, name, props, slot, overrides, for_slot}. `node` and `parent` are an id or a name that only one node has, also of a node that an earlier step added; the parent is the root when add leaves it out, and stays when move does. `index` is the node's place among the children afterwards, the end when left out. asset_describe_type with widget lists the kinds, their props and the slot props that each parent gives its children. What set leaves out stays, and null puts a value back to its default. A button that is added without children gets a text as its label. On a canvas a new node without slot.offsets is put near the top left corner at a usual size. For kind widget, `widget` is another widget of the project (path, name or id), `overrides` has values for its parameters by name, and each child names the slot it fills in `for_slot`. The answer has the added nodes with their ids and the widget's problems. Nothing is saved. To see it, call widget_animation_export with at_rest.",
+            input_schema: schema!(
+                r#""steps""#,
+                r#""steps":{"type":"array","minItems":1,"items":{"type":"object","minProperties":1,"maxProperties":1}}"#
+            ),
+            annotations: Annotations::DESTRUCTIVE,
+            call: on_widget!(NodeEdit, edit_nodes),
         },
         McpToolRegistration {
             origin,
@@ -450,11 +533,11 @@ pub fn tools(origin: &'static str) -> Vec<McpToolRegistration> {
         McpToolRegistration {
             origin,
             name: "widget_animation_export",
-            title: "Export a widget animation",
-            description: "Draw an animation with the game's renderer into a file: format still (a PNG of the moment `from`, which also comes back as an image), frames (a folder of PNG files), webm (may be transparent) or mp4. Saves the widget first if it has changes. The background is transparent unless `background` is given; an mp4 is black then. start waits up to `wait_seconds` and returns the path and the status; status follows a longer export, cancel stops it and leaves no files. Videos need ffmpeg on the PATH.",
+            title: "Draw a widget or its animation",
+            description: "Draw a widget with the game's renderer into a file: with `at_rest`, or when it has no animations, one picture (a PNG, which also comes back as an image) of the widget as it is without any; otherwise an animation, in the format still (a PNG of the moment `from`, which also comes back as an image), frames (a folder of PNG files), webm (may be transparent) or mp4. Saves the widget first if it has changes. The background is transparent unless `background` is given; an mp4 is black then. start waits up to `wait_seconds` and returns the path and the status; status follows a longer export, cancel stops it and leaves no files. Videos need ffmpeg on the PATH.",
             input_schema: schema!(
                 "",
-                r##""action":{"type":"string","enum":["start","status","cancel"],"description":"start when left out."},"animation":{"type":"string","description":"Name or #id; the one open in the Timeline when left out."},"path":{"type":"string","description":"The file, or the folder for frames: absolute or project-relative. Required for start."},"format":{"type":"string","enum":["still","frames","webm","mp4"],"description":"still when left out."},"width":{"type":"integer","description":"The design size when left out."},"height":{"type":"integer"},"fps":{"type":"integer","description":"The animation's when left out."},"from":{"type":"number","description":"Seconds; 0 when left out."},"to":{"type":"number","description":"Seconds; the end when left out."},"background":{"type":"string","description":"#rrggbb."},"overwrite":{"type":"boolean","description":"Replace the file at `path`. A folder with files in it is never written to."},"wait_seconds":{"type":"integer","description":"60 when left out, at most 600."}"##
+                r##""action":{"type":"string","enum":["start","status","cancel"],"description":"start when left out."},"animation":{"type":"string","description":"Name or #id; the one open in the Timeline when left out."},"at_rest":{"type":"boolean","description":"Draw the widget without any animation, as a still."},"path":{"type":"string","description":"The file, or the folder for frames: absolute or project-relative. Required for start."},"format":{"type":"string","enum":["still","frames","webm","mp4"],"description":"still when left out."},"width":{"type":"integer","description":"The design size when left out."},"height":{"type":"integer"},"fps":{"type":"integer","description":"The animation's when left out."},"from":{"type":"number","description":"Seconds; 0 when left out."},"to":{"type":"number","description":"Seconds; the end when left out."},"background":{"type":"string","description":"#rrggbb."},"overwrite":{"type":"boolean","description":"Replace the file at `path`. A folder with files in it is never written to."},"wait_seconds":{"type":"integer","description":"60 when left out, at most 600."}"##
             ),
             annotations: Annotations::DESTRUCTIVE,
             call: export,
@@ -484,7 +567,7 @@ mod tests {
         let animation = widget.animation(id).unwrap().clone();
         let settings = |json: &str| {
             let args: Export = parse(json).unwrap();
-            args.settings(&widget, &animation)
+            args.settings(&widget, Some(&animation))
         };
         let still = settings("{}").unwrap();
         assert!(still.transparent && still.format == Format::Still);
@@ -495,5 +578,68 @@ mod tests {
         assert!(settings(r#"{"format":"webm","from":0.5,"to":0.5}"#).is_err());
         assert!(settings(r#"{"from":1.5}"#).is_err(), "past the end");
         assert!(settings(r#"{"width":0}"#).is_err());
+    }
+
+    #[test]
+    fn a_widget_without_an_animation_is_drawn_at_rest() {
+        let mut widget = WidgetAsset::new();
+        let args = |json: &str| parse::<Export>(json).unwrap();
+        assert_eq!(args("{}").is_at_rest(&widget), Ok(true));
+        let named = args(r#"{"animation":"Show"}"#);
+        assert_eq!(named.is_at_rest(&widget), Ok(false), "it is told apart");
+        widget.add_animation("Show");
+        assert_eq!(args("{}").is_at_rest(&widget), Ok(false));
+        assert_eq!(args(r#"{"at_rest":true}"#).is_at_rest(&widget), Ok(true));
+        let both = args(r#"{"at_rest":true,"animation":"Show"}"#);
+        assert!(both.is_at_rest(&widget).is_err());
+        let still = args(r#"{"width":640}"#).settings(&widget, None).unwrap();
+        assert_eq!((still.format, still.width), (Format::Still, 640));
+        let video = args(r#"{"format":"mp4"}"#).settings(&widget, None);
+        assert!(video.is_err());
+    }
+
+    #[gpui::test]
+    fn the_steps_of_a_call_undo_together(cx: &mut gpui::TestAppContext) {
+        cx.update(ui::init);
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("Menu.widget");
+        let text = WidgetAsset::new().to_text();
+        engine_fs::virtual_fs::save_file(&path, text.as_bytes()).unwrap();
+        let (editor, cx) =
+            cx.add_window_view(|window, cx| WidgetEditor::new(path.clone(), None, window, cx));
+        cx.run_until_parked();
+        let doc = editor.read_with(cx, |editor, _| editor.ctx.doc.clone());
+        let before = doc.read_with(cx, |doc, _| doc.asset().root.clone());
+        let shown = doc.read_with(cx, |doc, _| doc.link().revision);
+
+        let menu = |last: &str| {
+            let steps = json!({ "widget": "Menu.widget", "steps": [
+                { "add": { "node": { "kind": "vertical_box", "name": "Menu" } } },
+                { "add": { "parent": "Menu", "node": { "kind": "button", "name": "Play" } } },
+                { "set": { "node": last, "props": { "action": "menu.play" } } },
+            ] });
+            parse::<NodeEdit>(&steps.to_string()).unwrap()
+        };
+        let why = cx.update(|_, cx| edit_nodes(&menu("Nobody"), cx));
+        assert!(why.unwrap_err().starts_with("step 3"));
+        doc.read_with(cx, |doc, _| {
+            assert_eq!(doc.asset().root, before, "none of the steps was done");
+            assert!(!doc.can_undo());
+        });
+
+        let told = cx.update(|_, cx| edit_nodes(&menu("Play"), cx)).unwrap();
+        assert_eq!(told["changed"], true);
+        assert_eq!(told["added"][1]["name"], "Play");
+        let after = doc.read_with(cx, |doc, _| doc.asset().root.clone());
+        assert_eq!(after.children[0].children[0].name, "Play");
+        let now = doc.read_with(cx, |doc, _| doc.link().revision);
+        assert_ne!(now, shown, "a text box being typed in shows it");
+        doc.update(cx, |doc, cx| {
+            doc.undo(cx);
+            assert_eq!(doc.asset().root, before);
+            assert!(!doc.can_undo(), "it was one step");
+            doc.redo(cx);
+            assert_eq!(doc.asset().root, after);
+        });
     }
 }
