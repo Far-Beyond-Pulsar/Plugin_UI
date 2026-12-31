@@ -28,6 +28,9 @@ pub use widget_asset::{arc, display, layout, library, model, parts, path, resolv
 pub use widget_component;
 
 mod event_source;
+/// An animation as the frames of a movie.
+#[cfg(feature = "gpu")]
+pub mod movie;
 /// The plugin's example widgets, served as `examples/` in its folder.
 mod examples;
 #[cfg(feature = "gpu")]
