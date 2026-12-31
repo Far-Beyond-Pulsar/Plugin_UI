@@ -11,7 +11,7 @@ use crate::model::Severity;
 
 use super::commands::Ctx;
 use super::common::chrome::{all_clear, issue_row, panel_header};
-use super::common::panel::dock_panel;
+use ui_asset_editor::panel::dock_panel;
 
 pub struct IssuesPanel {
     ctx: Ctx,

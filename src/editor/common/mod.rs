@@ -1,7 +1,6 @@
 //! What the widget editor is built from: the document (file, history, dirty
-//! state), panel chrome, and the dock layout helpers.
+//! state) and panel chrome. The dock layout is `ui_asset_editor::panel`.
 
 pub mod chrome;
 pub mod document;
-pub mod panel;
 pub mod toolbar;
