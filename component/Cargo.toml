@@ -24,6 +24,7 @@ gpu = [
     "dep:arboard",
     "dep:physics_api",
     "helio_component/gpu",
+    "helio_textures/gpu",
     "pulsar_scenedb/gpu",
     "engine_backend/render",
 ]
@@ -46,6 +47,7 @@ engine_state = { workspace = true }
 # The `project.ui` screen scaling.
 pulsar_settings = { workspace = true }
 helio_component = { workspace = true }
+helio_textures = { workspace = true }
 pulsar_events = { workspace = true }
 # What is solid between the camera and a world widget.
 physics_api = { workspace = true, optional = true }

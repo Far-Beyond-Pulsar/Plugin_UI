@@ -49,17 +49,17 @@ pub fn image_slot(
 ) -> Option<Image> {
     // A live texture (`live:<name>`) is not loaded: something renders it, into
     // a slot of the scene's table.
-    if let Some(name) = helio_component::live_textures::name_of(path) {
-        let live = helio_component::live_textures::request(mirror?, name)?;
+    if let Some(name) = helio_textures::live_textures::name_of(path) {
+        let live = helio_textures::live_textures::request(mirror?, name)?;
         return Some(Image {
             slot: live.handle,
             size: Vec2::new(live.size[0] as f32, live.size[1] as f32),
         });
     }
     let bound = images.images.get(path)?;
-    let loaded = bound.image_for(helio_component::texture_assets::texture_asset_id_of(path))?;
+    let loaded = bound.image_for(helio_textures::texture_assets::texture_asset_id_of(path))?;
     let slot = mirror.map_or(NO_TEXTURE, |mirror| {
-        helio_component::texture_assets::texture_slot(bound, path, images.options, mirror, "widget")
+        helio_textures::texture_assets::texture_slot(bound, path, images.options, mirror, "widget")
     });
     Some(Image {
         slot,
@@ -191,7 +191,7 @@ impl RenderHostPart for UiHostPart {
             }
         }
         // A live picture that changed size is fitted again.
-        let live_revision = helio_component::live_textures::revision();
+        let live_revision = helio_textures::live_textures::revision();
         if std::mem::replace(&mut self.live_revision, live_revision) != live_revision {
             widgets.repaint_images();
         }

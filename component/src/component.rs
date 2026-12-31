@@ -158,11 +158,11 @@ impl std::fmt::Debug for BoundWidget {
 #[derive(Clone, Debug, Default)]
 pub struct BoundImages {
     /// By the path the widget or a parameter names.
-    pub images: BTreeMap<String, helio_component::texture_assets::BoundTexture>,
+    pub images: BTreeMap<String, helio_textures::texture_assets::BoundTexture>,
     /// Moves when an image is bound.
     pub version: u64,
     /// How the widget wants them held (its component's choice).
-    pub options: helio_component::texture_options::TextureOptions,
+    pub options: helio_textures::texture_options::TextureOptions,
 }
 
 #[engine_class(category = "UI", clone, debug, serialize, deserialize)]
@@ -173,7 +173,7 @@ pub struct BoundImages {
 #[serde(default)]
 pub struct WidgetComponent {
     /// Hold the image compressed in video memory (see
-    /// `helio_component::texture_options`).
+    /// `helio_textures::texture_options`).
     #[property(category = "World")]
     pub texture_compressed: bool,
     /// The largest side, in texels, the GPU holds the image at; 0 for no
@@ -291,7 +291,7 @@ pub const TEXTURE_SETTINGS_OWNER: &str = "widget_textures";
 
 /// Registers [`TEXTURE_SETTINGS_OWNER`] (the plugin root submits it).
 pub fn register_texture_settings(cfg: &'static engine_state::settings::ConfigManager) {
-    helio_component::texture_options::register_settings(
+    helio_textures::texture_options::register_settings(
         cfg,
         TEXTURE_SETTINGS_OWNER,
         "Widget Textures",
@@ -304,7 +304,7 @@ pub fn register_texture_settings(cfg: &'static engine_state::settings::ConfigMan
 pub fn seed_new(value: &mut dyn std::any::Any) {
     if let Some(component) = value.downcast_mut::<WidgetComponent>() {
         let options =
-            helio_component::texture_options::TextureOptions::from_project(TEXTURE_SETTINGS_OWNER);
+            helio_textures::texture_options::TextureOptions::from_project(TEXTURE_SETTINGS_OWNER);
         component.texture_compressed = options.compressed;
         component.texture_max_size = options.max_size as i32;
     }
@@ -312,8 +312,8 @@ pub fn seed_new(value: &mut dyn std::any::Any) {
 
 impl WidgetComponent {
     /// How this component wants its images held.
-    pub fn texture_options(&self) -> helio_component::texture_options::TextureOptions {
-        helio_component::texture_options::TextureOptions::new(
+    pub fn texture_options(&self) -> helio_textures::texture_options::TextureOptions {
+        helio_textures::texture_options::TextureOptions::new(
             self.texture_compressed,
             self.texture_max_size,
         )
@@ -951,7 +951,7 @@ fn collect_widget_handles(
     let component = unsafe { &*(value as *const WidgetComponent) };
     out.push(widget_asset_id(&component.widget_asset).handle());
     for path in image_paths(component) {
-        helio_component::texture_assets::collect_texture(&path, out);
+        helio_textures::texture_assets::collect_texture(&path, out);
     }
 }
 
@@ -995,11 +995,11 @@ fn bind_widget(component: &mut WidgetComponent, view: &AssetView) {
 #[cfg(feature = "gpu")]
 fn bind_image(component: &mut WidgetComponent, view: &AssetView) {
     for path in image_paths(component) {
-        if helio_component::texture_assets::texture_asset_id_of(&path) != view.id {
+        if helio_textures::texture_assets::texture_asset_id_of(&path) != view.id {
             continue;
         }
         let mut bound = component.images.images.remove(&path).unwrap_or_default();
-        helio_component::texture_assets::bind_texture(&mut bound, &path, view, "widget");
+        helio_textures::texture_assets::bind_texture(&mut bound, &path, view, "widget");
         component.images.images.insert(path, bound);
         component.images.version += 1;
     }
@@ -1010,7 +1010,7 @@ pub(crate) fn register_bindings() {
     pulsar_scenedb::register_binding::<WidgetComponent>(WIDGET_ASSET_KIND, bind_widget);
     #[cfg(feature = "gpu")]
     pulsar_scenedb::register_binding::<WidgetComponent>(
-        helio_component::texture_assets::TEXTURE_ASSET_KIND,
+        helio_textures::texture_assets::TEXTURE_ASSET_KIND,
         bind_image,
     );
 }
