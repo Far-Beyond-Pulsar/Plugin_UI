@@ -535,6 +535,7 @@ impl<A: Asset> Document<A> {
                     // shown.
                     self.remote_dirty = true;
                 }
+                SaveBus::announce(cx);
             }
             Err(error) => self.status = Some(Status::SaveFailed(error)),
         }
