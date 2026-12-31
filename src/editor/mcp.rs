@@ -364,7 +364,7 @@ fn start_export(args: Export) -> Result<ToolResult, String> {
     told["path"] = json!(made);
     let mut result = ToolResult::json(&told);
     if still && !status.running && !status.cancelled {
-        let size = std::fs::metadata(&made).map_or(u64::MAX, |file| file.len());
+        let size = engine_fs::virtual_fs::metadata(&made).map_or(u64::MAX, |file| file.size);
         if size <= MAX_IMAGE {
             let bytes = engine_fs::virtual_fs::read_file(&made)
                 .map_err(|e| format!("cannot read {}: {e}", made.display()))?;
