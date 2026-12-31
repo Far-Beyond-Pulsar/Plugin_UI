@@ -39,9 +39,11 @@ pub mod interaction;
 mod language;
 #[cfg(feature = "gpu")]
 pub mod loading;
+#[cfg(feature = "gpu")]
 pub mod navigation;
 #[cfg(feature = "gpu")]
 pub mod paint;
+#[cfg(feature = "gpu")]
 mod path;
 pub mod report;
 #[cfg(feature = "gpu")]
@@ -49,6 +51,7 @@ pub mod runtime;
 pub mod scaling;
 #[cfg(feature = "gpu")]
 pub mod subtitle;
+#[cfg(feature = "gpu")]
 pub mod touch;
 
 pub use component::{
