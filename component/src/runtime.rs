@@ -952,7 +952,6 @@ impl WidgetScene {
         }
         profiling::profile_scope!("Widgets::build_view");
         let evicted = view.built.is_some_and(|(_, e)| e != epoch);
-        text.atlas().tick();
         let world = size.is_none();
         let scaling = ScreenScaling {
             scale: self.scaling.scale * self.sizes.interface,
@@ -1117,8 +1116,22 @@ impl WidgetScene {
             self.world_view = View::default();
             return None;
         }
-        let screen = self.build_screen(size, drawn, images);
-        let world = self.build_world(images);
+        // One batch of glyph lookups for both layers.
+        let epoch = {
+            let mut atlas = crate::text_system().atlas();
+            atlas.tick();
+            atlas.epoch()
+        };
+        let mut screen = self.build_screen(size, drawn, images);
+        let mut world = self.build_world(images);
+        // Room for new letters was made while painting, which may have cleared
+        // those of a widget that did not change and was not painted. Painting
+        // everything again marks what is used, and nothing used is cleared
+        // within the batch.
+        if crate::text_system().atlas().epoch() != epoch {
+            screen = self.build_screen(size, drawn, images);
+            world = self.build_world(images);
+        }
         let mut published = self.published.remove(&size).unwrap_or_default();
         let at = (self.placement_revision, origin);
         if published.placements_at != Some(at) {

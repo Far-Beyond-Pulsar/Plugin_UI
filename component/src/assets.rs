@@ -14,9 +14,10 @@ use std::sync::Arc;
 use serde_json::{Value as Json, json};
 use widget_asset::controls::ControlDecl;
 use widget_asset::library::Library;
+use widget_asset::model::animation::TrackTarget;
 use widget_asset::model::schema::{Kind, ValueClass};
 use widget_asset::model::validate::WidgetSource;
-use widget_asset::model::{Asset, AssetPath, Node, WidgetAsset, WidgetId};
+use widget_asset::model::{Arg, Asset, AssetPath, Node, NodeId, WidgetAsset, WidgetId};
 
 /// The SceneDB asset kind of widgets.
 pub const WIDGET_ASSET_KIND: &str = "widget";
@@ -35,30 +36,92 @@ pub struct LoadedWidget {
     pub controls: Vec<ControlDecl>,
 }
 
-fn images_of(node: &Node, out: &mut BTreeSet<String>) {
-    node.walk(&mut |n| {
-        if n.kind == Kind::Image {
-            let source = n.view().text("source");
-            if !source.trim().is_empty() {
-                out.insert(source);
+/// Calls `visit` with every value of `widget` that names an image: an Image
+/// node's source, an image parameter's default, what an instance hands an image
+/// parameter of the widget `find` gives for it, and the animation keys of any of
+/// these.
+fn visit_images(
+    widget: &mut WidgetAsset,
+    find: &dyn Fn(&WidgetId) -> Option<Arc<WidgetAsset>>,
+    visit: &mut dyn FnMut(&mut Json),
+) {
+    fn walk(
+        node: &mut Node,
+        find: &dyn Fn(&WidgetId) -> Option<Arc<WidgetAsset>>,
+        image_nodes: &mut Vec<NodeId>,
+        visit: &mut dyn FnMut(&mut Json),
+    ) {
+        if node.kind == Kind::Image {
+            image_nodes.push(node.id);
+            if let Some(source) = node.props.0.get_mut("source") {
+                visit(source);
             }
         }
-    });
+        if let Some(instance) = &mut node.instance
+            && let Some(target) = find(&instance.widget)
+        {
+            for (id, arg) in &mut instance.overrides {
+                if let Arg::Value(value) = arg
+                    && target
+                        .parameter(*id)
+                        .is_some_and(|p| p.class == ValueClass::Image)
+                {
+                    visit(value);
+                }
+            }
+        }
+        for child in &mut node.children {
+            walk(child, find, image_nodes, visit);
+        }
+    }
+    let mut image_nodes = Vec::new();
+    walk(&mut widget.root, find, &mut image_nodes, visit);
+    let mut image_params = Vec::new();
+    for param in &mut widget.parameters {
+        if param.class == ValueClass::Image {
+            image_params.push(param.id);
+            visit(&mut param.default);
+        }
+    }
+    let tracks = widget.animations.iter_mut().flat_map(|a| &mut a.tracks);
+    for track in tracks {
+        let shows_images = match &track.target {
+            TrackTarget::Prop { node, prop } => prop == "source" && image_nodes.contains(node),
+            TrackTarget::Param { param } => image_params.contains(param),
+            TrackTarget::Slot { .. } => false,
+        };
+        if !shows_images {
+            continue;
+        }
+        for key in &mut track.keys {
+            if let pulsar_keyframes::Value::Text(text) = &mut key.value {
+                let mut value = json!(text);
+                visit(&mut value);
+                if let Some(new) = value.as_str() {
+                    new.clone_into(text);
+                }
+            }
+        }
+    }
 }
 
 impl LoadedWidget {
     /// A widget with the instanced widgets `library` holds.
     pub fn new(asset: Arc<WidgetAsset>, library: HashMap<WidgetId, Arc<WidgetAsset>>) -> Self {
         let mut images = BTreeSet::new();
+        let find = |id: &WidgetId| {
+            if *id == asset.id {
+                Some(asset.clone())
+            } else {
+                library.get(id).cloned()
+            }
+        };
         for widget in std::iter::once(&asset).chain(library.values()) {
-            images_of(&widget.root, &mut images);
-            for param in &widget.parameters {
-                if param.class == ValueClass::Image
-                    && let Some(path) = param.default.as_str().filter(|p| !p.trim().is_empty())
-                {
+            visit_images(&mut WidgetAsset::clone(widget), &find, &mut |value| {
+                if let Some(path) = value.as_str().filter(|p| !p.trim().is_empty()) {
                     images.insert(path.to_string());
                 }
-            }
+            });
         }
         let controls = widget_asset::controls::controls(&asset, &library);
         Self {
@@ -83,6 +146,11 @@ fn read_widget(path: &Path) -> Result<(WidgetAsset, Json), String> {
         WidgetAsset::parse(&text).map_err(|error| format!("'{shown}': {error}"))?;
     let raw = serde_json::from_str(&text).unwrap_or(Json::Null);
     Ok((widget, raw))
+}
+
+fn cooked_dependencies(raw: &Json) -> Option<BTreeMap<String, String>> {
+    raw.get(COOKED_DEPENDENCIES)
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
 }
 
 /// The widgets `widget` reaches through instances, from `find`.
@@ -110,14 +178,15 @@ fn closure(
 pub fn load_from(root: &Path, source: &str) -> Result<LoadedWidget, String> {
     let path = helio_component::subsystems::resolve_asset_path(root, source);
     let (widget, raw) = read_widget(&path)?;
-    let cooked: Option<BTreeMap<String, String>> = raw
-        .get(COOKED_DEPENDENCIES)
-        .and_then(|v| serde_json::from_value(v.clone()).ok());
-    let library = match &cooked {
-        Some(paths) => closure(&widget, &mut |id| {
+    let cooked = cooked_dependencies(&raw);
+    let library = match cooked {
+        // Each cooked widget names the files of the ones it instances itself.
+        Some(mut paths) => closure(&widget, &mut |id| {
             let file = paths.get(id.as_str())?;
             let file = helio_component::subsystems::resolve_asset_path(root, file);
-            read_widget(&file).ok().map(|(w, _)| Arc::new(w))
+            let (found, raw) = read_widget(&file).ok()?;
+            paths.extend(cooked_dependencies(&raw).unwrap_or_default());
+            Some(Arc::new(found))
         }),
         None if widget.dependencies().is_empty() => HashMap::new(),
         None => {
@@ -199,7 +268,12 @@ pub fn cook(
     let (mut widget, raw) = read_widget(context.source_path)?;
     let mut dependencies = BTreeSet::new();
 
-    // Images, in node properties and image parameters' defaults.
+    // Instanced widgets are found by id, which also says which of the values
+    // handed to them are images.
+    let scanned = (!widget.dependencies().is_empty()).then(|| Library::scan(root));
+    let find = |id: &WidgetId| scanned.as_ref().and_then(|s| s.widget(id));
+
+    // Images.
     let mut rewrite = |value: &mut Json| {
         let Some(text) = value.as_str().filter(|t| !t.trim().is_empty()) else {
             return;
@@ -220,27 +294,11 @@ pub fn cook(
             }
         }
     };
-    fn walk(node: &mut Node, rewrite: &mut dyn FnMut(&mut Json)) {
-        if node.kind == Kind::Image
-            && let Some(source) = node.props.0.get_mut("source")
-        {
-            rewrite(source);
-        }
-        for child in &mut node.children {
-            walk(child, rewrite);
-        }
-    }
-    walk(&mut widget.root, &mut rewrite);
-    for param in &mut widget.parameters {
-        if param.class == ValueClass::Image {
-            rewrite(&mut param.default);
-        }
-    }
+    visit_images(&mut widget, &find, &mut rewrite);
 
     // The instanced widgets, by id.
     let mut cooked = BTreeMap::new();
-    if !widget.dependencies().is_empty() {
-        let scanned = Library::scan(root);
+    if let Some(scanned) = &scanned {
         for id in widget.dependencies() {
             let Some(path) = scanned.path_of(&id) else {
                 return Err(format!(
