@@ -1,0 +1,202 @@
+{
+  "format": 1,
+  "id": "6f1d2c3a-0a11-4b7e-9c10-00000000a007",
+  "design_size": [
+    1920,
+    1080
+  ],
+  "description": "Example: a pause menu. A Canvas dims the game behind a centred panel of Buttons; Resume takes the focus first, so a controller can use it at once.",
+  "next_node_id": 12,
+  "root": {
+    "id": 1,
+    "name": "Root",
+    "kind": "canvas",
+    "children": [
+      {
+        "id": 2,
+        "name": "Dim",
+        "kind": "border",
+        "comment": "A solid full-screen Border dims the game and takes the presses that miss the panel.",
+        "props": {
+          "background": "#000000a0"
+        },
+        "slot": {
+          "anchor_min": [
+            0,
+            0
+          ],
+          "anchor_max": [
+            1,
+            1
+          ],
+          "offsets": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      {
+        "id": 3,
+        "name": "Panel",
+        "kind": "border",
+        "props": {
+          "background": "#171a22",
+          "corner_radius": [
+            10,
+            10,
+            10,
+            10
+          ]
+        },
+        "slot": {
+          "anchor_min": [
+            0.5,
+            0.5
+          ],
+          "anchor_max": [
+            0.5,
+            0.5
+          ],
+          "alignment": [
+            0.5,
+            0.5
+          ],
+          "offsets": [
+            0,
+            0,
+            420,
+            320
+          ]
+        },
+        "children": [
+          {
+            "id": 4,
+            "name": "List",
+            "kind": "vertical_box",
+            "slot": {
+              "padding": [
+                24,
+                24,
+                24,
+                24
+              ]
+            },
+            "children": [
+              {
+                "id": 5,
+                "name": "Title",
+                "kind": "text",
+                "props": {
+                  "text": "Paused",
+                  "font_size": 32
+                },
+                "slot": {
+                  "h_align": "center",
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    16
+                  ]
+                }
+              },
+              {
+                "id": 6,
+                "name": "ResumeButton",
+                "kind": "button",
+                "props": {
+                  "action": "pause.resume",
+                  "default_focus": true
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    6,
+                    0,
+                    6
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 7,
+                    "name": "ResumeButtonLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Resume"
+                    },
+                    "slot": {
+                      "h_align": "center",
+                      "v_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 8,
+                "name": "SettingsButton",
+                "kind": "button",
+                "props": {
+                  "action": "pause.settings"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    6,
+                    0,
+                    6
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 9,
+                    "name": "SettingsButtonLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Settings"
+                    },
+                    "slot": {
+                      "h_align": "center",
+                      "v_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 10,
+                "name": "MainMenuButton",
+                "kind": "button",
+                "props": {
+                  "action": "pause.main_menu"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    6,
+                    0,
+                    6
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 11,
+                    "name": "MainMenuButtonLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Main menu"
+                    },
+                    "slot": {
+                      "h_align": "center",
+                      "v_align": "center"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -621,6 +621,37 @@ impl WidgetScene {
         }
     }
 
+    /// Let go of what the player was doing to the widget on `entity`, which is
+    /// gone: a widget that takes its place on the same entity must not be
+    /// typed into, clicked or committed by it.
+    fn forget(&mut self, entity: Entity) {
+        let of = |at: &Option<(Entity, NodeKey)>| at.as_ref().is_some_and(|(e, _)| *e == entity);
+        if of(&self.accepting) {
+            self.accepting = None;
+        }
+        if of(&self.uncommitted) {
+            self.uncommitted = None;
+        }
+        if self.field.as_ref().is_some_and(|f| f.widget == entity) {
+            self.field = None;
+        }
+        if self.open.as_ref().is_some_and(|o| o.widget == entity) {
+            self.open = None;
+        }
+        if self.thumb.as_ref().is_some_and(|t| t.widget == entity) {
+            self.thumb = None;
+        }
+        if self
+            .focus_request
+            .as_ref()
+            .is_some_and(|(e, _)| *e == entity)
+        {
+            self.focus_request = None;
+        }
+        self.changed.retain(|(e, _), _| *e != entity);
+        self.focus_offered.retain(|e| *e != entity);
+    }
+
     /// Read the component on `entity` again.
     fn refresh(&mut self, world: &World, entity: Entity) {
         let Some(component) = world.get::<WidgetComponent>(entity) else {
@@ -628,6 +659,7 @@ impl WidgetScene {
                 self.free_slots.push(gone.slot);
                 self.revision += 1;
                 self.placement_revision += 1;
+                self.forget(entity);
             }
             return;
         };

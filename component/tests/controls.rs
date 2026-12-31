@@ -19,7 +19,7 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::{ComponentRuntimeState, GameplayInputSuppressed, SystemContext};
 use serde_json::{Value as Json, json};
 use widget_asset::model::schema::{Kind, ValueClass};
-use widget_asset::model::{Vec2, WidgetAsset};
+use widget_asset::model::{Asset, Vec2, WidgetAsset};
 use widget_component::events::{self, ButtonPhase};
 use widget_component::runtime::{PointerCamera, WidgetRuntime, ensure_runtime};
 use widget_component::{ControlKind, WidgetComponent, WidgetEvent, interaction};
@@ -890,4 +890,129 @@ fn a_menu_closed_altogether_starts_at_its_first_button_again() {
     assert_eq!(game.settle(), "");
     game.show_menu(pause, true);
     assert_eq!(game.settle(), "Resume");
+}
+
+#[test]
+fn a_widget_over_an_open_list_takes_the_click_instead_of_the_list() {
+    let mut game = Game::show("controls/covered.widget", &lists());
+    // A second widget, stacked higher, with a button over the third option.
+    let mut over = WidgetAsset::new();
+    over.design_size = Vec2::new(1280.0, 720.0);
+    let root = over.root.id;
+    add(
+        &mut over,
+        root,
+        Kind::Button,
+        "Over",
+        [100., 150., 200., 30.],
+    );
+    let path = write("controls/over.widget", &over);
+    let top = spawn(&mut game.world, &path, [0.0; 3]);
+    game.world
+        .get_mut::<WidgetComponent>(top)
+        .expect("the component")
+        .z_order = 1;
+    game.tick();
+    game.tick();
+
+    game.click(150.0, 65.0);
+    assert!(game.is_claimed(150.0, option_at(1)));
+    // Over the other widget's button the list is not there: the press closes
+    // it and chooses nothing.
+    game.click(150.0, option_at(2));
+    assert_eq!(game.heard(), []);
+    assert!(!game.is_claimed(150.0, option_at(1)));
+    // With the list closed, the press is the button's.
+    game.click(150.0, option_at(2));
+    let clicked = WidgetComponent::events(&game.world, top);
+    assert!(clicked.iter().any(|e| e.clicked("Over")), "{clicked:?}");
+}
+
+#[test]
+fn a_text_input_the_keys_pass_over_keeps_the_focus_a_click_gave_it() {
+    let mut widget = options();
+    let name = widget
+        .root
+        .children
+        .iter()
+        .find(|node| node.name == "Name")
+        .expect("the field")
+        .id;
+    set(&mut widget, name, "focusable", json!(false));
+    let mut game = Game::show("controls/unfocusable.widget", &widget);
+    game.click(290.0, FIELD);
+    game.tick();
+    game.tick();
+    assert_eq!(game.focused(), "Name");
+    game.type_text("!");
+    assert_eq!(game.heard(), [event("Name changed", json!("Ann!"))]);
+}
+
+#[test]
+fn a_widget_removed_while_typed_into_leaves_nothing_behind() {
+    let mut game = Game::options("controls/removed.widget");
+    game.focus("Name");
+    game.type_text("Bo");
+    game.heard();
+    game.world.remove::<WidgetComponent>(game.entity);
+    game.tick();
+    game.world.insert(
+        game.entity,
+        WidgetComponent {
+            enabled: true,
+            widget_asset: "controls/removed.widget".into(),
+            ..Default::default()
+        },
+    );
+    load(&mut game.world, game.entity);
+    game.tick();
+    game.tick();
+    // The new widget was never clicked: nothing is typed into it or committed.
+    game.type_text("x");
+    game.key("Enter");
+    assert_eq!(game.heard(), []);
+    assert_eq!(game.value("Name", ControlKind::TextInput), json!("Ann"));
+}
+
+/// One of the plugin's example widgets, shown in a game.
+fn example(name: &str, text: &str) -> Game {
+    let (widget, notes) = WidgetAsset::parse(text).expect("an example");
+    assert!(notes.is_empty(), "{notes:?}");
+    Game::show(&format!("controls/{name}"), &widget)
+}
+
+#[test]
+fn the_example_pause_menu_is_used_with_keys_and_a_controller() {
+    let text = include_str!("../../examples_assets/PauseMenu.widget");
+    let mut game = example("pause.widget", text);
+    assert_eq!(game.focused(), "ResumeButton");
+    game.key("Enter");
+    let events = game.events();
+    assert!(
+        events.iter().any(|e| e.clicked("ResumeButton")),
+        "{events:?}"
+    );
+    game.key("ArrowDown");
+    assert_eq!(game.focused(), "SettingsButton");
+    game.pad("Gamepad.DpadDown");
+    assert_eq!(game.focused(), "MainMenuButton");
+}
+
+#[test]
+fn the_example_inventory_is_moved_over_as_a_grid() {
+    let text = include_str!("../../examples_assets/Inventory.widget");
+    let mut game = example("inventory.widget", text);
+    assert_eq!(game.focused(), "Torch");
+    game.key("ArrowRight");
+    assert_eq!(game.focused(), "Rope");
+    game.key("ArrowDown");
+    assert_eq!(game.focused(), "Map");
+    game.key("Enter");
+    let events = game.events();
+    assert!(
+        events
+            .iter()
+            .any(|e| e.clicked("Apple") || e.clicked("Map")),
+        "{events:?}"
+    );
 }
