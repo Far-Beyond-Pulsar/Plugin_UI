@@ -61,7 +61,11 @@ use crate::runtime::{NodeKey, PointerCamera, WidgetScene, ensure_runtime, runtim
 use crate::touch;
 
 mod lists;
+mod memory;
 mod scrolling;
+mod sight;
+
+pub(crate) use memory::FocusMemory;
 
 /// A button or control under the pointer.
 #[derive(Clone, Debug, PartialEq)]
@@ -94,6 +98,21 @@ fn operated_at(scene: &WidgetScene, at: &(Entity, NodeKey)) -> Option<ButtonHit>
     found
 }
 
+/// The ray under `pointer` in frame space (camera-relative): where it starts,
+/// on the near plane, and its unit direction.
+fn pointer_ray(camera: &PointerCamera, output: [u32; 2], pointer: Vec2) -> (Vec3, Vec3) {
+    let ndc_x = pointer.x / output[0].max(1) as f32 * 2.0 - 1.0;
+    let ndc_y = 1.0 - pointer.y / output[1].max(1) as f32 * 2.0;
+    // Reversed depth: 1 is the near plane; a smaller depth is farther.
+    let inverse = camera.view_proj.inverse();
+    let unproject = |z: f32| {
+        let p = inverse * Vec4::new(ndc_x, ndc_y, z, 1.0);
+        p.truncate() / p.w
+    };
+    let near = unproject(1.0);
+    (near, (unproject(0.5) - near).normalize_or_zero())
+}
+
 /// The point of a world widget's plane under the pointer, in widget units,
 /// and its distance along the ray.
 fn plane_point(
@@ -124,16 +143,7 @@ fn plane_point(
     if per_unit <= 0.0 {
         return None;
     }
-    let ndc_x = pointer.x / output[0].max(1) as f32 * 2.0 - 1.0;
-    let ndc_y = 1.0 - pointer.y / output[1].max(1) as f32 * 2.0;
-    // Reversed depth: 1 is the near plane; a smaller depth is farther.
-    let inverse = camera.view_proj.inverse();
-    let unproject = |z: f32| {
-        let p = inverse * Vec4::new(ndc_x, ndc_y, z, 1.0);
-        p.truncate() / p.w
-    };
-    let near = unproject(1.0);
-    let direction = (unproject(0.5) - near).normalize_or_zero();
+    let (near, direction) = pointer_ray(camera, output, pointer);
     let normal = right.cross(down);
     let along = direction.dot(normal);
     if along.abs() < 1e-6 {
@@ -176,7 +186,8 @@ pub fn hit(scene: &WidgetScene, pointer: Vec2) -> Option<ButtonHit> {
 }
 
 /// The innermost solid part of a widget under `pointer`: of the screen widgets
-/// from the top, then of the nearest world widget.
+/// from the top, then of the nearest world widget with nothing solid in front
+/// of it (`sight`).
 fn solid(scene: &WidgetScene, pointer: Vec2) -> Option<(Entity, NodeKey)> {
     let (output, camera) = scene.pointer_view?;
     let part = |tree: &ResolvedNode, local: Vec2| {
@@ -206,7 +217,9 @@ fn solid(scene: &WidgetScene, pointer: Vec2) -> Option<(Entity, NodeKey)> {
         if nearest.as_ref().is_some_and(|(best, ..)| *best <= t) {
             continue;
         }
-        if let Some(found) = part(&item.tree, local) {
+        if let Some(found) = part(&item.tree, local)
+            && !sight::blocked(scene, *entity, &camera, output, pointer, t)
+        {
             nearest = Some((t, *entity, found));
         }
     }
@@ -707,16 +720,67 @@ fn offering(scene: &WidgetScene) -> Vec<Entity> {
 }
 
 /// Where `widget` stands among the screen widgets: the greater is on top.
-fn stacking(scene: &WidgetScene, widget: Entity) -> Option<impl Ord> {
+fn stacking(scene: &WidgetScene, widget: Entity) -> Option<impl Ord + use<>> {
     scene
         .instances
         .get(&widget)
         .map(|i| (i.placing.z_order, i.key))
 }
 
+/// Whether a screen widget the game shows has no laid-out tree yet: a menu
+/// shown this frame is known only after the next one is drawn.
+fn awaits_layout(scene: &WidgetScene) -> bool {
+    scene.instances.iter().any(|(entity, i)| {
+        !i.placing.world_space
+            && i.is_shown()
+            && !scene.is_put_away(i)
+            && scene.shown_tree(*entity).is_none()
+    })
+}
+
+/// Whether any screen widget has something that can take the focus.
+fn has_focusables(scene: &WidgetScene) -> bool {
+    scene
+        .instances
+        .iter()
+        .filter(|(_, i)| !i.placing.world_space)
+        .any(|(entity, _)| !focusables_of(scene, *entity).is_empty())
+}
+
+/// The button left for a sub-menu that the focus can go back to: one that can
+/// be focused again and has no widget with a Focused First button above it.
+fn go_back(scene: &mut WidgetScene) -> Option<(Entity, NodeKey)> {
+    let mut memory = std::mem::take(&mut scene.focus_memory);
+    let top = scene
+        .focus_offered
+        .iter()
+        .filter_map(|&widget| stacking(scene, widget))
+        .max();
+    let found = memory.restore(|(widget, node)| {
+        top.as_ref()
+            .is_none_or(|top| stacking(scene, *widget).is_some_and(|at| at >= *top))
+            && focusables_of(scene, *widget).iter().any(|f| f.key == *node)
+    });
+    scene.focus_memory = memory;
+    found
+}
+
+/// Where the first key goes when nothing has the focus.
+fn take_up(scene: &mut WidgetScene, raised: &mut Vec<Raised>) {
+    let to = go_back(scene).or_else(|| {
+        let first = initial(scene, false);
+        if let Some(first) = &first {
+            scene.focus_memory.moved_to(first);
+        }
+        first
+    });
+    focus(scene, to, raised);
+}
+
 /// Keep the focus true to what is shown: let go of a button that went away,
-/// carry out what a script asked and, in the UI input mode, take a widget's
-/// Focused First button. Nothing to do, and nothing allocated, while neither
+/// carry out what a script asked and, in the UI input mode, go back to the
+/// button that opened a sub-menu that closed, or take a widget's Focused First
+/// button. Nothing to do, and nothing allocated, while neither
 /// the widgets nor the mode changed.
 pub fn settle(scene: &mut WidgetScene, ui_mode: bool) -> Vec<Raised> {
     lists::follow(scene);
@@ -744,6 +808,7 @@ pub fn settle(scene: &mut WidgetScene, ui_mode: bool) -> Vec<Raised> {
         if !focusables_of(scene, widget).iter().any(|f| f.key == node)
             && !(typed_into && still_usable(scene, widget, &node))
         {
+            scene.focus_memory.lost((widget, node));
             focus(scene, None, &mut raised);
         }
     }
@@ -765,7 +830,12 @@ pub fn settle(scene: &mut WidgetScene, ui_mode: bool) -> Vec<Raised> {
                 match found {
                     Some(index) => {
                         scene.focus_cleared = false;
-                        focus(scene, Some((widget, list[index].key.clone())), &mut raised)
+                        let to = (widget, list[index].key.clone());
+                        if let Some(from) = focused(scene).filter(|from| from.0 != widget) {
+                            scene.focus_memory.lost(from);
+                        }
+                        scene.focus_memory.moved_to(&to);
+                        focus(scene, Some(to), &mut raised)
                     }
                     None => {
                         tracing::warn!(button = %name, "set_focus: the widget has no focusable button or control of this name")
@@ -796,9 +866,30 @@ pub fn settle(scene: &mut WidgetScene, ui_mode: bool) -> Vec<Raised> {
     let covered = shown.is_some_and(|shown| {
         focused(scene).is_some_and(|(widget, _)| stacking(scene, widget) < stacking(scene, shown))
     });
-    if ui_mode && !waiting && !scene.focus_cleared && (focused(scene).is_none() || covered) {
-        let first = initial(scene, true);
-        focus(scene, first, &mut raised);
+    // Outside the menus, or with none left, nothing is gone back to.
+    let pending = awaits_layout(scene);
+    if !ui_mode || (!pending && !scene.focus_memory.is_empty() && !has_focusables(scene)) {
+        scene.focus_memory.clear();
+    }
+    // A widget about to be laid out may be where the focus goes back to.
+    let held = pending && !scene.focus_memory.is_empty();
+    if ui_mode && !waiting && !held && !scene.focus_cleared && (focused(scene).is_none() || covered)
+    {
+        // A widget never left for another one is a sub-menu just opened.
+        let opened = shown.is_some_and(|shown| !scene.focus_memory.knows(shown));
+        match (!opened).then(|| go_back(scene)).flatten() {
+            Some(back) => focus(scene, Some(back), &mut raised),
+            None => {
+                let first = initial(scene, true);
+                if let Some(to) = &first {
+                    if let Some(from) = focused(scene) {
+                        scene.focus_memory.lost(from);
+                    }
+                    scene.focus_memory.moved_to(to);
+                }
+                focus(scene, first, &mut raised);
+            }
+        }
     }
     if raised.iter().any(|r| r.phase == ButtonPhase::Focused) {
         scrolling::reveal_focus(scene, &mut raised);
@@ -837,10 +928,7 @@ pub fn navigate(
                     focus(scene, Some((*widget, list[to].key.clone())), &mut raised);
                 }
             }
-            None if ui_mode => {
-                let first = initial(scene, false);
-                focus(scene, first, &mut raised);
-            }
+            None if ui_mode => take_up(scene, &mut raised),
             None => {}
         },
         Nav::AcceptDown => match current {
@@ -853,10 +941,7 @@ pub fn navigate(
                 }
                 set_look(scene, false, Some((widget, node)));
             }
-            None if ui_mode => {
-                let first = initial(scene, false);
-                focus(scene, first, &mut raised);
-            }
+            None if ui_mode => take_up(scene, &mut raised),
             None => {}
         },
         Nav::AcceptUp => {

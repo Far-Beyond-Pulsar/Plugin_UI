@@ -71,6 +71,21 @@ its content.
 Game code in Rust reads what happened in the last frame with `WidgetComponent::events`
 (`component/src/happened.rs`).
 
+A widget in the world is not pressed through walls: a collider (or ground) of the physics plugin
+between the camera and the widget takes the pointer, except the collider of the widget's own object,
+triggers and a collider the camera is inside of (`component/src/interaction/sight.rs`). Something
+drawn without a collider hides the widget but does not stop a press, and without a running
+simulation nothing does.
+
+## Text size
+
+A player can make the interface and the subtitle larger or smaller, apart from each other. The
+settings are `accessibility.interface_scale` (0.75 to 1.5) and `accessibility.subtitle_scale`
+(0.75 to 2), chosen with *Set Graphics Number*, kept with *Save Graphics Options* and put back
+with *Reset Graphics Options*. The interface size scales a screen widget whole, text and controls
+together, as the project's UI Scale does; widgets in the world keep their size. The project's own
+values are under **Project Settings > Accessibility**.
+
 ## Keyboard and gamepad
 
 One button or control of the game's widgets at a time can have the **focus**. It is drawn with its
@@ -90,6 +105,11 @@ focus when its widget is shown, and the first of these keys takes it otherwise. 
 input mode nothing takes the focus by itself; a script can give it with *Set Focus*, and while a
 button has it the keys move it, although the game still reads them too, so a menu should set the
 UI input mode.
+
+When a sub-menu closes, the focus goes back to the button it was opened from, whether the
+sub-menu was drawn over that menu or took its place. A sub-menu opened again starts at its own
+Focused first button, and leaving the UI input mode or closing every menu forgets the way back
+(`component/src/interaction/memory.rs`).
 
 Each button says where a direction leads (**Up**, **Down**, **Left**, **Right**): another
 button's name, `stop`, `wrap` (come back in from the far side) or empty (the nearest one). A

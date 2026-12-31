@@ -18,9 +18,10 @@ use pulsar_findings::Message;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 
-use crate::scaling::ScreenScaling;
+use crate::scaling::{PlayerSizes, ScreenScaling};
 use glam::{DMat4, DVec3, Vec3};
 use helio_ui_api::{UiBatch, UiFrame, UiLayer, UiPlacement, UiPlacements};
+use physics_api::world::{Physics, PhysicsHere};
 use pulsar_keyframes::Tick;
 use pulsar_localization::Language;
 use pulsar_scenedb::gpu::TextureStore;
@@ -47,6 +48,7 @@ use crate::component::{BoundImages, FocusRequest, WidgetComponent, WidgetParams}
 use crate::controls::ControlValues;
 use crate::field::Field;
 use crate::happened::WidgetEvent;
+use crate::interaction::FocusMemory;
 use crate::paint::{self, Mapping};
 
 /// A widget's loaded images, with how it wants them held.
@@ -226,7 +228,7 @@ pub struct Instance {
     /// Names the widget in the layers.
     pub key: u64,
     /// The object the widget is on; the widget itself when it is on none.
-    owner: Entity,
+    pub(crate) owner: Entity,
     /// Its placement row, while it is a world widget.
     pub slot: u32,
     pub placing: Placing,
@@ -383,8 +385,13 @@ struct Cursors {
 #[derive(Default)]
 pub struct WidgetScene {
     cursors: Option<Cursors>,
+    /// The simulated scene as of the last `sync`, which world widgets are
+    /// hidden from the pointer by. `None` while nothing is simulated.
+    pub(crate) physics: Option<Arc<dyn Physics>>,
     /// How screen widgets are scaled (`set_scaling`).
     scaling: ScreenScaling,
+    /// The player's own sizes over it (`set_player_sizes`).
+    sizes: PlayerSizes,
     /// The screen widgets that don't stay are not shown.
     hud_hidden: bool,
     /// The subtitle and its revision.
@@ -441,6 +448,8 @@ pub struct WidgetScene {
     pub(crate) focus_cleared: bool,
     /// The widgets with a Focused First button, as last checked.
     pub(crate) focus_offered: Vec<Entity>,
+    /// The buttons sub-menus were opened from.
+    pub(crate) focus_memory: FocusMemory,
     pub stats: Stats,
 }
 
@@ -485,6 +494,10 @@ impl WidgetScene {
     /// Take in what changed in `world` since the last call.
     pub fn sync(&mut self, world: &World) {
         self.follow_language(world);
+        self.physics = world
+            .query::<&PhysicsHere>()
+            .next()
+            .map(|(_, here)| Arc::clone(&here.0));
         let first = self.cursors.is_none();
         let mut cursors = self.cursors.take().unwrap_or_else(|| Cursors {
             widgets: world.open_change_cursor::<WidgetComponent>(),
@@ -745,7 +758,7 @@ impl WidgetScene {
     /// Whether the presentation keeps `instance`, a screen widget, off the
     /// screen: the HUD is hidden, or a loading screen shows that it does not
     /// draw over.
-    fn is_put_away(&self, instance: &Instance) -> bool {
+    pub(crate) fn is_put_away(&self, instance: &Instance) -> bool {
         let loading = self.loading.1.as_ref();
         (self.hud_hidden && !instance.placing.stays)
             || loading.is_some_and(|screen| !screen.over.contains(&instance.owner))
@@ -772,6 +785,15 @@ impl WidgetScene {
     pub fn set_scaling(&mut self, scaling: ScreenScaling) {
         if self.scaling != scaling {
             self.scaling = scaling;
+            self.revision += 1;
+        }
+    }
+
+    /// Make screen widgets and the subtitle as large as the player chose. A
+    /// change relays the screen views out; the same sizes cost nothing.
+    pub fn set_player_sizes(&mut self, sizes: PlayerSizes) {
+        if self.sizes != sizes {
+            self.sizes = sizes;
             self.revision += 1;
         }
     }
@@ -932,6 +954,10 @@ impl WidgetScene {
         let evicted = view.built.is_some_and(|(_, e)| e != epoch);
         text.atlas().tick();
         let world = size.is_none();
+        let scaling = ScreenScaling {
+            scale: self.scaling.scale * self.sizes.interface,
+            ..self.scaling
+        };
         let mut shown: Vec<(i32, u64, Entity)> = Vec::new();
         for (entity, instance) in &self.instances {
             if instance.placing.world_space != world || !instance.is_shown() {
@@ -954,7 +980,7 @@ impl WidgetScene {
                 images,
                 &mut self.stats,
                 &mut self.next,
-                self.scaling,
+                scaling,
                 &self.language,
                 self.field.as_ref(),
                 self.open.as_ref(),
@@ -1036,10 +1062,11 @@ impl WidgetScene {
             view.subtitle = None;
             return None;
         };
+        let scale = self.scaling.scale * self.sizes.subtitles;
         let of = (
             self.subtitle.0,
             epoch,
-            self.scaling.scale.to_bits(),
+            scale.to_bits(),
             self.language.revision(),
         );
         if view.subtitle.as_ref().is_none_or(|p| p.of != of) {
@@ -1047,7 +1074,7 @@ impl WidgetScene {
                 subtitle,
                 &self.language,
                 output,
-                self.scaling.scale,
+                scale,
                 crate::text_system(),
             );
             self.next += 1;
