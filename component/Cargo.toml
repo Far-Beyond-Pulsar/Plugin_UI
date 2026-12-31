@@ -50,7 +50,6 @@ pulsar_events = { workspace = true }
 pulsar_localization = { workspace = true }
 pulsar_keyframes = { workspace = true }
 pulsar_findings = { workspace = true }
-pulsar_plugins = { workspace = true }
 pulsar_reflection = { workspace = true }
 ui_types_common = { workspace = true }
 pulsar_scenedb = { workspace = true }
@@ -75,7 +74,6 @@ arboard = { workspace = true, optional = true, features = ["wayland-data-control
 
 [dev-dependencies]
 tempfile = { workspace = true }
-pulsar_component_lifecycle = { workspace = true }
 
 [lints]
 workspace = true
