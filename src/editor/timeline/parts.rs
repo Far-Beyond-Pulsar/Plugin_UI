@@ -4,7 +4,7 @@
 
 use gpui::*;
 use pulsar_keyframes::{seconds_to_ticks, ticks_to_seconds, Tick, TICKS_PER_SECOND};
-use ui::button::{Button, ButtonVariants};
+use ui::button::Button;
 use ui::input::NumberInput;
 use ui::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use ui::Sizable;

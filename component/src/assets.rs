@@ -53,10 +53,10 @@ impl LoadedWidget {
         for widget in std::iter::once(&asset).chain(library.values()) {
             images_of(&widget.root, &mut images);
             for param in &widget.parameters {
-                if param.class == ValueClass::Image {
-                    if let Some(path) = param.default.as_str().filter(|p| !p.trim().is_empty()) {
-                        images.insert(path.to_string());
-                    }
+                if param.class == ValueClass::Image
+                    && let Some(path) = param.default.as_str().filter(|p| !p.trim().is_empty())
+                {
+                    images.insert(path.to_string());
                 }
             }
         }
@@ -221,10 +221,10 @@ pub fn cook(
         }
     };
     fn walk(node: &mut Node, rewrite: &mut dyn FnMut(&mut Json)) {
-        if node.kind == Kind::Image {
-            if let Some(source) = node.props.0.get_mut("source") {
-                rewrite(source);
-            }
+        if node.kind == Kind::Image
+            && let Some(source) = node.props.0.get_mut("source")
+        {
+            rewrite(source);
         }
         for child in &mut node.children {
             walk(child, rewrite);

@@ -372,7 +372,7 @@ impl Painter<'_> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn draw_image(
         &self,
         rect: Rect,

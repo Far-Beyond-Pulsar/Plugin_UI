@@ -960,7 +960,7 @@ pub fn navigate(
                     .find(|f| f.key == node)
                 {
                     let mut click = Raised::new(widget, node, ButtonPhase::Clicked);
-                    click.action = (!button.action.is_empty()).then(|| WidgetAction {
+                    click.action = (!button.action.is_empty()).then_some(WidgetAction {
                         action: button.action,
                         node: button.name,
                     });
@@ -1070,7 +1070,7 @@ pub fn handle(scene: &mut WidgetScene, event: Pointer) -> Vec<Raised> {
                     raised.push(Raised::new(widget, node.clone(), ButtonPhase::Released));
                     if let Some(hit) = over {
                         let mut click = Raised::new(widget, node, ButtonPhase::Clicked);
-                        click.action = (!hit.action.is_empty()).then(|| WidgetAction {
+                        click.action = (!hit.action.is_empty()).then_some(WidgetAction {
                             action: hit.action,
                             node: hit.name,
                         });
@@ -1572,10 +1572,8 @@ pub fn system(context: &mut SystemContext<'_>) {
             .world
             .get::<WidgetComponent>(widget)
             .is_some_and(|c| c.focused_button != name);
-        if differs {
-            if let Some(mut component) = context.world.get_mut::<WidgetComponent>(widget) {
-                component.focused_button = name;
-            }
+        if differs && let Some(mut component) = context.world.get_mut::<WidgetComponent>(widget) {
+            component.focused_button = name;
         }
     }
     for key in said {

@@ -375,7 +375,7 @@ impl ExportDialog {
         if s.format != Format::Still && s.to <= s.from {
             return Some(text("UiEditor.Export.NoRange"));
         }
-        if s.format.is_video() && (s.width % 2 != 0 || s.height % 2 != 0) {
+        if s.format.is_video() && (!s.width.is_multiple_of(2) || !s.height.is_multiple_of(2)) {
             return Some(text("UiEditor.Export.EvenSides"));
         }
         None

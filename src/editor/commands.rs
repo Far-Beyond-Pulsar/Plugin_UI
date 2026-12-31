@@ -174,14 +174,11 @@ impl Ctx {
         let mut created = None;
         let mut failure = None;
         self.edit("UiEditor.Edit.AddWidget", cx, |w| {
-            match build_node(w, kind) {
-                node => {
-                    let id = node.id;
-                    match place(w, node, drop) {
-                        Ok(()) => created = Some(id),
-                        Err(e) => failure = Some(e),
-                    }
-                }
+            let node = build_node(w, kind);
+            let id = node.id;
+            match place(w, node, drop) {
+                Ok(()) => created = Some(id),
+                Err(e) => failure = Some(e),
             }
         });
         self.report(failure.map_or(Ok(()), Err), cx);
