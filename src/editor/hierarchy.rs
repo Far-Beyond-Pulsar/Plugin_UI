@@ -8,11 +8,11 @@ use gpui::*;
 use ui::input::{InputEvent, InputState, TextInput};
 use ui::menu::context_menu::ContextMenuExt;
 use ui::{h_flex, v_flex, ActiveTheme, Icon, IconName, Sizable};
+use ui_common::{chrome, tokens};
 
 use crate::model::{Kind, NodeId};
 
 use super::commands::{Ctx, DropSpot};
-use super::common::chrome::{empty_message, panel_header};
 use super::icons::{kind_icon, DragGhost, LibraryDrag, NodeDrag, PaletteDrag};
 use ui_asset_editor::panel::dock_panel;
 
@@ -322,7 +322,7 @@ impl HierarchyPanel {
                         } else {
                             IconName::ChevronRight
                         })
-                        .size(px(12.0))
+                        .size(tokens::ICON_ROW)
                         .text_color(theme.muted_foreground),
                     )
                     .on_click(move |_, _, cx| {
@@ -335,7 +335,7 @@ impl HierarchyPanel {
             })
             .child(
                 Icon::new(kind_icon(row.kind))
-                    .size(px(14.0))
+                    .size(tokens::ICON_BUTTON)
                     .text_color(color.opacity(dim)),
             )
             .child(label)
@@ -345,7 +345,7 @@ impl HierarchyPanel {
                     .id(("hierarchy-problem", id.0 as usize))
                     .child(
                         Icon::new(IconName::TriangleAlert)
-                            .size(px(13.0))
+                            .size(tokens::ICON_ROW)
                             .text_color(theme.danger),
                     )
                     .tooltip(move |window, cx| {
@@ -457,7 +457,7 @@ impl HierarchyPanel {
                 } else {
                     IconName::Eye
                 })
-                .size(px(13.0))
+                .size(tokens::ICON_ROW)
                 .text_color(if hidden {
                     theme.warning
                 } else {
@@ -496,7 +496,7 @@ impl HierarchyPanel {
                 } else {
                     IconName::LockSlash
                 })
-                .size(px(13.0))
+                .size(tokens::ICON_ROW)
                 .text_color(if locked {
                     theme.warning
                 } else {
@@ -559,7 +559,7 @@ impl Render for HierarchyPanel {
         let body = if count == 0 {
             div()
                 .size_full()
-                .child(empty_message(
+                .child(chrome::empty_state(
                     IconName::Search,
                     rust_i18n::t!("UiEditor.Hierarchy.NothingMatches").to_string(),
                     rust_i18n::t!("UiEditor.Hierarchy.NoSuchName").to_string(),
@@ -600,27 +600,21 @@ impl Render for HierarchyPanel {
                     cx.stop_propagation();
                 }
             }))
-            .child(panel_header(
-                IconName::ListSelect,
-                rust_i18n::t!("UiEditor.Hierarchy.Title").to_string(),
-                Some(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(if searching {
-                            rust_i18n::t!(
-                                "UiEditor.Hierarchy.Filtered",
-                                count = count,
-                                total = total
-                            )
+            .child(
+                chrome::titled_header(
+                    IconName::ListSelect,
+                    rust_i18n::t!("UiEditor.Hierarchy.Title").to_string(),
+                    cx,
+                )
+                .child(div().text_xs().text_color(theme.muted_foreground).child(
+                    if searching {
+                        rust_i18n::t!("UiEditor.Hierarchy.Filtered", count = count, total = total)
                             .to_string()
-                        } else {
-                            rust_i18n::t!("UiEditor.Hierarchy.Total", count = total).to_string()
-                        })
-                        .into_any_element(),
-                ),
-                cx,
-            ))
+                    } else {
+                        rust_i18n::t!("UiEditor.Hierarchy.Total", count = total).to_string()
+                    },
+                )),
+            )
             .child(
                 div()
                     .px_2()
