@@ -16,7 +16,9 @@ use pulsar_events::builtin::{
 use pulsar_events::gamma::{Channel, DynEvent, DynValue, SubscribeOptions, SyncSubscription};
 use pulsar_events::{EventCategory, EventHub, FlushPoint, keycodes};
 use pulsar_scenedb::{Entity, World};
-use pulsar_world_registry::{ComponentRuntimeState, GameplayInputSuppressed, SystemContext};
+use pulsar_world_registry::{
+    ComponentRuntimeState, GameplayInputSuppressed, GameplayKeyboardTaken, SystemContext,
+};
 use serde_json::{Value as Json, json};
 use widget_asset::model::schema::{Kind, ValueClass};
 use widget_asset::model::{Vec2, WidgetAsset};
@@ -239,6 +241,14 @@ impl Game {
         self.heard();
     }
 
+    /// Whether gameplay is told the keyboard is a text field's.
+    fn keyboard_taken(&self) -> bool {
+        self.state
+            .scope()
+            .resource::<GameplayKeyboardTaken>()
+            .is_some()
+    }
+
     fn component(&self) -> &WidgetComponent {
         self.world.get(self.entity).expect("the component")
     }
@@ -398,6 +408,21 @@ fn a_text_input_is_typed_into_while_it_has_the_focus() {
     game.key("Tab");
     assert_eq!(game.focused(), "Play");
     assert_eq!(game.heard(), []);
+}
+
+#[test]
+fn a_focused_text_input_takes_the_keyboard_from_gameplay() {
+    let mut game = Game::options("controls/taken.widget");
+    game.tick();
+    assert!(!game.keyboard_taken());
+    game.click(290.0, FIELD);
+    assert!(game.keyboard_taken());
+    // The key that leaves the field is still its own.
+    game.key_down("Tab");
+    assert_eq!(game.focused(), "Play");
+    assert!(game.keyboard_taken());
+    game.key_up("Tab");
+    assert!(!game.keyboard_taken());
 }
 
 #[test]
