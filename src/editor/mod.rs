@@ -19,6 +19,7 @@ pub mod hierarchy;
 pub mod icons;
 pub mod issues;
 pub mod keys;
+pub mod mcp;
 pub mod menus;
 pub mod motion;
 pub mod palette;
@@ -153,6 +154,7 @@ impl WidgetEditor {
         };
         let workspace = build_workspace("widget-workspace", DOCK_CHANNEL, layout, window, cx);
 
+        mcp::opened(&cx.entity(), cx);
         Self {
             ctx,
             designer,
