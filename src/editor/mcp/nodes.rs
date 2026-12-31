@@ -5,7 +5,7 @@
 //! it was.
 
 use serde::{Deserialize, Deserializer};
-use serde_json::{Map, Value as Json};
+use serde_json::{json, Map, Value as Json};
 
 use super::super::asset_format::fit;
 use super::super::commands::{build_node, place, DropSpot};
@@ -13,7 +13,7 @@ use crate::library::{Entry, Library};
 use crate::model::ops::OpError;
 use crate::model::schema::PropDef;
 use crate::model::validate::{would_cycle, WidgetSource};
-use crate::model::{Kind, NodeId, WidgetAsset, WidgetId};
+use crate::model::{Kind, NodeId, SlotKind, WidgetAsset, WidgetId};
 
 /// A node, as a step names it.
 #[derive(Clone, Debug, Deserialize)]
@@ -249,10 +249,39 @@ fn add(
         overrides: &new.overrides,
     };
     set(widget, library, id, &values)?;
+    if new.slot.get("offsets").is_none_or(Json::is_null) {
+        fill_stretched(widget, id);
+    }
     for child in new.children.iter().flatten() {
         add(widget, library, id, None, child)?;
     }
     Ok(id)
+}
+
+/// Take away the margins of the node `id` on the axes on which it stretches with
+/// its canvas: the usual place and size of a new node would be read as margins
+/// there. On the other axis they stay.
+fn fill_stretched(widget: &mut WidgetAsset, id: NodeId) {
+    if widget.slot_kind_of(id) != SlotKind::Canvas {
+        return;
+    }
+    let Some(node) = widget.node_mut(id) else {
+        return;
+    };
+    let slot = node.slot_view(SlotKind::Canvas);
+    let (min, max) = (slot.vec2("anchor_min"), slot.vec2("anchor_max"));
+    let [mut left, mut top, mut right, mut bottom] = slot.quad("offsets");
+    let (wide, tall) = (min.x != max.x, min.y != max.y);
+    if wide {
+        (left, right) = (0.0, 0.0);
+    }
+    if tall {
+        (top, bottom) = (0.0, 0.0);
+    }
+    if wide || tall {
+        let offsets = json!([left, top, right, bottom]);
+        node.set_slot(SlotKind::Canvas, "offsets", offsets);
+    }
 }
 
 /// The widget of the project that `wanted` names, for the widget `this` to show.
@@ -392,7 +421,6 @@ mod tests {
     use super::*;
     use crate::model::schema::ValueClass;
     use crate::model::Asset as _;
-    use serde_json::json;
     use std::path::Path;
 
     fn steps(json: Json) -> Vec<Step> {
@@ -466,6 +494,27 @@ mod tests {
             widget.node(id).unwrap().slot_view(slot).bool("auto_size")
         };
         assert_eq!((sized(added[0]), sized(added[1])), (true, false));
+    }
+
+    #[test]
+    fn a_node_fills_the_axes_it_stretches_on() {
+        let mut widget = WidgetAsset::new();
+        let mut offsets = |slot: Json| {
+            let node = json!({ "kind": "border", "slot": slot });
+            let added = done(&mut widget, json!([{ "add": { "node": node } }]));
+            let node = widget.node(added[0]).unwrap();
+            node.slot_view(SlotKind::Canvas).quad("offsets")
+        };
+        let [x, y, width, height] = offsets(json!({}));
+        assert!(x > 0.0 && y > 0.0 && width > 0.0 && height > 0.0);
+        let both = json!({ "anchor_max": [1, 1] });
+        assert_eq!(offsets(both), [0.0; 4]);
+        let across = json!({ "anchor_max": [1, 0] });
+        assert_eq!(offsets(across), [0.0, y, 0.0, height]);
+        let down = json!({ "anchor_min": [0.5, 0], "anchor_max": [0.5, 1] });
+        assert_eq!(offsets(down), [x, 0.0, width, 0.0]);
+        let named = json!({ "anchor_max": [1, 1], "offsets": [8, 8, 8, 8] });
+        assert_eq!(offsets(named), [8.0; 4]);
     }
 
     #[test]

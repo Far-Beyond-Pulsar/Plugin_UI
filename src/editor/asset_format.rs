@@ -213,9 +213,11 @@ fn check(at: &AssetFile, text: &str) -> Result<CheckedAsset, String> {
         ));
     }
     let held = engine_fs::virtual_fs::read_to_string(&at.path).ok();
+    let mut held_id = None;
     if let Some((held, _)) = held.and_then(|text| WidgetAsset::parse(&text).ok()) {
-        if !held.needs_stamp() && !fields.contains_key("id") {
-            fields.insert("id".into(), json!(held.id));
+        held_id = (!held.needs_stamp()).then(|| held.id.clone());
+        if let (Some(id), false) = (&held_id, fields.contains_key("id")) {
+            fields.insert("id".into(), json!(id));
         }
         // Before it is read: what has no id yet gets one from them.
         keep_counters(fields, &held.to_json());
@@ -232,7 +234,7 @@ fn check(at: &AssetFile, text: &str) -> Result<CheckedAsset, String> {
         false => Library::scan(&at.project),
     };
     let mut problems = problems(&widget, &library.with_current(&at.path, &widget));
-    problems.extend(id_taken(at, &widget));
+    problems.extend(id_taken(at, &widget, held_id.as_ref()));
     problems.sort_by_key(|problem| problem.level);
     Ok(CheckedAsset {
         text: widget.to_text(),
@@ -303,7 +305,8 @@ fn keep_counter(given: &mut Map<String, Json>, held: &Json, key: &str) {
 }
 
 /// Another file that has the widget's id: then nothing can refer to either.
-fn id_taken(at: &AssetFile, widget: &WidgetAsset) -> Option<AssetProblem> {
+/// `held` is the id of the file as it is.
+fn id_taken(at: &AssetFile, widget: &WidgetAsset, held: Option<&WidgetId>) -> Option<AssetProblem> {
     let here = plugin_editor_api::DocumentId::for_path(&at.path);
     let other = Library::indexed_paths_for_id(&at.project, &widget.id)
         .into_iter()
@@ -315,7 +318,11 @@ fn id_taken(at: &AssetFile, widget: &WidgetAsset) -> Option<AssetProblem> {
         })?;
     let other = other.strip_prefix(&at.project).unwrap_or(&other);
     Some(AssetProblem {
-        level: ProblemLevel::Error,
+        // A copy that has it already can still be changed.
+        level: match held == Some(&widget.id) {
+            true => ProblemLevel::Warning,
+            false => ProblemLevel::Error,
+        },
         at: "/id".into(),
         message: format!(
             "{} has the same id, so nothing could refer to either widget. Give this one a UUID of its own.",
@@ -530,7 +537,9 @@ mod tests {
     use super::{check, describe, Document};
     use crate::model::{Asset as _, WidgetAsset};
     use gpui::AppContext as _;
-    use plugin_editor_api::{AssetFile, CheckedAsset, EditsAsset as _, OpenAssetState};
+    use plugin_editor_api::{
+        AssetFile, CheckedAsset, EditsAsset as _, OpenAssetState, ProblemLevel,
+    };
     use serde_json::{json, Value as Json};
     use std::path::Path;
 
@@ -608,6 +617,57 @@ mod tests {
         let text = with_text(json!({ "text": "Hi" })).to_string();
         let checked = check(&at, &text).unwrap();
         assert_eq!(WidgetAsset::peek_id(&checked.text), Some(held.id));
+    }
+
+    /// A project with the widget `Menu`, a copy of it with the same id, and
+    /// `Card` with its own; the text of the first.
+    fn project_with_a_copy() -> (tempfile::TempDir, [AssetFile; 3], Json) {
+        let project = tempfile::tempdir().unwrap();
+        // The index tells files by the paths the disk has.
+        let root = engine_fs::virtual_fs::canonicalize(project.path()).unwrap();
+        let files = ["Menu.widget", "Copy.widget", "Card.widget"].map(|name| file(&root, name));
+        let menu = WidgetAsset::new();
+        save(&files[0], &menu);
+        save(&files[1], &menu);
+        save(&files[2], &WidgetAsset::new());
+        // Puts the ids in the index, as an open editor does.
+        crate::library::Library::scan(&root);
+        (project, files, menu.to_json())
+    }
+
+    fn about_the_id(checked: &CheckedAsset) -> Vec<ProblemLevel> {
+        let about = checked.problems.iter().filter(|p| p.at == "/id");
+        about.map(|p| p.level).collect()
+    }
+
+    #[test]
+    fn a_copied_widget_can_still_be_changed() {
+        let (_project, [menu, copy, _], mut text) = project_with_a_copy();
+        text["description"] = json!("Changed");
+        let mut without = text.clone();
+        without.as_object_mut().unwrap().remove("id");
+        for at in [&menu, &copy] {
+            for text in [&text, &without] {
+                let checked = check(at, &text.to_string()).unwrap();
+                assert!(checked.works(), "{:?}", checked.problems);
+                assert_eq!(about_the_id(&checked), [ProblemLevel::Warning]);
+            }
+        }
+        text["id"] = json!(crate::model::WidgetId::new());
+        let checked = check(&copy, &text.to_string()).unwrap();
+        assert!(checked.works());
+        assert!(about_the_id(&checked).is_empty(), "it has its own now");
+    }
+
+    #[test]
+    fn an_id_that_another_file_has_is_not_taken_over() {
+        let (project, [_, _, card], text) = project_with_a_copy();
+        let new = file(project.path(), "New.widget");
+        for at in [&card, &new] {
+            let checked = check(at, &text.to_string()).unwrap();
+            assert!(!checked.works());
+            assert_eq!(about_the_id(&checked), [ProblemLevel::Error]);
+        }
     }
 
     #[test]

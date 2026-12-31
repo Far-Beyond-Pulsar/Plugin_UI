@@ -498,7 +498,7 @@ pub fn tools(origin: &'static str) -> Vec<McpToolRegistration> {
             origin,
             name: "widget_edit",
             title: "Change a widget's nodes",
-            description: "Add, remove, move and change nodes of the open widget. All `steps` are one undo step, and when one cannot be done nothing changes. Each step is an object with one of these fields: add {parent, index, node: {kind, name, props, slot, children, widget, overrides, for_slot}}; remove {node}, with all under it; move {node, parent, index}; set {node, name, props, slot, overrides, for_slot}. `node` and `parent` are an id or a name that only one node has, also of a node that an earlier step added; the parent is the root when add leaves it out, and stays when move does. `index` is the node's place among the children afterwards, the end when left out. asset_describe_type with widget lists the kinds, their props and the slot props that each parent gives its children. What set leaves out stays, and null puts a value back to its default. A button that is added without children gets a text as its label. On a canvas a new node without slot.offsets is put near the top left corner at a usual size. For kind widget, `widget` is another widget of the project (path, name or id), `overrides` has values for its parameters by name, and each child names the slot it fills in `for_slot`. The answer has the added nodes with their ids and the widget's problems. Nothing is saved. To see it, call widget_animation_export with at_rest.",
+            description: "Add, remove, move and change nodes of the open widget. All `steps` are one undo step, and when one cannot be done nothing changes. Each step is an object with one of these fields: add {parent, index, node: {kind, name, props, slot, children, widget, overrides, for_slot}}; remove {node}, with all under it; move {node, parent, index}; set {node, name, props, slot, overrides, for_slot}. `node` and `parent` are an id or a name that only one node has, also of a node that an earlier step added; the parent is the root when add leaves it out, and stays when move does. `index` is the node's place among the children afterwards, the end when left out. asset_describe_type with widget lists the kinds, their props and the slot props that each parent gives its children. What set leaves out stays, and null puts a value back to its default. A button that is added without children gets a text as its label. On a canvas a new node without slot.offsets is put near the top left corner at a usual size, and fills the canvas on an axis where its anchors differ. For kind widget, `widget` is another widget of the project (path, name or id), `overrides` has values for its parameters by name, and each child names the slot it fills in `for_slot`. The answer has the added nodes with their ids and the widget's problems. Nothing is saved. To see it, call widget_animation_export with at_rest.",
             input_schema: schema!(
                 r#""steps""#,
                 r#""steps":{"type":"array","minItems":1,"items":{"type":"object","minProperties":1,"maxProperties":1}}"#
@@ -548,6 +548,7 @@ pub fn tools(origin: &'static str) -> Vec<McpToolRegistration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Asset as _;
 
     #[test]
     fn every_schema_is_json_and_names_what_is_read() {
