@@ -839,3 +839,27 @@ fn the_points_of_a_path_are_edited_on_the_canvas(cx: &mut TestAppContext) {
     assert!(near(shown(0, cx), Vec2::new(700.0, 350.0)));
     assert!(near(shown(1, cx), corner) && near(shown(2, cx), end));
 }
+
+#[gpui::test]
+fn saving_a_widget_looks_through_the_library_again(cx: &mut TestAppContext) {
+    cx.update(ui::init);
+    let (path, _panel, _button) = sample_file("saved.widget");
+    let (editor, cx) =
+        cx.add_window_view(|window, cx| WidgetEditor::new(path.clone(), None, window, cx));
+    draw(cx);
+    let revision =
+        |cx: &mut VisualTestContext| editor.read_with(cx, |e, cx| e.ctx.lib.read(cx).revision());
+    let before = revision(cx);
+    editor.update(cx, |e, cx| {
+        e.ctx.doc.update(cx, |doc, cx| doc.save(cx));
+    });
+    // The file is written, and the library read, on other threads.
+    for _ in 0..500 {
+        draw(cx);
+        if revision(cx) > before {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the library was not looked through again");
+}
