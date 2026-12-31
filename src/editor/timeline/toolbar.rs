@@ -63,6 +63,13 @@ impl TimelinePanel {
         let marker = selected.map(|m| self.marker_name(animation.id, &m, window, cx));
         let parts = self.parts(animation, window, cx);
         let settings = self.settings(animation, window, cx);
+        let export = Button::new("motion-export")
+            .icon(IconName::MediaVideo)
+            .label(self.export_label(cx))
+            .ghost()
+            .small()
+            .tooltip(rust_i18n::t!("UiEditor.Export.OpenTip").to_string())
+            .on_click(cx.listener(|this, _, window, cx| this.open_export(window, cx)));
         chrome::toolbar(cx)
             .flex_wrap()
             .child(picker)
@@ -74,6 +81,8 @@ impl TimelinePanel {
             .children(parts)
             .child(chrome::divider(cx))
             .children(settings)
+            .child(chrome::divider(cx))
+            .child(export)
             .into_any_element()
     }
 

@@ -1,4 +1,7 @@
-//! The plugin's example widgets: a read-only `examples/` folder in the
+//! The files of the plugin's folder: the example widgets, and the stage an
+//! exported animation is drawn on ([`crate::movie`]).
+//!
+//! The examples are a read-only `examples/` folder in the
 //! plugin's virtual folder (`plugins/<plugin>/examples/`), served from files
 //! embedded in the binary (`examples_assets/`). Each one is a complete,
 //! valid `.widget` asset that teaches one part of the format; open them in
@@ -33,7 +36,12 @@ pub(crate) static EXAMPLES: &[EmbeddedFile] = &[
 ];
 
 fn open(folder: PluginFolder) -> Arc<dyn FolderSource> {
-    Arc::new(MemoryFolder::with_files(folder, EXAMPLES))
+    let files = MemoryFolder::with_files(folder, EXAMPLES);
+    #[cfg(feature = "gpu")]
+    for file in crate::movie::STAGE {
+        files.write(file.path, file.bytes.to_vec());
+    }
+    Arc::new(files)
 }
 
 /// Registers the plugin's example files.

@@ -1,0 +1,81 @@
+{
+  "version": "2.2",
+  "objects": [
+    {
+      "id": "widget",
+      "name": "Widget",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "camera",
+      "name": "Camera",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    }
+  ],
+  "components": {
+    "widget": [
+      {
+        "class_name": "WidgetComponent",
+        "enabled": true,
+        "data": {
+          "enabled": true
+        }
+      }
+    ],
+    "camera": [
+      {
+        "class_name": "CameraComponent",
+        "enabled": true,
+        "data": {
+          "enabled": true
+        }
+      }
+    ]
+  },
+  "metadata": {},
+  "world_settings": {
+    "render_pipeline": "plugins/UI/export/Widgets.rendergraph"
+  }
+}

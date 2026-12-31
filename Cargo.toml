@@ -13,6 +13,7 @@ default = ["gpu"]
 # What draws the plugin's components. A dedicated server builds the plugin
 # without it: the components are there, with nothing to show them.
 gpu = [
+    "dep:pulsar_movie",
     "widget_component/gpu",
     "helio_component/gpu",
     "pulsar_scenedb/gpu",
@@ -26,10 +27,12 @@ dll = ["editor", "plugin_editor_api/shared-dylibs"]
 builtin = []
 # The widget editor (GPUI): the .widget file type and its editor. A game links
 # the crate without it.
-editor = ["gpu", "dep:gpui-ce", "dep:image", "dep:ui", "dep:rust-i18n", "dep:pulsar_keyframes", "dep:ui_common", "dep:editor_task_queue", "dep:plugin_manager", "plugin_editor_api/editor", "widget_component/editor"]
+editor = ["gpu", "dep:gpui-ce", "dep:image", "dep:ui", "dep:rust-i18n", "dep:ui_common", "dep:editor_task_queue", "dep:ui_build", "dep:dirs", "dep:plugin_manager", "plugin_editor_api/editor", "widget_component/editor"]
 
 [dependencies]
 widget_asset = { workspace = true }
+# An animation is exported by the engine's movie renderer.
+pulsar_movie = { workspace = true, optional = true }
 # What is wrong with the widgets (the Problems panel), translated here.
 pulsar_findings = { workspace = true }
 widget_component = { path = "component", default-features = false }
@@ -50,10 +53,14 @@ gpui-ce = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
 ui = { workspace = true, optional = true }
 ui_common = { workspace = true, optional = true }
+# Starts and watches the render of an exported animation.
+ui_build = { workspace = true, optional = true }
+# Exports are offered in the downloads folder.
+dirs = { workspace = true, optional = true }
 editor_task_queue = { workspace = true, optional = true }
 rust-i18n = { workspace = true, optional = true }
 # The keys of a widget's animations.
-pulsar_keyframes = { workspace = true, optional = true }
+pulsar_keyframes = { workspace = true }
 pulsar_reflection = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -62,6 +69,8 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
+# The files of an export (editor/export.rs).
+tempfile = { workspace = true }
 # Headless rendering of the editor (`gpui::TestAppContext`, `#[gpui::test]`).
 gpui-ce = { workspace = true, features = ["test-support"] }
 
