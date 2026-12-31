@@ -514,7 +514,8 @@ impl<A: Asset> Document<A> {
             cx,
             path,
             move |path| {
-                engine_fs::virtual_fs::write_file(path, text.as_bytes())
+                check_not_newer(path, A::FORMAT_KEY, A::FORMAT_VERSION)?;
+                engine_fs::virtual_fs::save_file(path, text.as_bytes())
                     .map_err(|error| error.to_string())
             },
             move |doc, result, cx| doc.saved(&written, result, cx),
@@ -569,6 +570,22 @@ enum FileRead<A> {
     Unreadable(String),
 }
 
+/// Refuses to write over a file of a format above `supported` (the number in
+/// `key`): a newer version of the plugin wrote it, and a save would lose what
+/// only that version knows. A missing or unreadable file passes.
+fn check_not_newer(path: &Path, key: &str, supported: u32) -> Result<(), String> {
+    let found = engine_fs::virtual_fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|file| file.get(key)?.as_u64());
+    match found {
+        Some(found) if found > u64::from(supported) => Err(format!(
+            "not saved: a newer version wrote this file (format {found}; this one writes {supported})"
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Read and parse the file at `path`. Blocks: not for the UI thread.
 fn read_file<A: Asset>(path: &Path) -> FileRead<A> {
     match engine_fs::virtual_fs::read_to_string(path) {
@@ -577,9 +594,10 @@ fn read_file<A: Asset>(path: &Path) -> FileRead<A> {
                 let mut asset = asset;
                 // A file that had no id has been given one; it has to be on
                 // disk before anything can refer to it.
-                if asset.stamp() {
+                if asset.stamp() && check_not_newer(path, A::FORMAT_KEY, A::FORMAT_VERSION).is_ok()
+                {
                     if let Err(error) =
-                        engine_fs::virtual_fs::write_file(path, asset.to_text().as_bytes())
+                        engine_fs::virtual_fs::save_file(path, asset.to_text().as_bytes())
                     {
                         tracing::error!(
                             "couldn't write the new id into {}: {error}",
@@ -721,5 +739,18 @@ mod tests {
             (asset.design_size.x, asset.description.as_str()),
             (900.0, "theirs")
         );
+    }
+
+    #[test]
+    #[allow(clippy::disallowed_methods)]
+    fn a_widget_from_a_newer_version_is_not_written_over() {
+        let path = std::env::temp_dir().join(format!("{}-newer-Menu.widget", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        assert!(super::check_not_newer(&path, "format", 1).is_ok());
+        std::fs::write(&path, r#"{"format":2}"#).unwrap();
+        assert!(super::check_not_newer(&path, "format", 1).is_err());
+        std::fs::write(&path, r#"{"format":1}"#).unwrap();
+        assert!(super::check_not_newer(&path, "format", 1).is_ok());
+        let _ = std::fs::remove_file(&path);
     }
 }

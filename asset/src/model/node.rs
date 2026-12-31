@@ -1,5 +1,6 @@
 //! The widget tree: nodes, their properties and instances of other widgets.
 
+use crate::parts::Moving;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -214,6 +215,11 @@ pub struct Node {
     pub unknown_kind: Option<String>,
     /// Fields of the node this version doesn't know.
     pub extra: Map<String, Json>,
+    /// In a widget shown at a time of an animation ([`WidgetAsset::posed`]): how
+    /// its parts move, each with what the property holds at rest. Never saved.
+    ///
+    /// [`WidgetAsset::posed`]: super::WidgetAsset::posed
+    pub moving: Vec<(Moving, Option<Json>)>,
 }
 
 impl Node {
@@ -230,6 +236,7 @@ impl Node {
             editor: EditorState::default(),
             unknown_kind: None,
             extra: Map::new(),
+            moving: Vec::new(),
         }
     }
 

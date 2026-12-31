@@ -24,6 +24,12 @@ is the plan. Update this file with an "As built" section as pieces land.
   number shown as text must not re-resolve and re-lay-out every widget in the world.
   `widget_asset::resolve` today clones whole trees and reads properties by string:
   use it to build the retained instance, not every frame. Measure before and after.
+- An animation costs work in proportion to what it changes. Moving, turning, scaling and fading
+  place and paint the widget again without a layout (`Dirty::Transform`, `Dirty::Paint`); only a track
+  that changes a size or a text lays it out. Widgets with nothing playing are not looked at.
+- Letters, words and lines that move on their own are placed while the text is painted, from its one
+  shaped layout, so a text that flies in letter by letter is laid out once. A glyph that moves is drawn
+  from the distance field, and one that stands still from its image at that size.
 - Per-frame cost never scans all objects. Rows reach the GPU through SceneDB's
   mirroring (var-len pools suit primitive runs) or a `RowJoin`/`SceneDerivation`,
   and buffer writes go through `FrameUploads` or the pass contexts. No private
@@ -43,6 +49,10 @@ shader, premultiplied alpha:
 - pieces of a ring (`KIND_ARC`): a track and the fill over it in one quad, flat or round
   ends. `widget_asset::arc` decides where they are, for the editor's outline and the
   shader alike
+- the line of a path (`KIND_PATH`): the box is cut into cells of 64 units, and each cell the
+  line touches is one quad that takes the distance to the nearest piece near it, so a
+  translucent line is even where it crosses itself. The points ride in the batch before the
+  cells (`KIND_POINTS`, eight to a row), and `widget_component::path` bins them
 - glyphs from the atlas, with outline and drop shadow
 - clipping per primitive (including a rounded clip), so clips never split batches
 - opacity and a 2D transform (translate, scale, rotation) per primitive
@@ -161,9 +171,9 @@ whole kind is absent.
 
 Each button of the widget a `WidgetComponent` names has its own events: `widget::<widget id>.<button node ids>.<phase>`
 for `clicked`, `pressed`, `released`, `hovered`, `unhovered`, `focused`, `unfocused` (`component/src/events.rs`). Instanced widgets' buttons
-are included; ids make renaming a button, its action or the file harmless. Sliders, check boxes and text
-inputs have theirs in the same way: `changed` (and `committed`, but for a check box) in place of the first
-three phases, with the value as their one field.
+are included; ids make renaming a button, its action or the file harmless. Sliders, check boxes, text
+inputs, combo boxes and scroll boxes have theirs in the same way: `changed` (and `committed` for a slider and a
+text input) in place of the first three phases, with the value as their one field. A scroll box has only `changed`.
 
 - Editor: the root plugin registers an `AssetPathSlot` for `WidgetComponent.widget_asset` and an
   `AssetEventSource` for the `widget` kind (`src/event_source.rs`), so the Blueprint palette offers "On Play

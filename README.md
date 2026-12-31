@@ -6,7 +6,7 @@ The `.widget` asset and a WYSIWYG editor for building user interfaces.
 
 A widget is a tree of nodes: **panels** that arrange children (canvas, vertical/horizontal box,
 overlay, grid, wrap box, scroll box, size box, scale box, border), **leaves** that draw something
-(text, image, button, check box, slider, progress bar, ring progress, text input, combo box, spacer), a **named
+(text, image, button, check box, slider, progress bar, ring progress, path, text input, combo box, spacer), a **named
 slot** (a hole users of the widget can fill) and **widget** nodes, which are *other widgets*.
 
 Widgets refer to each other by **id**, a UUID stored inside the file (`"id"`). Never by name or
@@ -30,9 +30,9 @@ A widget can declare **parameters** (typed values) that drive node properties.
 The parameters are what a script can reach: Blueprint offers a **Set** and a
 **Get** node for each, next to the events of the buttons and controls. A node holds the parameter's
 permanent id, so renaming it breaks nothing; removing or retyping it is a
-compile error. Margins have no script method, so they get no node, and the
-two-number getter is not yet visible to scripts, so there is only a Set node
-for it. Hand-written code names a parameter by name or by `#<id>`. A widget node
+compile error. A two-number parameter reads as a `Vec2`, and a margins
+parameter as a `Vec4` in the order the Details panel lists its four numbers
+(left, top, right and bottom for a padding). Hand-written code names a parameter by name or by `#<id>`. A widget node
 sets them per instance, or passes one of its own parameters through. A **named slot** is filled
 with the children of the widget node that uses it.
 
@@ -51,20 +51,25 @@ languages. The page on translated games in the engine documentation
 
 ## Controls
 
-A slider, a check box and a text input hold a value the player changes with the mouse, the
+A slider, a check box, a text input, a combo box and a scroll box hold a value the player changes with the mouse, the
 keyboard or a gamepad (`asset/src/controls.rs`, `component/src/controls.rs`,
-`component/src/interaction.rs`, `component/src/field.rs`).
+`component/src/interaction.rs` and its folder, `component/src/field.rs`).
 
 | Control | Events | Script methods |
 |---------|--------|----------------|
 | Slider | **Changed** (`value`) all along a drag, **Committed** when let go | `set_slider_value`, `get_slider_value` |
 | Check box | **Changed** (`checked`) | `set_checked`, `is_checked` |
 | Text input | **Changed** (`text`) at each edit, **Committed** on Enter or when left | `set_input_text`, `get_input_text` |
+| Combo box | **Changed** (`index`, from 0; -1 for none) | `set_selected_option`, `get_selected_option` |
+| Scroll box | **Changed** (`offset`) as it scrolls | `set_scroll_offset`, `get_scroll_offset` |
 
 A control whose value is linked to a parameter sets that parameter. The value of any other is
 held by the component while it lives and is not saved. Setting one from a script raises no event.
-Combo boxes and scroll boxes do not respond to the player yet, and a text input has no input
-method editor (IME) support.
+A text input has no input method editor (IME) support, and a scroll box is not scrolled by dragging
+its content.
+
+Game code in Rust reads what happened in the last frame with `WidgetComponent::events`
+(`component/src/happened.rs`).
 
 ## Keyboard and gamepad
 
@@ -76,7 +81,8 @@ both).
 |-------|------|
 | Arrows, D-pad, left stick | move to the nearest button or control that way; along a slider, move the slider |
 | Tab, Shift+Tab | next and previous button or control in tree order |
-| Enter, Space, the bottom face button | press the focused button or tick the focused check box, like a click |
+| Enter, Space, the bottom face button | press the focused button, tick the focused check box or open the focused combo box, like a click |
+| Page Up, Page Down, the right stick | scroll a scroll box |
 | Escape, the right face button | `on_back` of the widget |
 
 In the **UI** input mode (the *Set Input Mode* node) a button marked **Focused first** takes the
@@ -88,11 +94,41 @@ UI input mode.
 Each button says where a direction leads (**Up**, **Down**, **Left**, **Right**): another
 button's name, `stop`, `wrap` (come back in from the far side) or empty (the nearest one). A
 button with **Focusable** off is skipped. Controls have the same settings. While a text input has
-the focus the keyboard types into it: only Tab, Escape, and Up and Down move on.
+the focus the keyboard types into it: only Tab, Escape, and Up and Down move on. An open list takes
+the keys first, and back only closes it. A scroll box scrolls to what gets the focus.
 
 Scripts use *Set Focus*, *Clear Focus* and *Get Focus* on the widget component, the button
 events **Focused** and **Unfocused**, and the component event *On Back*. Controllers are read by
 the input plugin, so a project without it has the keyboard only.
+
+## Paths
+
+A **Path** draws a line along SVG path data (`widget_asset::path`): cubic Bézier curves with an anchor at
+each end, cut to a part of its length (`trim_start`, `trim_end`, `trim_offset`) and coloured flat, over its
+box or along itself. Any node can follow one: `follow_path` names it, `follow_at` is how far along and
+`follow_turn` turns the node with it. Renaming a path renames it in what follows it.
+
+In the designer, the points of a selected path are dragged (`editor::designer::points`): the command key
+bends the path at an anchor, a double click on the line adds one, and an Alt click or Delete removes one.
+
+## Animations
+
+A `.widget` holds named animations: tracks of keys that change properties, layout and parameters over
+time, and markers. The keys and their curves are the engine's (`pulsar_keyframes`), the ones a
+sequence has. A file with an animation is written as format 2, and one without stays format 1. One
+whose tracks move parts one after another is format 3, which older builds refuse rather than show wrongly.
+
+- `widget_asset::model::animation` is the model: what can be animated, `posed` (the widget at a time),
+  `edit_at` (an edit at a time, which becomes keys) and the playhead. The editor and the runtime use
+  the same evaluation.
+- A track can move the letters, words or lines of a text, or the children of a container, one after
+  another (`Track::each`). `widget_asset::parts` cuts the text and places each glyph for the game and the
+  designer alike.
+- A text shows the property `number` in place of `{number}`, so a track on it counts.
+- `widget_component::animation` plays them. A frame in which nothing plays reads no component.
+- Scripts use *Play*, *Pause*, *Stop*, *Seek* and *Set Speed* on the widget component. The end and each
+  marker raise an event, `widget::<widget id>.anim.<animation id>.finished` and `.marker.<marker id>`.
+- An animation of an instanced widget cannot be played from outside it.
 
 ## The editor
 
@@ -103,6 +139,7 @@ the input plugin, so a project without it has the keyboard only.
 | Hierarchy | outline with rename, reorder/reparent by drag, hide/lock, search, context menu |
 | Details | schema-driven properties, layout (anchor picker), instance parameters, widget settings |
 | Parameters | declare parameters and see what they drive |
+| Timeline | the animations: tracks and keys on the shared time surface (`ui::timeline`), markers, easing, moving parts one after another, Auto Key, preview in the designer |
 | Issues | validation with one-click repairs |
 
 Every edit is one undo step (a whole drag is one). The designer paints through GPUI's renderer

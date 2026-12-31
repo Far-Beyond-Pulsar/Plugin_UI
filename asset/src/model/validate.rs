@@ -2,14 +2,17 @@
 //! that have an obvious fix.
 
 use pulsar_findings::Message;
+use pulsar_keyframes::{ticks_to_seconds, Tick};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use super::animation::{Animation, AnimationId, Track};
 use super::id::{NodeId, ParamId, WidgetId};
 use super::node::{Arg, Node};
 use super::schema::{Children, Kind, SlotKind};
 use super::widget::WidgetAsset;
 use super::{Issue, Severity};
+use crate::path::{BadPath, Path};
 
 /// Where other widgets come from: the project's library in the editor, a
 /// loaded set in tests or at runtime.
@@ -82,6 +85,14 @@ pub enum WidgetFix {
         node: NodeId,
         name: String,
     },
+    RemoveTrack {
+        animation: AnimationId,
+        track: u32,
+    },
+    LengthenAnimation {
+        animation: AnimationId,
+        to: Tick,
+    },
     /// Needs the library; handled by the editor.
     NewWidgetId,
 }
@@ -93,6 +104,8 @@ impl WidgetFix {
                 format!("Rename to {name}")
             }
             WidgetFix::RemoveTarget { .. } => "Unlink".to_string(),
+            WidgetFix::RemoveTrack { .. } => "Remove track".to_string(),
+            WidgetFix::LengthenAnimation { .. } => "Make it longer".to_string(),
             WidgetFix::RemoveOverride { .. } => "Remove value".to_string(),
             WidgetFix::ResetParameterDefault { .. } => "Reset default".to_string(),
             WidgetFix::AssignSlot { slot: Some(s), .. } => format!("Fill slot {s}"),
@@ -147,6 +160,7 @@ impl WidgetAsset {
         self.check_names(&mut issues);
         self.check_structure(&mut issues);
         self.check_parameters(&mut issues);
+        self.check_animations(&mut issues);
         self.check_instances(lib, &mut issues);
         issues.sort_by_key(|i| std::cmp::Reverse(i.severity));
         issues
@@ -232,7 +246,7 @@ impl WidgetAsset {
                 );
             }
             match node.kind {
-                Kind::Text if node.view().text("text").is_empty() => {
+                Kind::Text if crate::display::shown_text(&node.view()).is_empty() => {
                     issues.push(
                         Issue::new(
                             Severity::Info,
@@ -251,6 +265,23 @@ impl WidgetAsset {
                         )
                         .on(node.id),
                     );
+                }
+                Kind::Path => {
+                    let written = node.view().text("path");
+                    let problem = match Path::parse(&written) {
+                        Err(BadPath(at)) => Some(Message::new(
+                            "UiEditor.Problem.BadPath",
+                            "The path can't be read from character %{at} on, so nothing is drawn",
+                        )
+                        .with("at", written.get(..at).unwrap_or(&written).chars().count() + 1)),
+                        Ok(path) => path.is_empty().then(|| Message::new(
+                            "UiEditor.Problem.EmptyPath",
+                            "The path has no line, so nothing is drawn",
+                        )),
+                    };
+                    issues.extend(problem.map(|text| {
+                        Issue::new(Severity::Warning, node.name.clone(), text).on(node.id)
+                    }));
                 }
                 Kind::Unknown => {
                     issues.push(
@@ -296,6 +327,23 @@ impl WidgetAsset {
             }
         }
         visit(&self.root, None, issues);
+        self.root.walk(&mut |n| {
+            let path = n.view().text("follow_path");
+            if !path.is_empty() && !self.has_path(&path) {
+                issues.push(
+                    Issue::new(
+                        Severity::Warning,
+                        n.name.clone(),
+                        Message::new(
+                            "UiEditor.Problem.NoPathToFollow",
+                            "It follows `%{name}`, but no path in this widget is called that",
+                        )
+                        .with("name", &path),
+                    )
+                    .on(n.id),
+                );
+            }
+        });
     }
 
     fn check_parameters(&self, issues: &mut Vec<Issue<WidgetFix>>) {
@@ -377,6 +425,68 @@ impl WidgetAsset {
                 }
             }
         }
+    }
+
+    fn check_animations(&self, issues: &mut Vec<Issue<WidgetFix>>) {
+        for animation in &self.animations {
+            for track in &animation.tracks {
+                if self.track_fits(track) {
+                    self.check_parts(animation, track, issues);
+                    continue;
+                }
+                let text = Message::new(
+                    "UiEditor.Problem.TrackGone",
+                    "The animation `%{name}` changes something this widget no longer has, or of another type; that track does nothing",
+                )
+                .with("name", &animation.name);
+                let issue = Issue::new(Severity::Warning, animation.name.clone(), text).with_fix(
+                    WidgetFix::RemoveTrack {
+                        animation: animation.id,
+                        track: track.id,
+                    },
+                );
+                issues.push(
+                    match track.target.node().filter(|n| self.node(*n).is_some()) {
+                        Some(node) => issue.on(node),
+                        None => issue,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Whether the last part of a widget that `track` moves gets to its last key.
+    fn check_parts(
+        &self,
+        animation: &Animation,
+        track: &Track,
+        issues: &mut Vec<Issue<WidgetFix>>,
+    ) {
+        let (Some(each), Some(last)) = (track.each, track.keys.last()) else {
+            return;
+        };
+        let count = self.count_parts(track);
+        let end = last.t + each.last(count);
+        if count < 2 || end <= animation.duration {
+            return;
+        }
+        let text = Message::new(
+            "UiEditor.Problem.PartsCut",
+            "The animation `%{name}` ends before the last of %{count} parts is done; it needs %{seconds} seconds",
+        )
+        .with("name", &animation.name)
+        .with("count", count)
+        .with("seconds", format!("{:.2}", ticks_to_seconds(end)));
+        let issue = Issue::new(Severity::Warning, animation.name.clone(), text).with_fix(
+            WidgetFix::LengthenAnimation {
+                animation: animation.id,
+                to: end,
+            },
+        );
+        issues.push(match track.target.node() {
+            Some(node) => issue.on(node),
+            None => issue,
+        });
     }
 
     fn check_instances(&self, lib: &dyn WidgetSource, issues: &mut Vec<Issue<WidgetFix>>) {
@@ -519,6 +629,16 @@ impl WidgetAsset {
             WidgetFix::RemoveTarget { param, node, prop } => {
                 if let Some(p) = self.parameters.iter_mut().find(|p| p.id == *param) {
                     p.targets.retain(|t| !(t.node == *node && &t.prop == prop));
+                }
+            }
+            WidgetFix::LengthenAnimation { animation, to } => {
+                if let Some(animation) = self.animation_mut(*animation) {
+                    animation.duration = animation.duration.max(*to);
+                }
+            }
+            WidgetFix::RemoveTrack { animation, track } => {
+                if let Some(a) = self.animation_mut(*animation) {
+                    a.tracks.retain(|t| t.id != *track);
                 }
             }
             WidgetFix::RemoveOverride { node, param } => {

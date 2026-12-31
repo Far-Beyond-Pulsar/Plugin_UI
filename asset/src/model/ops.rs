@@ -7,6 +7,7 @@ use std::collections::HashSet;
 
 use serde_json::Value as Json;
 
+use super::animation::TrackTarget;
 use super::id::{NodeId, ParamId, WidgetId};
 use super::node::{Arg, Instance, Node};
 use super::schema::{Children, Kind, SlotKind, ValueClass};
@@ -214,6 +215,7 @@ impl WidgetAsset {
         for param in &mut self.parameters {
             param.targets.retain(|t| !gone.contains(&t.node));
         }
+        self.drop_tracks(|t| t.node().is_some_and(|n| gone.contains(&n)));
         Ok(removed)
     }
 
@@ -376,6 +378,7 @@ impl WidgetAsset {
         for param in &mut self.parameters {
             param.targets.retain(|t| t.node != id);
         }
+        self.drop_tracks(|t| t.node() == Some(id));
         Ok(())
     }
 
@@ -390,13 +393,37 @@ impl WidgetAsset {
         Ok(p.children.remove(at))
     }
 
+    /// Rename a widget, and what names it: the widgets that follow it, if it is a
+    /// path.
     pub fn rename(&mut self, id: NodeId, name: &str) -> Result<(), OpError> {
         let name = name.trim();
         if name.is_empty() {
             return Err(OpError::BadName);
         }
-        self.node_mut(id).ok_or(OpError::NotFound)?.name = name.to_string();
+        let node = self.node_mut(id).ok_or(OpError::NotFound)?;
+        let old = std::mem::replace(&mut node.name, name.to_string());
+        let is_path = node.kind == Kind::Path;
+        // Another path of that name is the one that is followed.
+        if is_path && !self.has_path(&old) {
+            fn follow(node: &mut Node, old: &str, name: &str) {
+                if node.view().text("follow_path") == old {
+                    node.set_prop("follow_path", name.into());
+                }
+                for child in &mut node.children {
+                    follow(child, old, name);
+                }
+            }
+            follow(&mut self.root, &old, name);
+        }
         Ok(())
+    }
+
+    /// Whether a path is called `name`.
+    pub fn has_path(&self, name: &str) -> bool {
+        let mut found = false;
+        self.root
+            .walk(&mut |n| found |= n.kind == Kind::Path && n.name == name);
+        found
     }
 
     // ── Parameters ─────────────────────────────────────────────────────────
@@ -414,6 +441,7 @@ impl WidgetAsset {
     /// instances.
     pub fn remove_parameter(&mut self, id: ParamId) {
         self.parameters.retain(|p| p.id != id);
+        self.drop_tracks(|t| *t == TrackTarget::Param { param: id });
         fn clear(node: &mut Node, id: ParamId) {
             if let Some(instance) = &mut node.instance {
                 instance.overrides.retain(|_, arg| *arg != Arg::Bind(id));
@@ -513,7 +541,7 @@ pub fn sanitize_name(text: &str, fallback: &str) -> String {
 }
 
 /// `base`, or `base_1`, `base_2`, ... the first that isn't in `taken`.
-fn next_free(base: &str, taken: &HashSet<String>) -> String {
+pub(super) fn next_free(base: &str, taken: &HashSet<String>) -> String {
     if !taken.contains(base) {
         return base.to_string();
     }

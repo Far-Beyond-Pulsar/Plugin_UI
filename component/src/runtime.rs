@@ -15,33 +15,38 @@
 //! one element changes, which is the shape to avoid.
 
 use pulsar_findings::Message;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 
 use crate::scaling::ScreenScaling;
 use glam::{DMat4, DVec3, Vec3};
 use helio_ui_api::{UiBatch, UiFrame, UiLayer, UiPlacement, UiPlacements};
+use pulsar_keyframes::Tick;
 use pulsar_localization::Language;
 use pulsar_scenedb::gpu::TextureStore;
 use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::owner_of;
 use pulsar_world_registry::pulsar_scene_model::drawn_view::DrawnView;
 use pulsar_world_registry::pulsar_scene_model::hierarchy_transform::world_matrix_of;
-use pulsar_world_registry::pulsar_scene_model::presentation::{self, Subtitle};
+use pulsar_world_registry::pulsar_scene_model::presentation::{self, LoadingScreen, Subtitle};
 use pulsar_world_registry::pulsar_scene_model::shown::is_shown;
 use pulsar_world_registry::pulsar_scene_model::{Parent, Transform, Visibility};
 use serde_json::Value as Json;
-use widget_asset::controls;
+use widget_asset::controls::{self, OpenList};
 use widget_asset::display::{self, DisplayOptions, PreviewState};
-use widget_asset::layout::{TextMetrics, layout, text_size};
-use widget_asset::model::schema::Kind;
-use widget_asset::model::{NodeId, ParamId, Vec2, WidgetAsset};
-use widget_asset::resolve::{ResolvedNode, drive, resolve_with};
+use widget_asset::layout::{TextMetrics, layout, place_transforms, text_size};
+use widget_asset::model::animation::Track;
+use widget_asset::model::schema::{Kind, PropType, ValueClass};
+use widget_asset::model::{AnimationId, NodeId, ParamId, TrackTarget, Vec2, WidgetAsset};
+use widget_asset::parts::{Moving, Part};
+use widget_asset::resolve::{ResolvedNode, drive, drive_slot, move_children, resolve_with};
 
+use crate::animation::Playback;
 use crate::assets::LoadedWidget;
 use crate::component::{BoundImages, FocusRequest, WidgetComponent, WidgetParams};
 use crate::controls::ControlValues;
 use crate::field::Field;
+use crate::happened::WidgetEvent;
 use crate::paint::{self, Mapping};
 
 /// A widget's loaded images, with how it wants them held.
@@ -84,6 +89,11 @@ const PAINT_ONLY: &[&str] = &[
     "segments",
     "segment_gap",
     "caps",
+    "stroke_width",
+    "gradient_along",
+    "trim_start",
+    "trim_end",
+    "trim_offset",
     "value",
     "min",
     "max",
@@ -104,11 +114,14 @@ const PAINT_ONLY: &[&str] = &[
     "check_color",
     "box_color",
     "text_color",
-    "angle",
     "enabled",
     "stretch",
     "slice",
     "source",
+    "selected",
+    "highlight_color",
+    "scrollbar_visible",
+    "scrollbar_color",
     "action",
     "focus_color",
     "focus_outline_color",
@@ -120,7 +133,20 @@ const PAINT_ONLY: &[&str] = &[
     "focus_left",
     "focus_right",
     "tooltip",
+    "touch_key",
     "justify",
+];
+
+/// Properties that move a node as it is drawn. Its layout stays, so only the
+/// transforms are worked out again.
+const TRANSFORM_ONLY: &[&str] = &[
+    "translate",
+    "scale",
+    "pivot",
+    "angle",
+    "follow_path",
+    "follow_at",
+    "follow_turn",
 ];
 
 /// What the runtime did, for tests and measurements.
@@ -159,7 +185,8 @@ pub struct Placing {
 impl Placing {
     fn of(c: &WidgetComponent) -> Self {
         Self {
-            visible: c.enabled,
+            visible: c.enabled
+                && (!c.touch_only || cfg!(any(target_os = "android", target_os = "ios"))),
             z_order: c.z_order,
             world_space: c.world_space,
             anchor: c.screen_anchor,
@@ -198,6 +225,8 @@ pub type NodeKey = Vec<NodeId>;
 pub struct Instance {
     /// Names the widget in the layers.
     pub key: u64,
+    /// The object the widget is on; the widget itself when it is on none.
+    owner: Entity,
     /// Its placement row, while it is a world widget.
     pub slot: u32,
     pub placing: Placing,
@@ -208,6 +237,8 @@ pub struct Instance {
     pub parameters: WidgetParams,
     /// The values of the controls no parameter is linked to.
     pub controls: ControlValues,
+    /// The animations that show a pose, the last started last.
+    pub animations: Vec<Playback>,
     pub images: BoundImages,
     pub pose: Option<Pose>,
     /// Moves whenever what the widget draws can differ.
@@ -249,6 +280,9 @@ pub struct ViewItem {
     values: HashMap<ParamId, Json>,
     /// The control values its tree shows.
     controls: ControlValues,
+    /// What the animations change, one each, and which animations those are.
+    tracks: Vec<BoundTrack>,
+    animations: Vec<AnimationId>,
     /// The size it was laid out in, in widget units.
     pub layout_size: Vec2,
     /// Widget units to the view's layer.
@@ -273,6 +307,8 @@ pub struct View {
     built: Option<(u64, u64)>,
     /// The subtitle as painted for this view.
     subtitle: Option<PaintedSubtitle>,
+    /// The loading screen as painted for this view.
+    loading: Option<PaintedLoading>,
     last_used: u64,
 }
 
@@ -283,6 +319,16 @@ struct PaintedSubtitle {
     revision: u64,
     primitives: Arc<[helio_ui_api::UiPrimitive]>,
 }
+
+struct PaintedLoading {
+    /// The loading screen's revision and the screen scale it was painted at.
+    of: (u64, u32),
+    revision: u64,
+    primitives: Arc<[helio_ui_api::UiPrimitive]>,
+}
+
+/// The layer key of the loading screen: no widget's either.
+pub(crate) const LOADING_KEY: u64 = u64::MAX - 1;
 
 /// The layer key of the subtitle: no widget's (they count up from 1).
 const SUBTITLE_KEY: u64 = u64::MAX;
@@ -305,6 +351,25 @@ pub struct PointerCamera {
     pub origin: DVec3,
 }
 
+/// An open list of a combo box.
+pub(crate) struct Open {
+    pub widget: Entity,
+    pub node: NodeKey,
+    pub list: OpenList,
+    /// The pointer, or the accept key or button, went down on an option.
+    pub pressed: bool,
+}
+
+/// A held scrollbar.
+pub(crate) struct Thumb {
+    pub widget: Entity,
+    pub node: NodeKey,
+    /// Where along the box it was taken hold of, and how far the box was
+    /// scrolled then.
+    pub grabbed: f32,
+    pub offset: f32,
+}
+
 struct Cursors {
     widgets: ChangeCursor,
     visibility: ChangeCursor,
@@ -324,6 +389,8 @@ pub struct WidgetScene {
     hud_hidden: bool,
     /// The subtitle and its revision.
     subtitle: (u64, Option<Subtitle>),
+    /// The loading screen and its revision.
+    loading: (u64, Option<LoadingScreen>),
     /// What the words are shown in, as the world had it at the last `sync`.
     language: Arc<Language>,
     pub instances: HashMap<Entity, Instance>,
@@ -357,6 +424,16 @@ pub struct WidgetScene {
     pub(crate) changed: HashMap<(Entity, NodeKey), Json>,
     /// The slider or text input the player is still changing.
     pub(crate) uncommitted: Option<(Entity, NodeKey)>,
+    /// The combo box whose list is open.
+    pub(crate) open: Option<Open>,
+    /// The scrollbar the pointer holds.
+    pub(crate) thumb: Option<Thumb>,
+    /// Where the pointer last was, in output pixels, and whether the game
+    /// holds the cursor there (it reports motion from the same place).
+    pub(crate) pointer: Option<Vec2>,
+    pub(crate) pointer_held: bool,
+    /// What the player did in the last frame, for game code in Rust.
+    pub(crate) happened: Vec<(Entity, WidgetEvent)>,
     /// What the focus was last checked against.
     pub(crate) focus_checked: Option<(u64, u64, u64, bool)>,
     /// A script let the focus go: no Focused First button takes it back until
@@ -563,6 +640,7 @@ impl WidgetScene {
                 .flatten();
             let instance = Instance {
                 key,
+                owner: owner_of(world, entity).unwrap_or(entity),
                 slot,
                 placing,
                 owner_visible: is_shown(world, entity),
@@ -570,6 +648,7 @@ impl WidgetScene {
                 widget,
                 parameters: component.parameters.clone(),
                 controls: component.controls.clone(),
+                animations: component.animations.posed().copied().collect(),
                 images: images_of(component),
                 pose,
                 revision: key,
@@ -610,6 +689,11 @@ impl WidgetScene {
             instance.controls = component.controls.clone();
             changed = true;
         }
+        if !component.animations.posed().eq(&instance.animations) {
+            instance.animations.clear();
+            instance.animations.extend(component.animations.posed());
+            changed = true;
+        }
         if instance.images.version != component.images.version
             || instance.images.options != component.texture_options()
         {
@@ -626,12 +710,21 @@ impl WidgetScene {
         }
     }
 
+    /// Whether the presentation keeps `instance`, a screen widget, off the
+    /// screen: the HUD is hidden, or a loading screen shows that it does not
+    /// draw over.
+    fn is_put_away(&self, instance: &Instance) -> bool {
+        let loading = self.loading.1.as_ref();
+        (self.hud_hidden && !instance.placing.stays)
+            || loading.is_some_and(|screen| !screen.over.contains(&instance.owner))
+    }
+
     /// The laid-out tree of the widget on `entity`, while the game shows it in
     /// the view pointer and focus positions are in.
     pub(crate) fn shown_tree(&self, entity: Entity) -> Option<&ResolvedNode> {
         let instance = self.instances.get(&entity)?;
         let screen = !instance.placing.world_space;
-        if !instance.is_shown() || (screen && self.hud_hidden && !instance.placing.stays) {
+        if !instance.is_shown() || (screen && self.is_put_away(instance)) {
             return None;
         }
         let view = if screen {
@@ -667,6 +760,19 @@ impl WidgetScene {
         if self.subtitle.0 != revision {
             self.subtitle = (revision, subtitle());
             self.revision += 1;
+        }
+    }
+
+    /// Cover the screen with a loading screen, which changes with `revision`:
+    /// only the widgets it names stay, over it. The same revision costs
+    /// nothing.
+    pub fn set_loading(&mut self, revision: u64, screen: impl FnOnce() -> Option<LoadingScreen>) {
+        if self.loading.0 != revision {
+            let screen = screen();
+            if self.loading.1 != screen {
+                self.revision += 1;
+            }
+            self.loading = (revision, screen);
         }
     }
 
@@ -799,7 +905,7 @@ impl WidgetScene {
             if instance.placing.world_space != world || !instance.is_shown() {
                 continue;
             }
-            if self.hud_hidden && !world && !instance.placing.stays {
+            if !world && self.is_put_away(instance) {
                 continue;
             }
             let at = view.followed.get(entity).copied();
@@ -819,6 +925,7 @@ impl WidgetScene {
                 self.scaling,
                 &self.language,
                 self.field.as_ref(),
+                self.open.as_ref(),
             );
             shown.push((instance.placing.z_order, instance.key, *entity));
         }
@@ -828,9 +935,11 @@ impl WidgetScene {
                 .is_some_and(|i| i.placing.world_space == world && i.widget.is_some())
         });
         shown.sort_unstable_by_key(|(z, key, _)| (*z, *key));
-        let mut batches: Vec<UiBatch> = shown
-            .iter()
-            .filter_map(|(_, key, entity)| {
+        // Under the widgets that stay.
+        let loading = size.and_then(|output| self.loading_batch(view, output));
+        let mut batches: Vec<UiBatch> = loading
+            .into_iter()
+            .chain(shown.iter().filter_map(|(_, key, entity)| {
                 let item = view.items.get(entity)?;
                 Some(UiBatch {
                     key: *key,
@@ -838,7 +947,7 @@ impl WidgetScene {
                     primitives: item.primitives.clone(),
                     placement: self.instances.get(entity)?.slot,
                 })
-            })
+            }))
             .collect();
         // Over every widget.
         if let Some(output) = size {
@@ -855,6 +964,37 @@ impl WidgetScene {
         }
         // Painting may itself have evicted; the next call then repaints.
         view.built = Some((self.revision, epoch));
+    }
+
+    /// The loading screen in the screen view `view`, painted again only when it
+    /// or the scale changed. It has no letters, so the glyph atlas is nothing
+    /// to it.
+    fn loading_batch(&mut self, view: &mut View, output: [u32; 2]) -> Option<UiBatch> {
+        let Some(screen) = &self.loading.1 else {
+            view.loading = None;
+            return None;
+        };
+        let of = (self.loading.0, self.scaling.scale.to_bits());
+        if view.loading.as_ref().is_none_or(|p| p.of != of) {
+            let primitives = crate::loading::primitives(
+                screen.progress,
+                output,
+                self.scaling.scale,
+                crate::text_system(),
+            );
+            self.next += 1;
+            view.loading = Some(PaintedLoading {
+                of,
+                revision: self.next,
+                primitives: primitives.into(),
+            });
+        }
+        view.loading.as_ref().map(|painted| UiBatch {
+            key: LOADING_KEY,
+            revision: painted.revision,
+            primitives: painted.primitives.clone(),
+            placement: 0,
+        })
     }
 
     /// The subtitle in the screen view `view`, painted again only when it, the
@@ -904,7 +1044,7 @@ impl WidgetScene {
     /// The frame to draw on an output of `size` pixels whose frame origin is
     /// `origin` and whose picture shows the world as `drawn` says: the same `Arc`
     /// while nothing changed. `None` while there is
-    /// no widget at all.
+    /// no widget, subtitle or loading screen at all.
     pub fn frame(
         &mut self,
         size: [u32; 2],
@@ -912,7 +1052,7 @@ impl WidgetScene {
         drawn: Option<&DrawnView>,
         images: ImageSlots<'_>,
     ) -> Option<Arc<UiFrame>> {
-        if self.instances.is_empty() && self.subtitle.1.is_none() {
+        if self.instances.is_empty() && self.subtitle.1.is_none() && self.loading.1.is_none() {
             self.published.clear();
             self.screen_views.clear();
             self.world_view = View::default();
@@ -1021,10 +1161,213 @@ pub type ImageSlots<'a> = &'a dyn Fn(&BoundImages, &str) -> Option<crate::paint:
 enum Dirty {
     Nothing,
     Paint,
+    Transform,
     Layout,
-    /// Whether its words are translated changed: resolved again, from the
-    /// words as written.
-    Words,
+    /// Whether its words are translated changed, or an animation let go of
+    /// what it changed: resolved again, from the values as written.
+    Resolve,
+}
+
+/// What `node` needs now that `prop` changed.
+fn needs_of(node: &ResolvedNode, prop: &str, text: &dyn TextMetrics) -> Dirty {
+    if PAINT_ONLY.contains(&prop) || (prop == "text" && node.kind == Kind::TextInput) {
+        Dirty::Paint
+    } else if TRANSFORM_ONLY.contains(&prop) {
+        Dirty::Transform
+    } else if prop == "localize" {
+        Dirty::Resolve
+    } else if matches!(prop, "text" | "number" | "decimals" | "number_format")
+        && node.kind == Kind::Text
+        && !node.view().bool("wrap")
+    {
+        // A new text that takes the room the old one did (a counter in a
+        // face with tabular figures, a right-aligned number in a fixed
+        // slot) moves nothing.
+        let size = text_size(node, f32::INFINITY, text);
+        if size == node.desired {
+            Dirty::Paint
+        } else {
+            Dirty::Layout
+        }
+    } else {
+        Dirty::Layout
+    }
+}
+
+/// A track of a playing animation, and where in the resolved tree what it
+/// changes is.
+struct BoundTrack {
+    animation: AnimationId,
+    track: usize,
+    to: BoundTo,
+}
+
+enum BoundTo {
+    Param(ParamId, ValueClass),
+    /// The child to take at each level from the root down.
+    Prop(Vec<usize>, PropType),
+    /// The letters, words, lines or children of a widget, one after another.
+    Parts(Vec<usize>, Moving),
+    Slot(Vec<usize>, PropType),
+}
+
+impl BoundTrack {
+    /// The track, and the time its animation is at.
+    fn at<'a>(&self, asset: &'a WidgetAsset, playbacks: &[Playback]) -> Option<(&'a Track, Tick)> {
+        let playback = playbacks.iter().find(|p| p.id == self.animation)?;
+        let track = asset.animation(self.animation)?.tracks.get(self.track)?;
+        Some((track, playback.head.tick()))
+    }
+}
+
+/// The way to `node` of the widget itself, not of one it instances.
+fn way_to(tree: &ResolvedNode, node: NodeId, way: &mut Vec<usize>) -> bool {
+    if tree.own && tree.key.last() == Some(&node) {
+        return true;
+    }
+    for (index, child) in tree.children.iter().enumerate() {
+        way.push(index);
+        if way_to(child, node, way) {
+            return true;
+        }
+        way.pop();
+    }
+    false
+}
+
+/// What `playbacks` change in `tree`: of two tracks for one thing, that of the
+/// animation started last. A track with nothing to change is left out.
+fn bind(asset: &WidgetAsset, playbacks: &[Playback], tree: &ResolvedNode) -> Vec<BoundTrack> {
+    let mut taken = HashSet::new();
+    let mut bound = Vec::new();
+    for playback in playbacks.iter().rev() {
+        let Some(animation) = asset.animation(playback.id) else {
+            continue;
+        };
+        for (index, track) in animation.tracks.iter().enumerate() {
+            if track.keys.is_empty() || !asset.track_fits(track) || !taken.insert(&track.target) {
+                continue;
+            }
+            let way = |node: NodeId| {
+                let mut way = Vec::new();
+                way_to(tree, node, &mut way).then_some(way)
+            };
+            let ty = asset.target_type(&track.target);
+            let moving = asset.moving(track, 0);
+            let to = match (&track.target, ty) {
+                (TrackTarget::Param { param }, _) => asset
+                    .parameter(*param)
+                    .map(|p| BoundTo::Param(*param, p.class)),
+                (TrackTarget::Prop { node, .. }, Some(ty)) => way(*node).map(|w| match moving {
+                    Some(moving) => BoundTo::Parts(w, moving),
+                    None => BoundTo::Prop(w, ty),
+                }),
+                (TrackTarget::Slot { node, .. }, Some(ty)) => {
+                    way(*node).map(|w| BoundTo::Slot(w, ty))
+                }
+                _ => None,
+            };
+            if let Some(to) = to {
+                bound.push(BoundTrack {
+                    animation: animation.id,
+                    track: index,
+                    to,
+                });
+            }
+        }
+    }
+    // A child moved with the others is not also moved on its own.
+    bound.sort_by_key(|bound| matches!(bound.to, BoundTo::Parts(..)));
+    bound
+}
+
+fn node_at<'a>(tree: &'a mut ResolvedNode, way: &[usize]) -> &'a mut ResolvedNode {
+    way.iter()
+        .fold(tree, |node, index| &mut node.children[*index])
+}
+
+/// Put the parts of `node` where `moving` has them; returns what that needs.
+fn pose_parts(node: &mut ResolvedNode, moving: &Moving, text: &dyn TextMetrics) -> Dirty {
+    if moving.each.part != Part::Child {
+        return if node.move_parts(moving) {
+            Dirty::Paint
+        } else {
+            Dirty::Nothing
+        };
+    }
+    let mut dirty = Dirty::Nothing;
+    move_children(node, moving, |child, prop| {
+        let needs = needs_of(child, prop, text);
+        if needs > dirty {
+            dirty = needs;
+        }
+    });
+    dirty
+}
+
+/// Put what the animations change where they have it now; returns what that
+/// needs. The parameters are set with the others, not here.
+fn pose(
+    tree: &mut ResolvedNode,
+    tracks: &[BoundTrack],
+    asset: &WidgetAsset,
+    playbacks: &[Playback],
+    language: &Language,
+    text: &dyn TextMetrics,
+) -> Dirty {
+    let mut dirty = Dirty::Nothing;
+    for bound in tracks {
+        let (way, ty) = match &bound.to {
+            BoundTo::Prop(way, ty) | BoundTo::Slot(way, ty) => (way, ty),
+            BoundTo::Parts(way, moving) => {
+                let Some((_, t)) = bound.at(asset, playbacks) else {
+                    continue;
+                };
+                let moving = Moving {
+                    t,
+                    ..moving.clone()
+                };
+                let needs = pose_parts(node_at(tree, way), &moving, text);
+                if needs > dirty {
+                    dirty = needs;
+                }
+                continue;
+            }
+            BoundTo::Param(..) => continue,
+        };
+        let Some((track, t)) = bound.at(asset, playbacks) else {
+            continue;
+        };
+        let Some(value) = track.sample(ty, t) else {
+            continue;
+        };
+        let node = node_at(tree, way);
+        let needs = match &track.target {
+            TrackTarget::Prop { prop, .. } => {
+                let shown = crate::language::shown(node, prop, &value, language);
+                if !drive(node, prop, &shown) {
+                    continue;
+                }
+                needs_of(node, prop, text)
+            }
+            TrackTarget::Slot { slot, .. } => {
+                if !drive_slot(node, slot, &value) {
+                    continue;
+                }
+                // The order children are drawn in moves none of them.
+                if slot == "z_order" {
+                    Dirty::Paint
+                } else {
+                    Dirty::Layout
+                }
+            }
+            TrackTarget::Param { .. } => continue,
+        };
+        if needs > dirty {
+            dirty = needs;
+        }
+    }
+    dirty
 }
 
 /// Set the properties `param` drives under `node`; returns what that needs.
@@ -1045,25 +1388,7 @@ fn apply(
         if !drive(node, &prop, &shown) {
             continue;
         }
-        let needs = if PAINT_ONLY.contains(&prop.as_str())
-            || (prop == "text" && node.kind == Kind::TextInput)
-        {
-            Dirty::Paint
-        } else if prop == "localize" {
-            Dirty::Words
-        } else if prop == "text" && node.kind == Kind::Text && !node.view().bool("wrap") {
-            // A new text that takes the room the old one did (a counter in a
-            // face with tabular figures, a right-aligned number in a fixed
-            // slot) moves nothing.
-            let size = text_size(node, f32::INFINITY, text);
-            if size == node.desired {
-                Dirty::Paint
-            } else {
-                Dirty::Layout
-            }
-        } else {
-            Dirty::Layout
-        };
+        let needs = needs_of(node, &prop, text);
         if needs > dirty {
             dirty = needs;
         }
@@ -1186,6 +1511,7 @@ fn update_item(
     scaling: ScreenScaling,
     language: &Language,
     field: Option<&Field>,
+    open: Option<&Open>,
 ) {
     let Some((version, widget)) = &instance.widget else {
         return;
@@ -1210,6 +1536,8 @@ fn update_item(
                 language: language.revision(),
                 values,
                 controls: ControlValues::default(),
+                tracks: Vec::new(),
+                animations: Vec::new(),
                 layout_size,
                 mapping,
                 built: 0,
@@ -1229,11 +1557,30 @@ fn update_item(
     {
         return;
     }
-    if !fresh {
+    let playbacks = &instance.animations;
+    if fresh || !item.animations.iter().eq(playbacks.iter().map(|p| &p.id)) {
+        let goes_on = |id: &AnimationId| playbacks.iter().any(|p| p.id == *id);
+        // Another animation can move as a whole what this one moved in parts.
+        let in_parts = |bound: &BoundTrack| matches!(bound.to, BoundTo::Parts(..));
+        if !item.animations.iter().all(goes_on) || item.tracks.iter().any(in_parts) {
+            dirty = Dirty::Resolve;
+        }
+        item.animations.clear();
+        item.animations.extend(playbacks.iter().map(|p| p.id));
+        item.tracks = bind(&widget.asset, playbacks, &item.tree);
+    }
+    if !fresh || !item.tracks.is_empty() {
         for parameter in &widget.asset.parameters {
             let set = instance.parameters.value_of(&widget.asset, parameter);
-            let value = set
-                .and_then(|v| parameter.class.coerce(v))
+            let animated = item.tracks.iter().find_map(|bound| match bound.to {
+                BoundTo::Param(id, class) if id == parameter.id => {
+                    let (track, t) = bound.at(&widget.asset, playbacks)?;
+                    track.sample_class(class, t)
+                }
+                _ => None,
+            });
+            let value = animated
+                .or_else(|| set.and_then(|v| parameter.class.coerce(v)))
                 .unwrap_or_else(|| parameter.default.clone());
             if item.values.get(&parameter.id) != Some(&value) {
                 let needs = apply(
@@ -1249,7 +1596,7 @@ fn update_item(
                 item.values.insert(parameter.id, value);
             }
         }
-        if dirty == Dirty::Words {
+        if dirty == Dirty::Resolve {
             item.tree = words_tree(widget, &item.values, language);
             item.controls = ControlValues::default();
             stats.resolves += 1;
@@ -1261,18 +1608,34 @@ fn update_item(
         }
     }
     if item.controls != instance.controls {
-        // A control's value moves nothing around it.
+        // Only a scroll box's value moves anything.
         for (control, value) in instance.controls.of(widget) {
-            if let Some(node) = controls::find_mut(&mut item.tree, &control.key) {
-                drive(node, control.kind.prop(), value);
+            if let Some(node) = controls::find_mut(&mut item.tree, &control.key)
+                && drive(node, control.kind.prop(), value)
+                && node.kind == Kind::ScrollBox
+            {
+                dirty = Dirty::Layout;
             }
         }
         item.controls = instance.controls.clone();
     }
+    let needs = pose(
+        &mut item.tree,
+        &item.tracks,
+        &widget.asset,
+        playbacks,
+        language,
+        text.as_ref(),
+    );
+    if needs > dirty {
+        dirty = needs;
+    }
     item.mapping = mapping;
-    if dirty == Dirty::Layout {
+    if dirty >= Dirty::Layout {
         layout(&mut item.tree, layout_size, text.as_ref());
         stats.layouts += 1;
+    } else if dirty == Dirty::Transform {
+        place_transforms(&mut item.tree);
     }
     item.built = instance.revision;
 
@@ -1304,6 +1667,8 @@ fn update_item(
                 .filter(|f| f.widget == entity && f.node == node.key)
                 .map(|f| f.shown.clone())
         },
+        open.filter(|open| open.widget == entity)
+            .map(|open| (open.node.as_slice(), &open.list)),
         &mut commands,
     );
     let mut primitives = Vec::with_capacity(item.primitives.len());
@@ -1345,14 +1710,19 @@ pub fn runtime_of(world: &World) -> Option<WidgetRuntime> {
         .map(|(_, runtime)| runtime.clone())
 }
 
-/// `world`'s widget runtime, made if it has widgets and none yet.
+/// Whether something staging the game shows a picture of its own on screen: a
+/// subtitle or a loading screen.
+pub(crate) fn is_staged(world: &World) -> bool {
+    presentation::get(world)
+        .is_some_and(|staged| staged.subtitle().is_some() || staged.loading().is_some())
+}
+
+/// `world`'s widget runtime, made if it has something to show and none yet.
 pub fn ensure_runtime(world: &mut World) -> Option<WidgetRuntime> {
     if let Some(runtime) = runtime_of(world) {
         return Some(runtime);
     }
-    let subtitled =
-        presentation::get(world).is_some_and(|presentation| presentation.subtitle().is_some());
-    if !subtitled {
+    if !is_staged(world) {
         world.query::<&WidgetComponent>().next()?;
     }
     let runtime = WidgetRuntime::default();

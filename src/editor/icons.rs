@@ -25,6 +25,7 @@ pub fn kind_icon(kind: Kind) -> IconName {
         Kind::Slider => IconName::ControlSlider,
         Kind::ProgressBar => IconName::Activity,
         Kind::RingProgress => IconName::PercentageCircle,
+        Kind::Path => IconName::DesignNib,
         Kind::TextInput => IconName::InputField,
         Kind::ComboBox => IconName::ChevronsUpDown,
         Kind::Spacer => IconName::ResizeCorner,

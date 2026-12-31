@@ -5,7 +5,7 @@ fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance
     let p = primitives[instance];
     var out: UiVarying;
     out.instance = instance;
-    if (p.info.x & 255u) == 0u {
+    if !draws(p) {
         out.position = vec4<f32>(0.0, 0.0, 0.0, 0.0);
         return out;
     }

@@ -8,6 +8,7 @@
 
 mod input;
 pub mod overlay;
+pub(crate) mod points;
 mod toolbar;
 
 use std::cell::Cell;
@@ -24,6 +25,7 @@ use ui::{ActiveTheme, IconName};
 use ui_common::in_task::InTask as _;
 
 use crate::display::DisplayOptions;
+use crate::model::animation::Keying;
 use crate::model::{NodeId, Rect, Vec2, WidgetAsset};
 
 use super::canvas::geometry::Guide;
@@ -32,6 +34,7 @@ use super::commands::Ctx;
 use super::common::panel::dock_panel;
 use super::frame::{Frame, FrameKey};
 use super::icons::{LibraryDrag, NodeDrag, PaletteDrag};
+use crate::path::AnchorId;
 use overlay::{Colors, DropPreview, OverlayData, ViewShot};
 
 /// What a mouse drag on the canvas is doing.
@@ -48,6 +51,8 @@ pub(crate) enum Gesture {
     },
     Move(MoveGesture),
     Resize(ResizeGesture),
+    /// Dragging a point of a path.
+    Point(points::PointGesture),
     /// Dragging a widget that a box arranges, to a new place in the tree.
     Reorder {
         ids: Vec<NodeId>,
@@ -58,6 +63,8 @@ pub(crate) enum Gesture {
 
 pub(crate) struct MoveGesture {
     pub before: WidgetAsset,
+    /// Where the drag's change goes, as it was when it began.
+    pub keying: Option<Keying>,
     pub start_mouse: Vec2,
     pub items: Vec<MoveItem>,
     pub targets: Vec<Rect>,
@@ -78,6 +85,8 @@ pub(crate) struct MoveItem {
 
 pub(crate) struct ResizeGesture {
     pub before: WidgetAsset,
+    /// Where the drag's change goes, as it was when it began.
+    pub keying: Option<Keying>,
     pub id: NodeId,
     pub handle: super::canvas::geometry::Handle,
     pub start_mouse: Vec2,
@@ -93,6 +102,8 @@ pub struct DesignerPanel {
     pub(crate) frame: Option<Arc<Frame>>,
     pub(crate) hover: Option<NodeId>,
     pub(crate) gesture: Option<Gesture>,
+    /// The point of a path pressed last, which shows its control points.
+    pub(crate) point: Option<(NodeId, AnchorId)>,
     pub(crate) drop_preview: Option<DropPreview>,
     pub(crate) guides: Vec<Guide>,
     /// The pointer, in canvas pixels.
@@ -137,6 +148,7 @@ impl DesignerPanel {
             cx.observe(&ctx.sel, |_, _, cx| cx.notify()),
             cx.observe(&ctx.view, |_, _, cx| cx.notify()),
             cx.observe(&ctx.lib, |_, _, cx| cx.notify()),
+            cx.observe(&ctx.motion, |_, _, cx| cx.notify()),
         ];
         open_file_index(project_root.clone(), cx);
         Self {
@@ -145,6 +157,7 @@ impl DesignerPanel {
             frame: None,
             hover: None,
             gesture: None,
+            point: None,
             drop_preview: None,
             guides: Vec::new(),
             mouse: None,
@@ -185,6 +198,7 @@ impl DesignerPanel {
             self.ctx.lib.read(cx).revision(),
             size,
             &options,
+            self.ctx.posed_at(cx).map(|(a, t)| (a.id, t)),
         );
         if let Some(frame) = &self.frame {
             if frame.key == key {
@@ -196,8 +210,12 @@ impl DesignerPanel {
             window,
             family: cx.theme().font_family.clone(),
         };
+        let posed = self
+            .ctx
+            .posed_at(cx)
+            .map(|(animation, t)| doc.asset().posed(animation, t));
         let frame = Arc::new(Frame::build(
-            doc.asset(),
+            posed.as_ref().unwrap_or(doc.asset()),
             &*library,
             key,
             size,
@@ -262,6 +280,9 @@ impl DesignerPanel {
                 .copied()?;
             Some((v.vec2("anchor_min"), v.vec2("anchor_max"), parent))
         });
+        let points = self
+            .drawn_path(&frame, cx)
+            .map(|d| d.marks(self.active_point(&d)));
         let mut locked = HashSet::new();
         widget.root.walk(&mut |n| {
             if n.editor.locked {
@@ -299,6 +320,7 @@ impl DesignerPanel {
             resizable: primary_is_canvas
                 && primary.is_some_and(|p| widget.node(p).is_some_and(|n| !n.editor.locked)),
             anchors,
+            points,
             guides: self.guides.clone(),
             marquee,
             drop: self.drop_preview.clone(),
@@ -327,6 +349,10 @@ impl Render for DesignerPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         self.auto_fit(window, cx);
+        // A drag is of one moment.
+        if self.gesture.is_none() && self.ctx.motion.read(cx).clock.playing {
+            cx.on_next_frame(window, |this, _, cx| this.ctx.play_on(cx));
+        }
         let frame = self.ensure_frame(window, cx);
         *self.ctx.frame.borrow_mut() = Some(frame.clone());
         let data = self.overlay_data(frame, cx);
@@ -375,6 +401,7 @@ impl Render for DesignerPanel {
                 .size_full(),
             )
             .child(toolbar)
+            .children(self.render_preview_note(cx))
             .child(status)
             .context_menu(move |menu, window, cx| {
                 super::menus::node_menu(menu, &ctx_menu, window, cx)

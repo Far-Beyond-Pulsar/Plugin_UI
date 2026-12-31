@@ -4,7 +4,6 @@
 use engine_backend::scene::game_hooks::GameSessionRegistration;
 use engine_backend::scene::{ClassSpec, ComponentsBuilder};
 use helio_component::asset_component::{AssetLoaderRegistration, AssetReloadRegistration};
-#[cfg(feature = "gpu")]
 use pulsar_world_registry::systems::COMPONENTS;
 use pulsar_world_registry::System;
 use widget_component::WidgetComponent;
@@ -12,16 +11,22 @@ use widget_component::WidgetComponent;
 /// The `.widget` files' kind for hot reload.
 const WIDGET_FILES: &str = "pulsar.ui.widget";
 
+/// Moves the animations on.
+const ANIMATION: System =
+    System::new("pulsar.ui.animation", widget_component::animation::system).after(&[COMPONENTS]);
 /// Takes the pointer events and raises the clicks as `on_action`.
 #[cfg(feature = "gpu")]
-const SYSTEMS: &[System] = &[System::new(
-    "pulsar.ui.interaction",
-    widget_component::interaction::system,
-)
-.after(&[COMPONENTS])];
+const SYSTEMS: &[System] = &[
+    ANIMATION,
+    System::new(
+        "pulsar.ui.interaction",
+        widget_component::interaction::system,
+    )
+    .after(&[COMPONENTS, "pulsar.ui.animation"]),
+];
 /// A dedicated server has no pointer.
 #[cfg(not(feature = "gpu"))]
-const SYSTEMS: &[System] = &[];
+const SYSTEMS: &[System] = &[ANIMATION];
 
 fn is_widget_file(path: &std::path::Path) -> bool {
     path.extension()

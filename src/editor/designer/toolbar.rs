@@ -6,8 +6,8 @@ use gpui::*;
 use ui::button::{Button, ButtonVariants};
 use ui::menu::DropdownMenu;
 use ui::tag::Tag;
-use ui::{h_flex, ActiveTheme, Disableable, IconName, Selectable, Sizable};
-use ui_common::chrome;
+use ui::{h_flex, ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable};
+use ui_common::{chrome, tokens::ICON_ROW};
 
 use crate::display::PreviewState;
 use crate::model::{SlotKind, Vec2};
@@ -307,6 +307,58 @@ impl DesignerPanel {
             })
     }
 
+    /// Which animation and time the canvas shows, so that a pose is not taken
+    /// for the widget at rest.
+    pub(super) fn render_preview_note(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let theme = cx.theme();
+        let (animation, t) = self.ctx.posed_at(cx)?;
+        let seconds = format!("{:.2}", pulsar_keyframes::ticks_to_seconds(t));
+        let ctx = self.ctx.clone();
+        Some(
+            h_flex()
+                .occlude()
+                .absolute()
+                .top(px(56.0))
+                .left(px(8.0))
+                .gap_2()
+                .items_center()
+                .pl_2()
+                .pr_1()
+                .py_0p5()
+                .rounded(px(6.0))
+                .bg(theme.popover.opacity(0.94))
+                .border_1()
+                .border_color(theme.info.opacity(0.5))
+                .text_xs()
+                .text_color(theme.foreground)
+                .child(
+                    Icon::new(IconName::Keyframes)
+                        .size(ICON_ROW)
+                        .text_color(theme.info),
+                )
+                .child(
+                    rust_i18n::t!(
+                        "UiEditor.Timeline.Previewing",
+                        name = animation.name,
+                        seconds = seconds
+                    )
+                    .to_string(),
+                )
+                .child(
+                    Button::new("preview-rest")
+                        .label(rust_i18n::t!("UiEditor.Timeline.ShowRest").to_string())
+                        .ghost()
+                        .xsmall()
+                        .on_click(move |_, _, cx| {
+                            ctx.motion.update(cx, |m, cx| {
+                                m.rest();
+                                cx.notify();
+                            })
+                        }),
+                ),
+        )
+    }
+
     /// Pointer position, selection and the last message, along the bottom.
     pub(super) fn render_status(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
@@ -316,6 +368,18 @@ impl DesignerPanel {
         let selected = self.ctx.sel.read(cx).len();
         let notice = view.notice.clone();
         let screen = view.screen_size(widget);
+        let tip = self
+            .frame
+            .as_ref()
+            .filter(|frame| notice.is_none() && self.drawn_path(frame, cx).is_some())
+            .map(|_| {
+                let (command, alt) = if cfg!(target_os = "macos") {
+                    ("Cmd", "Option")
+                } else {
+                    ("Ctrl", "Alt")
+                };
+                rust_i18n::t!("UiEditor.Designer.PathTip", command = command, alt = alt).to_string()
+            });
 
         h_flex()
             .absolute()
@@ -345,6 +409,18 @@ impl DesignerPanel {
                         )
                     }),
             )
+            .children(tip.map(|tip| {
+                div()
+                    .px_2()
+                    .py_0p5()
+                    .rounded(px(6.0))
+                    .bg(theme.popover.opacity(0.9))
+                    .border_1()
+                    .border_color(theme.border)
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(tip)
+            }))
             .children(notice.map(|message| {
                 h_flex()
                     .gap_1p5()

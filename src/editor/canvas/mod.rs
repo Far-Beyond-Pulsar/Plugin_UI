@@ -4,3 +4,4 @@
 pub mod geometry;
 pub mod metrics;
 pub mod paint;
+mod stroke;

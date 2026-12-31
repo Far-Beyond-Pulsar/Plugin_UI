@@ -44,6 +44,9 @@ pub struct Dock {
     /// The way the groups are laid out: `Horizontal` puts them side by side,
     /// `Vertical` stacks them.
     pub axis: Axis,
+    /// How wide (or high) each group starts; they share the room that is left
+    /// equally. Empty gives every group the same.
+    pub shares: Vec<f32>,
 }
 
 impl Dock {
@@ -53,6 +56,7 @@ impl Dock {
             groups: vec![panels],
             size,
             axis: Axis::Horizontal,
+            shares: Vec::new(),
         }
     }
 
@@ -62,6 +66,7 @@ impl Dock {
             groups,
             size,
             axis: Axis::Vertical,
+            shares: Vec::new(),
         }
     }
 
@@ -71,7 +76,14 @@ impl Dock {
             groups,
             size,
             axis: Axis::Horizontal,
+            shares: Vec::new(),
         }
+    }
+
+    /// Start the groups at these widths.
+    pub fn shares(mut self, shares: Vec<f32>) -> Self {
+        self.shares = shares;
+        self
     }
 }
 
@@ -113,7 +125,9 @@ pub fn build_workspace<V: 'static>(
             let item = if groups.len() == 1 {
                 groups.remove(0)
             } else {
-                DockItem::split(axis, groups, &area_for_split, window, cx)
+                let share = |i| dock.shares.get(i).copied().map(px);
+                let sizes = (0..groups.len()).map(share).collect();
+                DockItem::split_with_sizes(axis, groups, sizes, &area_for_split, window, cx)
             };
             (item, size)
         };

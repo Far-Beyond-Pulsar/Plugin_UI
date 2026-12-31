@@ -91,6 +91,10 @@ pub struct ShapedGlyph {
     pub weight: Weight,
     pub flags: CacheKeyFlags,
     pub line: u32,
+    /// The byte of the text that its cluster starts at.
+    pub start: usize,
+    /// From its pen position to the next.
+    pub width: f32,
 }
 
 /// Shaped and broken text.
@@ -416,15 +420,10 @@ impl Shaper {
             attrs.letter_spacing_opt = Some(LetterSpacing(spacing / size));
         }
         let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(size, line_height));
+        // Text that stays on one line has no width to break at, and still wraps:
+        // with wrapping off, a number that starts a right-to-left line is lost.
         let wrap = key.wrap.map(f32::from_bits).filter(|w| *w > 0.0);
-        buffer.set_wrap(
-            &mut self.fonts,
-            if wrap.is_some() {
-                Wrap::WordOrGlyph
-            } else {
-                Wrap::None
-            },
-        );
+        buffer.set_wrap(&mut self.fonts, Wrap::WordOrGlyph);
         buffer.set_size(&mut self.fonts, wrap, None);
         // Every line from the box's start: whoever draws it justifies it by its
         // width. Left to itself, a right-to-left line starts at the far side.
@@ -436,16 +435,7 @@ impl Shaper {
 
     fn caret_stops(&mut self, key: &ShapeKey) -> Vec<CaretStop> {
         let (buffer, ..) = self.buffer(key);
-        // The byte each paragraph starts at.
-        let starts: Vec<usize> = buffer
-            .lines
-            .iter()
-            .scan(0, |at, line| {
-                let start = *at;
-                *at += line.text().len() + line.ending().as_str().len();
-                Some(start)
-            })
-            .collect();
+        let starts = paragraph_starts(&buffer);
         let mut stops = Vec::new();
         for (line, run) in (0u32..).zip(buffer.layout_runs()) {
             let start = starts.get(run.line_i).copied().unwrap_or(0);
@@ -495,8 +485,10 @@ impl Shaper {
             font_size: size,
             ..Default::default()
         };
+        let starts = paragraph_starts(&buffer);
         let mut lines = 0u32;
         for run in buffer.layout_runs() {
+            let start = starts.get(run.line_i).copied().unwrap_or(0);
             for glyph in run.glyphs {
                 out.glyphs.push(ShapedGlyph {
                     font: glyph.font_id,
@@ -506,6 +498,8 @@ impl Shaper {
                     weight: glyph.font_weight,
                     flags: glyph.cache_key_flags,
                     line: lines,
+                    start: start + glyph.start,
+                    width: glyph.w,
                 });
             }
             out.line_widths.push(run.line_w);
@@ -515,6 +509,18 @@ impl Shaper {
         out.size.y = lines.max(1) as f32 * line_height;
         out
     }
+}
+
+/// The byte each paragraph of `buffer` starts at.
+fn paragraph_starts(buffer: &Buffer) -> Vec<usize> {
+    let mut at = 0;
+    let after = |line: &cosmic_text::BufferLine| line.text().len() + line.ending().as_str().len();
+    let starts = buffer.lines.iter().map(|line| {
+        let start = at;
+        at += after(line);
+        start
+    });
+    starts.collect()
 }
 
 impl TextMetrics for TextSystem {

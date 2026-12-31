@@ -43,6 +43,7 @@ pub fn default_canvas_size(kind: Kind) -> Option<Vec2> {
         Kind::Slider => Vec2::new(220.0, 24.0),
         Kind::ProgressBar => Vec2::new(220.0, 14.0),
         Kind::RingProgress => Vec2::new(96.0, 96.0),
+        Kind::Path => Vec2::new(120.0, 80.0),
         Kind::TextInput => Vec2::new(240.0, 36.0),
         Kind::ComboBox => Vec2::new(220.0, 36.0),
         Kind::Spacer => Vec2::new(32.0, 32.0),
@@ -64,6 +65,8 @@ pub struct Ctx {
     pub sel: Sel,
     pub view: ViewState,
     pub lib: Lib,
+    /// The animation being edited and the time shown.
+    pub motion: super::motion::MotionState,
     /// The designer's latest layout, for commands that need to know where things are.
     pub frame: FrameHandle,
 }
@@ -530,12 +533,10 @@ impl Ctx {
     pub fn nudge_selected(&self, delta: Vec2, cx: &mut App) {
         let ids = self.top_level(&self.selected(cx), cx);
         let mut moved = false;
-        self.doc.update(cx, |d, cx| {
-            d.edit("UiEditor.Edit.Nudge", Some("nudge"), cx, |w| {
-                for id in &ids {
-                    moved |= nudge_canvas_child(w, *id, delta);
-                }
-            })
+        self.edit_values("UiEditor.Edit.Nudge", Some("nudge"), cx, |w| {
+            for id in &ids {
+                moved |= nudge_canvas_child(w, *id, delta);
+            }
         });
         if !moved && !ids.is_empty() {
             self.say(
@@ -591,7 +592,7 @@ impl Ctx {
     }
 
     fn apply_moves(&self, moves: &[(NodeId, Vec2)], label: &'static str, cx: &mut App) {
-        self.edit(label, cx, |w| {
+        self.edit_values(label, None, cx, |w| {
             for (id, d) in moves {
                 nudge_canvas_child(w, *id, *d);
             }
@@ -620,7 +621,7 @@ impl Ctx {
                 (id, frame.layout.get(&id).copied(), parent)
             })
             .collect();
-        self.edit("UiEditor.Edit.SetAnchors", cx, |w| {
+        self.edit_values("UiEditor.Edit.SetAnchors", None, cx, |w| {
             for (id, rect, parent) in &rects {
                 let (Some(rect), Some(parent)) = (rect, parent) else {
                     continue;
@@ -851,31 +852,29 @@ impl Ctx {
     /// undo step.
     pub fn set_prop(&self, key: &'static str, value: Json, cx: &mut App) {
         let ids = self.selected(cx);
-        self.doc.update(cx, |d, cx| {
-            d.edit("UiEditor.Edit.ChangeProperty", Some(key), cx, |w| {
-                for id in &ids {
-                    if w.driver_of(*id, key).is_some() {
-                        continue;
-                    }
-                    let Some(node) = w.node_mut(*id) else {
-                        continue;
-                    };
-                    let Some(valid) = node.info().def(key).and_then(|d| {
-                        d.ty.coerce(&value)
-                            .or_else(|| (d.optional && value.is_null()).then(|| value.clone()))
-                    }) else {
-                        continue;
-                    };
-                    node.set_prop(key, valid);
+        self.edit_values("UiEditor.Edit.ChangeProperty", Some(key), cx, |w| {
+            for id in &ids {
+                if w.driver_of(*id, key).is_some() {
+                    continue;
                 }
-            })
+                let Some(node) = w.node_mut(*id) else {
+                    continue;
+                };
+                let Some(valid) = node.info().def(key).and_then(|d| {
+                    d.ty.coerce(&value)
+                        .or_else(|| (d.optional && value.is_null()).then(|| value.clone()))
+                }) else {
+                    continue;
+                };
+                node.set_prop(key, valid);
+            }
         });
     }
 
     /// Put property `key` back to its default on every selected widget.
     pub fn reset_prop(&self, key: &'static str, cx: &mut App) {
         let ids = self.selected(cx);
-        self.edit("UiEditor.Edit.ResetProperty", cx, |w| {
+        self.edit_values("UiEditor.Edit.ResetProperty", None, cx, |w| {
             for id in &ids {
                 if w.driver_of(*id, key).is_some() {
                     continue;
@@ -890,21 +889,19 @@ impl Ctx {
     /// Set a layout property of the selected widgets in their parents.
     pub fn set_slot_prop(&self, key: &'static str, value: Json, cx: &mut App) {
         let ids = self.selected(cx);
-        self.doc.update(cx, |d, cx| {
-            d.edit("UiEditor.Edit.ChangeLayout", Some(key), cx, |w| {
-                for id in &ids {
-                    let kind = w.slot_kind_of(*id);
-                    if let Some(node) = w.node_mut(*id) {
-                        node.set_slot(kind, key, value.clone());
-                    }
+        self.edit_values("UiEditor.Edit.ChangeLayout", Some(key), cx, |w| {
+            for id in &ids {
+                let kind = w.slot_kind_of(*id);
+                if let Some(node) = w.node_mut(*id) {
+                    node.set_slot(kind, key, value.clone());
                 }
-            })
+            }
         });
     }
 
     pub fn reset_slot_prop(&self, key: &'static str, cx: &mut App) {
         let ids = self.selected(cx);
-        self.edit("UiEditor.Edit.ResetLayout", cx, |w| {
+        self.edit_values("UiEditor.Edit.ResetLayout", None, cx, |w| {
             for id in &ids {
                 if let Some(node) = w.node_mut(*id) {
                     node.slot.remove(key);

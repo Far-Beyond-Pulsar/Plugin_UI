@@ -20,7 +20,7 @@ fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance
     out.instance = instance;
     let camera = cameras[0];
     let place = placements[p.info.z];
-    if (p.info.x & 255u) == 0u || !helio_camera_sees_space(camera, u32(place.centre.w)) {
+    if !draws(p) || !helio_camera_sees_space(camera, u32(place.centre.w)) {
         out.position = vec4<f32>(0.0, 0.0, 0.0, 0.0);
         return out;
     }

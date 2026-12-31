@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use crate::display::{self, Cmd, DisplayOptions};
 use crate::layout::{self, TextMetrics};
 use crate::model::validate::WidgetSource;
-use crate::model::{Affine, NodeId, Rect, Vec2, WidgetAsset};
+use crate::model::{Affine, AnimationId, NodeId, Rect, Vec2, WidgetAsset};
 use crate::resolve::{self, ResolvedNode};
 
 /// What a frame was built from; an equal key means the frame is still good.
@@ -16,6 +16,8 @@ pub struct FrameKey {
     pub library_revision: u64,
     pub size: (u32, u32),
     pub options: (u8, bool),
+    /// The animation and the time shown, when it is not the widget at rest.
+    pub pose: Option<(AnimationId, i64)>,
 }
 
 impl FrameKey {
@@ -24,12 +26,14 @@ impl FrameKey {
         library_revision: u64,
         size: Vec2,
         options: &DisplayOptions,
+        pose: Option<(AnimationId, i64)>,
     ) -> Self {
         Self {
             doc_revision,
             library_revision,
             size: (size.x.to_bits(), size.y.to_bits()),
             options: (options.state as u8, options.placeholders),
+            pose,
         }
     }
 }
@@ -189,7 +193,7 @@ mod tests {
         Frame::build(
             w,
             &NoWidgets,
-            FrameKey::new(1, 0, size, &options),
+            FrameKey::new(1, 0, size, &options, None),
             size,
             &options,
             &FixedMetrics,

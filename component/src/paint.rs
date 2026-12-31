@@ -8,10 +8,12 @@
 use helio_ui_api as api;
 use helio_ui_api::UiPrimitive;
 use widget_asset::arc;
-use widget_asset::display::{Cmd, Fill, Justify, fit_image};
+use widget_asset::display::{Cmd, Fill, Justify, MovingText, PathFill, fit_image};
 use widget_asset::layout::TextRequest;
 use widget_asset::model::geom::{Color, Rect, Vec2};
-use widget_text::{MAX_RASTER_PX, TextSystem};
+use widget_asset::parts::{self, GlyphBox};
+use widget_asset::path::Path;
+use widget_text::{MAX_RASTER_PX, ShapedGlyph, TextSystem};
 
 /// How widget units map into the layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,6 +95,55 @@ struct Painter<'a> {
 
 fn packed(color: Color) -> u32 {
     api::pack_color([color.r, color.g, color.b, color.a])
+}
+
+fn middle_stop(p: &mut UiPrimitive, mid: Option<(f32, Color)>) {
+    if let Some((at, color)) = mid {
+        p.info[0] |= api::FLAG_MIDDLE_STOP;
+        p.colors[1] = packed(color);
+        p.params[1] = at;
+    }
+}
+
+fn fill_with(p: &mut UiPrimitive, fill: Fill) {
+    match fill {
+        Fill::Solid(color) => p.colors[0] = packed(color),
+        Fill::Gradient { angle, from, to } => {
+            p.info[0] |= api::FLAG_LINEAR_GRADIENT;
+            p.colors[0] = packed(from);
+            p.colors[2] = packed(to);
+            p.params[0] = angle.to_radians();
+        }
+        Fill::Ramp {
+            radial,
+            angle,
+            from,
+            mid,
+            to,
+        } => {
+            p.info[0] |= if radial {
+                api::FLAG_RADIAL_GRADIENT
+            } else {
+                api::FLAG_LINEAR_GRADIENT
+            };
+            p.colors[0] = packed(from);
+            p.colors[2] = packed(to);
+            p.params[0] = angle.to_radians();
+            middle_stop(p, mid);
+        }
+    }
+}
+
+/// One axis of a quad scaled by `k` about `middle` and put relative to it, with
+/// its texels `uv`: the start, the size and the texels, which a negative scale
+/// swaps.
+fn scaled_about(at: f32, size: f32, middle: f32, k: f32, uv: [f32; 2]) -> [f32; 4] {
+    let (start, size) = ((at - middle) * k, size * k);
+    if size < 0.0 {
+        [start + size, -size, uv[1], uv[0]]
+    } else {
+        [start, size, uv[0], uv[1]]
+    }
 }
 
 impl Painter<'_> {
@@ -181,36 +232,7 @@ impl Painter<'_> {
     ) {
         let mut p = self.new_primitive(api::KIND_BOX, self.rect(rect));
         p.radii = self.scaled(radii);
-        match fill {
-            Fill::Solid(color) => p.colors[0] = packed(color),
-            Fill::Gradient { angle, from, to } => {
-                p.info[0] |= api::FLAG_LINEAR_GRADIENT;
-                p.colors[0] = packed(from);
-                p.colors[2] = packed(to);
-                p.params[0] = angle.to_radians();
-            }
-            Fill::Ramp {
-                radial,
-                angle,
-                from,
-                mid,
-                to,
-            } => {
-                p.info[0] |= if radial {
-                    api::FLAG_RADIAL_GRADIENT
-                } else {
-                    api::FLAG_LINEAR_GRADIENT
-                };
-                p.colors[0] = packed(from);
-                p.colors[2] = packed(to);
-                p.params[0] = angle.to_radians();
-                if let Some((at, color)) = mid {
-                    p.info[0] |= api::FLAG_MIDDLE_STOP;
-                    p.colors[1] = packed(color);
-                    p.params[1] = at;
-                }
-            }
-        }
+        fill_with(&mut p, fill);
         if let Some((width, color)) = border {
             let mut width = width * self.map.scale;
             if self.map.pixels {
@@ -231,6 +253,7 @@ impl Painter<'_> {
         color: Color,
         justify: Justify,
         outline: Option<(f32, Color)>,
+        moving: &MovingText,
     ) {
         let shaped = self.text.shape(&request);
         let scale = self.map.scale;
@@ -241,14 +264,45 @@ impl Painter<'_> {
             && outline.is_none()
             && shaped.font_size * scale <= MAX_RASTER_PX;
         let origin = self.point(rect.origin());
-        for glyph in &shaped.glyphs {
-            let line = shaped.line_widths[glyph.line as usize];
-            let slack = rect.w - line;
-            let shift = match justify {
+        let shift_of = |glyph: &ShapedGlyph| {
+            let slack = rect.w - shaped.line_widths[glyph.line as usize];
+            match justify {
                 Justify::Left => 0.0,
                 Justify::Center => slack * 0.5,
                 Justify::Right => slack,
-            };
+            }
+        };
+        let placed = if moving.parts.is_empty() {
+            Vec::new()
+        } else {
+            let tall = request.size * request.line_height;
+            let boxes: Vec<GlyphBox> = shaped
+                .glyphs
+                .iter()
+                .map(|glyph| {
+                    let left = rect.x + shift_of(glyph) + glyph.x;
+                    let top = rect.y + glyph.line as f32 * tall;
+                    GlyphBox {
+                        byte: glyph.start,
+                        line: glyph.line,
+                        left,
+                        right: left + glyph.width,
+                        top,
+                        bottom: top + tall,
+                    }
+                })
+                .collect();
+            parts::place(&moving.parts, &request.text, &boxes, moving.unit)
+        };
+        for (index, glyph) in shaped.glyphs.iter().enumerate() {
+            let shift = shift_of(glyph);
+            let drawn = placed.get(index);
+            if drawn.is_some_and(|d| d.opacity <= 0.0) {
+                continue;
+            }
+            // Where a letter stands still it has the image it has at rest.
+            let moved = drawn.filter(|d| !d.is_in_place());
+            let raster = raster && moved.is_none();
             let mut at = [origin.x + shift * scale, origin.y];
             if self.map.pixels && self.upright() {
                 // The line starts on a pixel, so centred text keeps the
@@ -260,9 +314,29 @@ impl Painter<'_> {
             } else {
                 self.text.field_glyph(&shaped, glyph, at, scale)
             };
-            let Some(quad) = quad else {
+            let Some(mut quad) = quad else {
                 continue;
             };
+            let turn = moved.map(|d| {
+                let (from, to) = (self.point(d.from), self.point(d.to));
+                let [x, w, u0, u1] = scaled_about(
+                    quad.rect[0],
+                    quad.rect[2],
+                    from.x,
+                    d.scale.x,
+                    [quad.uv[0], quad.uv[2]],
+                );
+                let [y, h, v0, v1] = scaled_about(
+                    quad.rect[1],
+                    quad.rect[3],
+                    from.y,
+                    d.scale.y,
+                    [quad.uv[1], quad.uv[3]],
+                );
+                quad.rect = [x + to.x, y + to.y, w, h];
+                quad.uv = [u0, v0, u1, v1];
+                Turn::about(to, d.angle)
+            });
             let kind = if raster {
                 api::KIND_GLYPH
             } else {
@@ -270,12 +344,20 @@ impl Painter<'_> {
             };
             let mut p = self.new_primitive(kind, quad.rect);
             p.uv = quad.uv;
-            p.colors[0] = packed(color);
+            let fade = drawn.map_or(1.0, |d| d.opacity.min(1.0));
+            let own = drawn.and_then(|d| d.color);
+            let color = own.map_or(color, |own| own.faded(moving.fade));
+            p.colors[0] = packed(color.faded(fade));
+            if let Some(turn) = turn {
+                let outer = self.turns.last().copied().unwrap_or(Turn::IDENTITY);
+                let turn = outer.after(&turn);
+                (p.transform, p.translation) = (turn.m, turn.t);
+            }
             // Layer units per atlas texel, for the outline's width.
-            p.params[3] = quad.rect[2] / (quad.uv[2] - quad.uv[0]).max(1.0);
+            p.params[3] = quad.rect[2] / (quad.uv[2] - quad.uv[0]).abs().max(1.0);
             if let Some((width, outline)) = outline {
                 p.border_softness[0] = width * scale;
-                p.colors[3] = packed(outline);
+                p.colors[3] = packed(outline.faded(fade));
             }
             self.out.push(p);
         }
@@ -366,6 +448,50 @@ impl Painter<'_> {
         }
     }
 
+    fn path(
+        &mut self,
+        path: &Path,
+        width: f32,
+        round: bool,
+        trim: &[(f32, f32)],
+        fill: PathFill,
+        rect: Rect,
+    ) {
+        // A sixteenth of a pixel; closer for a world widget, which can be seen
+        // larger than it is.
+        let tolerance = if self.map.pixels { 0.0625 } else { 0.02 };
+        let mut line = path.mapped(|p| self.point(p)).flatten(tolerance);
+        if *trim != [(0.0, 1.0)] {
+            line = line.trimmed(trim);
+        }
+        let mut p = self.new_primitive(api::KIND_PATH, [0.0; 4]);
+        match fill {
+            PathFill::Box(fill) => fill_with(&mut p, fill),
+            PathFill::Along { from, mid, to } => {
+                p.info[0] |= api::FLAG_ALONG_GRADIENT;
+                p.colors[0] = packed(from);
+                p.colors[2] = packed(to);
+                middle_stop(&mut p, mid);
+            }
+        }
+        if round {
+            p.info[0] |= api::FLAG_ROUND_CAPS;
+        }
+        let corner = self.point(rect.origin());
+        let size = rect.size() * self.map.scale;
+        p.uv = [corner.x, corner.y, size.x, size.y];
+        let mut width = width * self.map.scale;
+        if self.map.pixels && width < 1.0 {
+            // Thinner than a pixel is a pixel's line, fainter.
+            for color in &mut p.colors {
+                let alpha = (*color >> 24) as f32 * width;
+                *color = *color & 0x00ff_ffff | ((alpha + 0.5) as u32) << 24;
+            }
+            width = 1.0;
+        }
+        crate::path::push(&line, width, p, self.out);
+    }
+
     /// A round-capped line between two widget points.
     fn stroke(&mut self, a: Vec2, b: Vec2, width: f32, color: Color) {
         let (a, b) = (self.point(a), self.point(b));
@@ -454,6 +580,7 @@ pub fn primitives(
                 font,
                 spacing,
                 outline,
+                moving,
             } => {
                 // The command's sizes are in widget space, as layout measured
                 // them (before the mapping).
@@ -467,7 +594,7 @@ pub fn primitives(
                     font: font.clone(),
                     spacing: *spacing,
                 };
-                painter.text_run(*rect, request, *color, *justify, *outline);
+                painter.text_run(*rect, request, *color, *justify, *outline, moving);
             }
             Cmd::Image {
                 rect,
@@ -532,6 +659,14 @@ pub fn primitives(
                     painter.stroke(high, low, width, *color);
                 }
             }
+            Cmd::Path {
+                path,
+                width,
+                round,
+                trim,
+                fill,
+                rect,
+            } => painter.path(path, *width, *round, trim, *fill, *rect),
             // Design-time stand-ins are not part of the running widget.
             Cmd::Placeholder { .. } => {}
         }

@@ -80,10 +80,37 @@ pub fn layout(root: &mut ResolvedNode, viewport: Vec2, metrics: &dyn TextMetrics
         Affine::IDENTITY,
     );
     finalize(root, Affine::IDENTITY);
+    crate::path::follow(root);
+}
+
+/// Place `root`, laid out before, by the render transforms its nodes have now.
+/// They move nothing in the layout, so a node that slides or grows needs no
+/// more than this.
+pub fn place_transforms(root: &mut ResolvedNode) {
+    fn visit(node: &mut ResolvedNode, parent: Affine) {
+        set_local(node);
+        node.world = parent.after(&node.local);
+        let world = node.world;
+        for child in &mut node.children {
+            visit(child, world);
+        }
+    }
+    visit(root, Affine::IDENTITY);
+    crate::path::follow(root);
+}
+
+fn set_local(node: &mut ResolvedNode) {
+    let (v, rect) = (node.view(), node.rect);
+    let (translate, scale, pivot) = (v.vec2("translate"), v.vec2("scale"), v.vec2("pivot"));
+    let pivot_abs = Vec2::new(rect.x + pivot.x * rect.w, rect.y + pivot.y * rect.h);
+    node.local = node
+        .fitted
+        .after(&Affine::about(pivot_abs, scale, translate));
+    node.turned = 0.0;
 }
 
 /// Fill in `world` down the tree.
-fn finalize(node: &mut ResolvedNode, parent: Affine) {
+pub(crate) fn finalize(node: &mut ResolvedNode, parent: Affine) {
     node.world = parent.after(&node.local);
     let world = node.world;
     for child in &mut node.children {
@@ -187,6 +214,7 @@ pub fn measure(node: &mut ResolvedNode, avail: Vec2, m: &dyn TextMetrics) {
             }
         }
         Kind::RingProgress => Vec2::new(64.0, 64.0),
+        Kind::Path => crate::path::natural_size(node),
         Kind::TextInput => {
             let v = node.view();
             let p = v.insets("padding");
@@ -230,7 +258,7 @@ pub fn text_size(node: &ResolvedNode, avail_w: f32, m: &dyn TextMetrics) -> Vec2
     let v = node.view();
     let wrap = v.bool("wrap") && avail_w.is_finite() && avail_w > 0.0;
     m.measure(&TextRequest {
-        text: v.text("text"),
+        text: crate::display::shown_text(&v),
         size: v.f32("font_size"),
         weight: v.choice("weight"),
         italic: v.bool("italic"),
@@ -314,13 +342,11 @@ fn measure_size_box(node: &mut ResolvedNode, avail: Vec2, m: &dyn TextMetrics) -
 // ── Arrange ────────────────────────────────────────────────────────────────
 
 /// Give `node` its rectangle (in layout space) and arrange what is inside.
-/// `extra` is a transform a parent applies to it (a scale box's scaling).
-pub fn arrange(node: &mut ResolvedNode, rect: Rect, extra: Affine) {
+/// `fitted` is a transform a parent applies to it (a scale box's scaling).
+pub fn arrange(node: &mut ResolvedNode, rect: Rect, fitted: Affine) {
     node.rect = rect;
-    let v = node.view();
-    let (translate, scale, pivot) = (v.vec2("translate"), v.vec2("scale"), v.vec2("pivot"));
-    let pivot_abs = Vec2::new(rect.x + pivot.x * rect.w, rect.y + pivot.y * rect.h);
-    node.local = extra.after(&Affine::about(pivot_abs, scale, translate));
+    node.fitted = fitted;
+    set_local(node);
 
     match node.kind {
         Kind::Canvas => panels::arrange_canvas(node),

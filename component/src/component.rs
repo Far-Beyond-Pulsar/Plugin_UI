@@ -15,10 +15,11 @@ use engine_class_derive::{component_events, engine_class, world_component};
 use pulsar_reflection::{ReflectError, ReflectResult};
 use pulsar_scenedb::{AssetId, AssetView, Entity, World, component_methods};
 use serde_json::{Value as Json, json};
-use widget_asset::model::geom::Color;
+use widget_asset::model::geom::{Color, json_array2, json_array4};
 use widget_asset::model::schema::ValueClass;
 use widget_asset::model::{Parameter, ParameterId, WidgetAsset};
 
+use crate::animation::{Animations, Request};
 use crate::assets::{LoadedWidget, WIDGET_ASSET_KIND, widget_asset_id};
 use crate::controls::{ControlKind, ControlValues};
 
@@ -198,6 +199,10 @@ pub struct WidgetComponent {
     /// menu).
     #[property(category = "Widget")]
     pub stays_in_cutscenes: bool,
+    /// Shown only in a game on a phone or tablet (Android, iOS): for on-screen
+    /// sticks and buttons.
+    #[property(category = "Widget")]
+    pub touch_only: bool,
     /// Screen: the point of the viewport (0 to 1) the widget is placed
     /// against, and the same point of the widget.
     #[property(category = "Screen")]
@@ -244,10 +249,14 @@ pub struct WidgetComponent {
     /// The loaded images. Never authored.
     #[serde(skip)]
     pub images: BoundImages,
-    /// The values the player or a script gave the sliders, check boxes and
-    /// text inputs that no parameter is linked to. Never saved.
+    /// The values the player or a script gave the controls (sliders, check
+    /// boxes, text inputs, combo boxes and scroll boxes) that no parameter is
+    /// linked to. Never saved.
     #[serde(skip)]
     pub controls: ControlValues,
+    /// The animations that play or hold a pose. Never saved.
+    #[serde(skip)]
+    pub animations: Animations,
     /// What a script asked of the focus. Never saved.
     #[serde(skip)]
     pub focus_request: FocusRequest,
@@ -322,6 +331,7 @@ impl Default for WidgetComponent {
             z_order: 0,
             world_space: false,
             stays_in_cutscenes: false,
+            touch_only: false,
             screen_anchor: [0.0, 0.0],
             screen_position: [0.0, 0.0],
             screen_size: [0.0, 0.0],
@@ -335,6 +345,7 @@ impl Default for WidgetComponent {
             asset: Default::default(),
             images: Default::default(),
             controls: Default::default(),
+            animations: Default::default(),
             focus_request: Default::default(),
             focused_button: Default::default(),
         }
@@ -578,6 +589,22 @@ impl WidgetComponent {
         Self::set_parameter(world, entity, &name, ValueClass::Vec2, json!([x, y]))
     }
 
+    /// Set a margins parameter: its four numbers, as the Details panel lists
+    /// them (left, top, right and bottom for a padding).
+    #[world_method(category = "Widget")]
+    fn set_margins(
+        world: &mut World,
+        entity: Entity,
+        name: String,
+        left: f64,
+        top: f64,
+        right: f64,
+        bottom: f64,
+    ) -> Result<(), String> {
+        let value = json!([left, top, right, bottom]);
+        Self::set_parameter(world, entity, &name, ValueClass::Quad, value)
+    }
+
     /// Set a choice parameter to one of its values.
     #[world_method(category = "Widget")]
     fn set_choice(
@@ -666,6 +693,95 @@ impl WidgetComponent {
             .unwrap_or_default()
     }
 
+    /// Choose an option of the combo box with this name, by its number from 0;
+    /// -1 for none.
+    #[world_method(category = "Widget")]
+    pub fn set_selected_option(
+        world: &mut World,
+        entity: Entity,
+        name: String,
+        index: i64,
+    ) -> Result<(), String> {
+        Self::set_control(world, entity, &name, ControlKind::ComboBox, &json!(index))
+    }
+
+    /// The number of the chosen option of the combo box with this name, from
+    /// 0; -1 when none is.
+    #[reflect_method(side_effect_free, category = "Widget")]
+    pub fn get_selected_option(&self, name: String) -> i64 {
+        self.control_value(&name, ControlKind::ComboBox)
+            .and_then(|v| v.as_i64())
+            .unwrap_or(-1)
+    }
+
+    /// Scroll the scroll box with this name to a distance from its start.
+    #[world_method(category = "Widget")]
+    pub fn set_scroll_offset(
+        world: &mut World,
+        entity: Entity,
+        name: String,
+        offset: f64,
+    ) -> Result<(), String> {
+        Self::set_control(world, entity, &name, ControlKind::ScrollBox, &json!(offset))
+    }
+
+    /// How far the scroll box with this name is scrolled.
+    #[reflect_method(side_effect_free, category = "Widget")]
+    pub fn get_scroll_offset(&self, name: String) -> f64 {
+        self.control_value(&name, ControlKind::ScrollBox)
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0)
+    }
+
+    /// Play the animation with this name: from where it was paused, else from
+    /// its start (from its end when its speed is negative).
+    #[world_method(category = "Widget")]
+    pub fn play_animation(world: &mut World, entity: Entity, name: String) -> Result<(), String> {
+        Self::animate(world, entity, &name, Request::Play)
+    }
+
+    /// Hold the animation with this name where it is.
+    #[world_method(category = "Widget")]
+    pub fn pause_animation(world: &mut World, entity: Entity, name: String) -> Result<(), String> {
+        Self::animate(world, entity, &name, Request::Pause)
+    }
+
+    /// Stop the animation with this name, and show the widget without it.
+    #[world_method(category = "Widget")]
+    pub fn stop_animation(world: &mut World, entity: Entity, name: String) -> Result<(), String> {
+        Self::animate(world, entity, &name, Request::Stop)
+    }
+
+    /// Put the animation with this name at a time in seconds. It raises no
+    /// marker event on the way, and one that was not playing holds there.
+    #[world_method(category = "Widget")]
+    pub fn seek_animation(
+        world: &mut World,
+        entity: Entity,
+        name: String,
+        seconds: f64,
+    ) -> Result<(), String> {
+        Self::animate(world, entity, &name, Request::Seek(seconds))
+    }
+
+    /// Set how fast the animation with this name plays: 1 as authored, 2 twice
+    /// as fast, below 0 backwards.
+    #[world_method(category = "Widget")]
+    pub fn set_animation_speed(
+        world: &mut World,
+        entity: Entity,
+        name: String,
+        speed: f64,
+    ) -> Result<(), String> {
+        Self::animate(world, entity, &name, Request::Speed(speed))
+    }
+
+    /// Whether the animation with this name is playing.
+    #[reflect_method(side_effect_free, category = "Widget")]
+    pub fn is_animation_playing(&self, name: String) -> bool {
+        self.is_animating(&name)
+    }
+
     #[reflect_method(side_effect_free, category = "Widget")]
     fn get_number(&self, name: String) -> f64 {
         self.parameter_value(&name, ValueClass::Float)
@@ -704,9 +820,17 @@ impl WidgetComponent {
     }
 
     #[reflect_method(side_effect_free, category = "Widget")]
-    fn get_vec2(&self, name: String) -> [f32; 2] {
-        widget_asset::model::geom::json_array2(&self.parameter_value(&name, ValueClass::Vec2))
-            .unwrap_or_default()
+    fn get_vec2(&self, name: String) -> glam::Vec2 {
+        json_array2(&self.parameter_value(&name, ValueClass::Vec2))
+            .map_or(glam::Vec2::ZERO, glam::Vec2::from_array)
+    }
+
+    /// The four numbers of a margins parameter: left, top, right and bottom
+    /// of a padding are `x`, `y`, `z` and `w`.
+    #[reflect_method(side_effect_free, category = "Widget")]
+    fn get_margins(&self, name: String) -> glam::Vec4 {
+        json_array4(&self.parameter_value(&name, ValueClass::Quad))
+            .map_or(glam::Vec4::ZERO, glam::Vec4::from_array)
     }
 
     #[reflect_method(side_effect_free, category = "Widget")]
