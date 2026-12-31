@@ -53,4 +53,7 @@ pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
         id: "com.pulsar.ui-editor",
         create: || Arc::new(WidgetEditorBuiltinProvider),
     });
+    for tool in crate::editor::mcp::tools(p.origin()) {
+        p.add(tool);
+    }
 }

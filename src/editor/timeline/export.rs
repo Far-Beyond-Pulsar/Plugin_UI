@@ -21,7 +21,7 @@ use crate::model::{Animation, AnimationId, Color};
 
 use super::super::commands::Ctx;
 use super::super::common::document::Status as SaveStatus;
-use super::super::export::{self, Format, Settings, EXPORTS, MAX_SIDE};
+use super::super::export::{Format, Settings, EXPORTS, MAX_SIDE};
 use super::super::fields::{Fields, NumberSpec};
 use super::TimelinePanel;
 
@@ -60,24 +60,13 @@ pub(super) struct ExportDialog {
 
 impl ExportDialog {
     fn new(ctx: Ctx, animation: &Animation, cx: &mut Context<Self>) -> Self {
-        let size = ctx.widget(cx).design_size;
-        let length = crate::movie::length(animation);
-        let side = |v: f32| (v.round() as u32).clamp(1, MAX_SIDE);
+        let settings = Settings::new(ctx.widget(cx), animation);
         Self {
-            ctx,
             fields: Fields::default(),
             animation: animation.id,
-            length,
-            settings: Settings {
-                format: Format::Still,
-                width: side(size.x),
-                height: side(size.y),
-                fps: animation.fps,
-                from: 0.0,
-                to: length,
-                transparent: true,
-                background: [0; 3],
-            },
+            length: settings.to,
+            settings,
+            ctx,
             encoder: None,
             made: None,
             error: None,
@@ -170,14 +159,7 @@ impl ExportDialog {
                         return true;
                     }
                     this.saving = false;
-                    let widget = doc
-                        .path()
-                        .map(|path| path.strip_prefix(&root).unwrap_or(path))
-                        .map(|path| path.to_string_lossy().replace('\\', "/"));
-                    let started = widget.ok_or_else(String::new).and_then(|widget| {
-                        let animation = format!("#{}", id.0);
-                        export::start(root.clone(), &widget, &animation, &settings, &picked)
-                    });
+                    let started = this.ctx.export(id, &settings, &picked, true, cx);
                     match started {
                         Ok(made) => {
                             (this.made, this.error) = (Some(made), None);

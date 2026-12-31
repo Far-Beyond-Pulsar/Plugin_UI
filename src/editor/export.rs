@@ -9,9 +9,13 @@
 use std::path::{Path, PathBuf};
 
 use engine_fs::virtual_fs;
+use gpui::App;
 use pulsar_movie::MovieJob;
+use serde::Deserialize;
 use ui_build::movie::{Render, Renders};
 
+use super::commands::Ctx;
+use crate::model::{Animation, AnimationId, WidgetAsset};
 use crate::movie::{DRIVER_ID, STAGE_LEVEL};
 
 /// The widget editors' exports: one at a time.
@@ -22,7 +26,8 @@ const NAME: &str = "export";
 /// The longest side a picture has.
 pub const MAX_SIDE: u32 = 8192;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Format {
     /// One picture, of the moment at the playhead.
     Still,
@@ -66,6 +71,22 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// A clear still of the start of `animation`, at the size and frame rate
+    /// that were chosen for it.
+    pub fn new(widget: &WidgetAsset, animation: &Animation) -> Self {
+        let side = |v: f32| (v.round() as u32).clamp(1, MAX_SIDE);
+        Self {
+            format: Format::Still,
+            width: side(widget.design_size.x),
+            height: side(widget.design_size.y),
+            fps: animation.fps,
+            from: 0.0,
+            to: crate::movie::length(animation),
+            transparent: true,
+            background: [0; 3],
+        }
+    }
+
     /// The first and the last frame.
     fn frames(&self) -> (u64, u64) {
         let fps = f64::from(self.fps);
@@ -135,20 +156,40 @@ fn is_taken(target: &Path) -> bool {
     }
 }
 
-/// Export to the place `picked`, in an editor task; the file or folder that
-/// will be made.
-pub fn start(
+impl Ctx {
+    /// Export `animation` of the open widget, as its file has it, to the place
+    /// `picked`; the file or folder that will be made. `replace`: whoever
+    /// picked it has agreed to replace that file.
+    pub fn export(
+        &self,
+        animation: AnimationId,
+        settings: &Settings,
+        picked: &Path,
+        replace: bool,
+        cx: &App,
+    ) -> Result<PathBuf, String> {
+        let root = self.lib.read(cx).root().to_path_buf();
+        let path = self.doc.read(cx).path().ok_or("the widget has no file")?;
+        let widget = path.strip_prefix(&root).unwrap_or(path);
+        let widget = widget.to_string_lossy().replace('\\', "/");
+        let animation = format!("#{}", animation.0);
+        start(root, &widget, &animation, settings, picked, replace)
+    }
+}
+
+fn start(
     project: PathBuf,
     widget: &str,
     animation: &str,
     settings: &Settings,
     picked: &Path,
+    replace: bool,
 ) -> Result<PathBuf, String> {
     let target = settings.target(picked);
     let made = target.clone();
-    // Whoever picked it was asked about replacing the file they named, not
-    // about another one or a folder's pictures.
-    let replace = target == picked && settings.format != Format::Frames;
+    // The file that was picked, not the one its ending makes of it, nor a
+    // folder's pictures.
+    let replace = replace && target == picked && settings.format != Format::Frames;
     let name = target
         .file_name()
         .ok_or("the export needs a file name")?
