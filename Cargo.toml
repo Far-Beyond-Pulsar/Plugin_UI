@@ -27,7 +27,7 @@ dll = ["editor", "plugin_editor_api/shared-dylibs"]
 builtin = []
 # The widget editor (GPUI): the .widget file type and its editor. A game links
 # the crate without it.
-editor = ["gpu", "dep:gpui-ce", "dep:image", "dep:ui", "dep:rust-i18n", "dep:ui_common", "dep:editor_task_queue", "dep:ui_build", "dep:pulsar_mcp", "dep:dirs", "dep:plugin_manager", "plugin_editor_api/editor", "widget_component/editor"]
+editor = ["gpu", "dep:gpui-ce", "dep:image", "dep:ui", "dep:rust-i18n", "dep:ui_common", "dep:ui_asset_editor", "dep:editor_task_queue", "dep:ui_build", "dep:pulsar_mcp", "dep:dirs", "dep:plugin_manager", "plugin_editor_api/editor", "widget_component/editor"]
 
 [dependencies]
 widget_asset = { workspace = true }
@@ -53,6 +53,8 @@ gpui-ce = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
 ui = { workspace = true, optional = true }
 ui_common = { workspace = true, optional = true }
+# The parts all asset editors share.
+ui_asset_editor = { workspace = true, optional = true }
 # Starts and watches the render of an exported animation.
 ui_build = { workspace = true, optional = true }
 # The `widget_*` MCP tools.

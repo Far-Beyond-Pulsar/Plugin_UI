@@ -31,11 +31,11 @@ use crate::model::{NodeId, Rect, Vec2, WidgetAsset};
 use super::canvas::geometry::Guide;
 use super::canvas::metrics::WindowMetrics;
 use super::commands::Ctx;
-use super::common::panel::dock_panel;
 use super::frame::{Frame, FrameKey};
 use super::icons::{LibraryDrag, NodeDrag, PaletteDrag};
 use crate::path::AnchorId;
 use overlay::{Colors, DropPreview, OverlayData, ViewShot};
+use ui_asset_editor::panel::dock_panel;
 
 /// What a mouse drag on the canvas is doing.
 pub(crate) enum Gesture {

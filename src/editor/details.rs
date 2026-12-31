@@ -25,10 +25,10 @@ use crate::model::{ParamId, TrackTarget};
 use super::canvas::geometry::{AnchorPreset, Pin};
 use super::commands::Ctx;
 use super::common::chrome::{empty_message, panel_header};
-use super::common::panel::dock_panel;
 use super::fields::{Fields, NumberSpec};
 use super::icons::kind_icon;
 use super::value_editor::{type_for_class, value_editor};
+use ui_asset_editor::panel::dock_panel;
 
 pub struct DetailsPanel {
     ctx: Ctx,

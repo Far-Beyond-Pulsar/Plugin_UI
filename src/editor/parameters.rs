@@ -14,9 +14,9 @@ use crate::model::{ParamId, TrackTarget, ValueClass};
 
 use super::commands::Ctx;
 use super::common::chrome::{empty_message, panel_header};
-use super::common::panel::dock_panel;
 use super::fields::Fields;
 use super::value_editor::{type_for_class, value_editor};
+use ui_asset_editor::panel::dock_panel;
 
 const CLASSES: [ValueClass; 8] = [
     ValueClass::Text,

@@ -21,9 +21,9 @@ use ui_common::chrome;
 use crate::model::{Animation, AnimationId, NodeId, TrackTarget};
 
 use super::commands::Ctx;
-use super::common::panel::dock_panel;
 use super::fields::Fields;
 use super::motion::{animated_nodes, span, target_label};
+use ui_asset_editor::panel::dock_panel;
 
 /// The width of the names beside the lanes.
 const GUTTER: f32 = 190.0;

@@ -13,8 +13,8 @@ use crate::model::{Kind, NodeId};
 
 use super::commands::{Ctx, DropSpot};
 use super::common::chrome::{empty_message, panel_header};
-use super::common::panel::dock_panel;
 use super::icons::{kind_icon, DragGhost, LibraryDrag, NodeDrag, PaletteDrag};
+use ui_asset_editor::panel::dock_panel;
 
 const ROW_HEIGHT: f32 = 26.0;
 

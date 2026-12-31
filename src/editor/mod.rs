@@ -49,7 +49,6 @@ use crate::model::{Severity, WidgetAsset};
 use commands::Ctx;
 use common::chrome::{banner, toolbar_divider};
 use common::document::Document;
-use common::panel::{build_workspace, Dock, Layout};
 use common::toolbar::{document_controls, file_banners, status_tag};
 use designer::DesignerPanel;
 use details::DetailsPanel;
@@ -59,6 +58,7 @@ use palette::{LibraryPanel, PalettePanel};
 use parameters::ParametersPanel;
 use state::{LibraryModel, Selection, View};
 use timeline::TimelinePanel;
+use ui_asset_editor::panel::{build_workspace, Dock, Layout};
 
 pub const EDITOR_ID: &str = "widget-editor";
 
