@@ -41,7 +41,7 @@ use glam::{Vec3, Vec4};
 use pulsar_events::EventHub;
 use pulsar_events::gamma::{DynEvent, DynValue, Event, SubscribeOptions, SyncSubscription};
 use pulsar_scenedb::{Entity, World};
-use pulsar_world_registry::{GameplayInputSuppressed, SystemContext};
+use pulsar_world_registry::{GameplayInputSuppressed, GameplayKeyboardTaken, SystemContext};
 use serde_json::{Value as Json, json};
 use widget_asset::controls::{self, ControlKind, is_operated};
 use widget_asset::display::{self, PreviewState};
@@ -1419,6 +1419,10 @@ impl Session {
 /// last frame, keeps the focus true and raises the component events.
 pub fn system(context: &mut SystemContext<'_>) {
     let Some(runtime) = ensure_runtime(context.world) else {
+        context
+            .runtime
+            .scope_mut()
+            .remove_resource::<GameplayKeyboardTaken>();
         return;
     };
     // The UI input mode: gameplay reads nothing, so the widgets may take the
@@ -1456,12 +1460,16 @@ pub fn system(context: &mut SystemContext<'_>) {
     let mut ids: Vec<(Entity, WidgetId)> = Vec::new();
     // The name of the focused button of each widget the focus left or entered.
     let mut names: Vec<(Entity, String)> = Vec::new();
+    // Whether a text input is typed into at any time this tick: the key that
+    // leaves it is still the field's.
+    let typing;
     {
         let mut scene = runtime.lock();
         scene.sync(context.world);
         // The components hold these by now.
         scene.changed.clear();
         raised.extend(settle(&mut scene, ui_mode));
+        let was_typing = scene.field.is_some();
         let now = Instant::now();
         follow_field(&mut scene, now);
         let mut asked = Vec::new();
@@ -1531,6 +1539,7 @@ pub fn system(context: &mut SystemContext<'_>) {
             (*widget, WidgetEvent { name, what })
         });
         scene.happened = happened.chain(back).collect();
+        typing = was_typing || scene.field.is_some();
         for event in &raised {
             let shown = scene.instances.get(&event.widget);
             if matches!(event.phase, ButtonPhase::Focused | ButtonPhase::Unfocused)
@@ -1551,6 +1560,12 @@ pub fn system(context: &mut SystemContext<'_>) {
                 ids.push((event.widget, loaded.asset.id.clone()));
             }
         }
+    }
+    let scope = context.runtime.scope_mut();
+    if typing {
+        scope.insert_resource(GameplayKeyboardTaken);
+    } else {
+        scope.remove_resource::<GameplayKeyboardTaken>();
     }
     for (widget, name) in names {
         let differs = context
