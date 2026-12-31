@@ -853,6 +853,13 @@ fn saving_a_widget_looks_through_the_library_again(cx: &mut TestAppContext) {
     editor.update(cx, |e, cx| {
         e.ctx.doc.update(cx, |doc, cx| doc.save(cx));
     });
-    draw(cx);
-    assert!(revision(cx) > before);
+    // The file is written, and the library read, on other threads.
+    for _ in 0..500 {
+        draw(cx);
+        if revision(cx) > before {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the library was not looked through again");
 }
