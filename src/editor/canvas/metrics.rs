@@ -84,7 +84,7 @@ impl TextMetrics for WindowMetrics<'_> {
 
 /// Paint `text` into `bounds` (top-aligned), wrapping to its width when asked.
 /// `moving` moves its parts, with the pixels a widget unit takes.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn paint_text(
     window: &mut Window,
     cx: &mut App,
@@ -139,7 +139,7 @@ pub fn paint_text(
 /// Paint each glyph of `lines` where `moving` has it. GPUI does not turn or
 /// stretch a glyph: one that turns stands upright, and one that is scaled has the
 /// size of its height (the game draws both exactly).
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn paint_parts(
     window: &mut Window,
     bounds: Bounds<Pixels>,

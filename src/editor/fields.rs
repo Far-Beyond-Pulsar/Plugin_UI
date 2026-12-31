@@ -153,7 +153,7 @@ impl<V: 'static> Fields<V> {
 
     /// A number field. `current` is what the model holds now (`None` to show nothing).
     /// `get` re-reads it when the field fires; `set` stores a new value.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub fn number(
         &mut self,
         key: String,
@@ -221,7 +221,7 @@ impl<V: 'static> Fields<V> {
     }
 
     /// A text field. `get` re-reads the model's text when the field fires.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub fn text(
         &mut self,
         key: String,

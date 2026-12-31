@@ -79,7 +79,7 @@ fn component_labels(ty: &PropType) -> &'static [&'static str] {
 /// `key` names the fields it creates and must be stable. `current` is the
 /// value now; `get` reads it again when a field fires, and `set` stores a
 /// new one. `disabled` shows the value without letting it be changed.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn value_editor<V: 'static>(
     fields: &mut Fields<V>,
     key: &str,
