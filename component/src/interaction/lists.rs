@@ -24,9 +24,13 @@ fn parts(scene: &WidgetScene) -> Option<ListParts> {
 }
 
 /// Whether `pointer` (output pixels) is on the open list, and the option there.
+/// Where another widget lies over the list, the pointer is on that one.
 pub(super) fn under(scene: &WidgetScene, pointer: Vec2) -> Option<Option<usize>> {
     let list = parts(scene)?;
     let open = scene.open.as_ref()?;
+    if super::covered(scene, open.widget, pointer) {
+        return None;
+    }
     let local = point_on(scene, open.widget, pointer)?;
     let (_, p) = controls::locate(scene.shown_tree(open.widget)?, &open.node, local)?;
     list.rect.contains(p).then(|| list.at(p, open.list.first))

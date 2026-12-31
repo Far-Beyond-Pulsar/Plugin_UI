@@ -45,6 +45,7 @@ use pulsar_world_registry::{GameplayInputSuppressed, SystemContext};
 use serde_json::{Value as Json, json};
 use widget_asset::controls::{self, ControlKind, is_operated};
 use widget_asset::display::{self, PreviewState};
+use widget_asset::layout::is_drawn;
 use widget_asset::model::schema::Kind;
 use widget_asset::model::{Vec2, WidgetId};
 use widget_asset::resolve::ResolvedNode;
@@ -210,6 +211,57 @@ fn solid(scene: &WidgetScene, pointer: Vec2) -> Option<(Entity, NodeKey)> {
         }
     }
     nearest.map(|(_, entity, found)| (entity, found))
+}
+
+/// Whether another widget is solid at `pointer` over `widget`: a screen widget
+/// stacked above it, or, for a widget in the world, any screen widget or a
+/// nearer one in the world.
+fn covered(scene: &WidgetScene, widget: Entity, pointer: Vec2) -> bool {
+    let Some((output, camera)) = scene.pointer_view else {
+        return false;
+    };
+    let Some(owner) = scene.instances.get(&widget) else {
+        return false;
+    };
+    let solid_at =
+        |tree: &ResolvedNode, local: Vec2| display::hit_test(tree, local, &|_| true).is_some();
+    if let Some(view) = scene.screen_views.get(&output) {
+        for batch in view.layer.batches.iter().rev() {
+            if batch.key == owner.key {
+                return false;
+            }
+            let Some((entity, _)) = scene.instances.iter().find(|(_, i)| i.key == batch.key) else {
+                continue;
+            };
+            let Some(item) = view.items.get(entity) else {
+                continue;
+            };
+            if solid_at(&item.tree, unmapped(&item.mapping, pointer)) {
+                return true;
+            }
+        }
+    }
+    let distance = |entity: Entity| plane_point(scene, entity, &camera, output, pointer);
+    let Some((own, _)) = distance(widget) else {
+        return false;
+    };
+    scene.world_view.items.iter().any(|(entity, item)| {
+        *entity != widget
+            && scene.instances.get(entity).is_some_and(|i| i.is_shown())
+            && distance(*entity).is_some_and(|(t, local)| t < own && solid_at(&item.tree, local))
+    })
+}
+
+/// Whether `widget`'s node at `node` is still one the player could type into:
+/// shown and enabled, whether or not the keys can move the focus to it.
+fn still_usable(scene: &WidgetScene, widget: Entity, node: &NodeKey) -> bool {
+    scene.shown_tree(widget).is_some_and(|tree| {
+        let path = controls::path(tree, node);
+        !path.is_empty()
+            && path
+                .iter()
+                .all(|node| is_drawn(node) && node.view().bool("enabled"))
+    })
 }
 
 /// Whether a press at `(x, y)` is the widgets'.
@@ -683,7 +735,15 @@ pub fn settle(scene: &mut WidgetScene, ui_mode: bool) -> Vec<Raised> {
         return raised;
     }
     if let Some((widget, node)) = focused(scene) {
-        if !focusables_of(scene, widget).iter().any(|f| f.key == node) {
+        // A text input the keys pass over was focused by a click, and keeps
+        // the focus while it is being typed into.
+        let typed_into = scene
+            .field
+            .as_ref()
+            .is_some_and(|f| f.widget == widget && f.node == node);
+        if !focusables_of(scene, widget).iter().any(|f| f.key == node)
+            && !(typed_into && still_usable(scene, widget, &node))
+        {
             focus(scene, None, &mut raised);
         }
     }
@@ -1392,13 +1452,10 @@ pub fn system(context: &mut SystemContext<'_>) {
                 && !names.iter().any(|(e, _)| *e == event.widget)
             {
                 let name = shown
-                    .and_then(|i| i.focused.as_ref())
-                    .and_then(|node| {
-                        focusables_of(&scene, event.widget)
-                            .into_iter()
-                            .find(|f| f.key == *node)
-                    })
-                    .map(|f| f.name)
+                    .and_then(|i| i.focused.clone())
+                    // Also a text input the keys pass over, focused by a click.
+                    .and_then(|node| operated_at(&scene, &(event.widget, node)))
+                    .map(|hit| hit.name)
                     .unwrap_or_default();
                 names.push((event.widget, name));
             }

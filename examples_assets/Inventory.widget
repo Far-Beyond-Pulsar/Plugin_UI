@@ -1,0 +1,313 @@
+{
+  "format": 1,
+  "id": "6f1d2c3a-0a11-4b7e-9c10-00000000a008",
+  "design_size": [
+    1920,
+    1080
+  ],
+  "description": "Example: an inventory. A Grid of item Buttons in a Scroll Box, a line of text for the one chosen, and a Close button.",
+  "next_node_id": 22,
+  "root": {
+    "id": 1,
+    "name": "Root",
+    "kind": "canvas",
+    "children": [
+      {
+        "id": 2,
+        "name": "Panel",
+        "kind": "border",
+        "props": {
+          "background": "#171a22",
+          "corner_radius": [
+            10,
+            10,
+            10,
+            10
+          ]
+        },
+        "slot": {
+          "anchor_min": [
+            0.5,
+            0.5
+          ],
+          "anchor_max": [
+            0.5,
+            0.5
+          ],
+          "alignment": [
+            0.5,
+            0.5
+          ],
+          "offsets": [
+            0,
+            0,
+            640,
+            420
+          ]
+        },
+        "children": [
+          {
+            "id": 3,
+            "name": "List",
+            "kind": "vertical_box",
+            "slot": {
+              "padding": [
+                24,
+                24,
+                24,
+                24
+              ]
+            },
+            "children": [
+              {
+                "id": 4,
+                "name": "Title",
+                "kind": "text",
+                "props": {
+                  "text": "Inventory",
+                  "font_size": 28
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                }
+              },
+              {
+                "id": 5,
+                "name": "Scroll",
+                "kind": "scroll_box",
+                "props": {
+                  "orientation": "vertical",
+                  "scrollbar_visible": true
+                },
+                "slot": {
+                  "size_rule": "fill"
+                },
+                "children": [
+                  {
+                    "id": 6,
+                    "name": "Items",
+                    "kind": "grid",
+                    "comment": "One button for each thing carried. A game shows, hides or renames them.",
+                    "props": {
+                      "column_sizes": "1, 1, 1",
+                      "row_sizes": "auto",
+                      "gap": [
+                        8,
+                        8
+                      ]
+                    },
+                    "children": [
+                      {
+                        "id": 10,
+                        "name": "Torch",
+                        "kind": "button",
+                        "props": {
+                          "action": "inventory.select.torch",
+                          "default_focus": true
+                        },
+                        "slot": {
+                          "column": 0,
+                          "row": 0
+                        },
+                        "children": [
+                          {
+                            "id": 11,
+                            "name": "TorchLabel",
+                            "kind": "text",
+                            "props": {
+                              "text": "Torch"
+                            },
+                            "slot": {
+                              "h_align": "center",
+                              "v_align": "center"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "id": 12,
+                        "name": "Rope",
+                        "kind": "button",
+                        "props": {
+                          "action": "inventory.select.rope"
+                        },
+                        "slot": {
+                          "column": 1,
+                          "row": 0
+                        },
+                        "children": [
+                          {
+                            "id": 13,
+                            "name": "RopeLabel",
+                            "kind": "text",
+                            "props": {
+                              "text": "Rope"
+                            },
+                            "slot": {
+                              "h_align": "center",
+                              "v_align": "center"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "id": 14,
+                        "name": "Key",
+                        "kind": "button",
+                        "props": {
+                          "action": "inventory.select.key"
+                        },
+                        "slot": {
+                          "column": 2,
+                          "row": 0
+                        },
+                        "children": [
+                          {
+                            "id": 15,
+                            "name": "KeyLabel",
+                            "kind": "text",
+                            "props": {
+                              "text": "Key"
+                            },
+                            "slot": {
+                              "h_align": "center",
+                              "v_align": "center"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "id": 16,
+                        "name": "Apple",
+                        "kind": "button",
+                        "props": {
+                          "action": "inventory.select.apple"
+                        },
+                        "slot": {
+                          "column": 0,
+                          "row": 1
+                        },
+                        "children": [
+                          {
+                            "id": 17,
+                            "name": "AppleLabel",
+                            "kind": "text",
+                            "props": {
+                              "text": "Apple"
+                            },
+                            "slot": {
+                              "h_align": "center",
+                              "v_align": "center"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "id": 18,
+                        "name": "Map",
+                        "kind": "button",
+                        "props": {
+                          "action": "inventory.select.map"
+                        },
+                        "slot": {
+                          "column": 1,
+                          "row": 1
+                        },
+                        "children": [
+                          {
+                            "id": 19,
+                            "name": "MapLabel",
+                            "kind": "text",
+                            "props": {
+                              "text": "Map"
+                            },
+                            "slot": {
+                              "h_align": "center",
+                              "v_align": "center"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "id": 20,
+                        "name": "Coin",
+                        "kind": "button",
+                        "props": {
+                          "action": "inventory.select.coin"
+                        },
+                        "slot": {
+                          "column": 2,
+                          "row": 1
+                        },
+                        "children": [
+                          {
+                            "id": 21,
+                            "name": "CoinLabel",
+                            "kind": "text",
+                            "props": {
+                              "text": "Coin"
+                            },
+                            "slot": {
+                              "h_align": "center",
+                              "v_align": "center"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": 7,
+                "name": "Detail",
+                "kind": "text",
+                "props": {
+                  "text": "Choose something to read about it."
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    12,
+                    0,
+                    12
+                  ]
+                }
+              },
+              {
+                "id": 8,
+                "name": "CloseButton",
+                "kind": "button",
+                "props": {
+                  "action": "inventory.close"
+                },
+                "slot": {
+                  "h_align": "right"
+                },
+                "children": [
+                  {
+                    "id": 9,
+                    "name": "CloseButtonLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Close"
+                    },
+                    "slot": {
+                      "h_align": "center",
+                      "v_align": "center"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

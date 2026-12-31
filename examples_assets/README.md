@@ -14,6 +14,8 @@ A `.widget` file is JSON. JSON has no comments, so each node carries a
 | `DialogFrame.widget` | A Named Slot (a hole) and a Title parameter |
 | `ConfirmDialog.widget` | Instancing another widget by its id, overriding a parameter, filling a Named Slot with `for_slot` |
 | `HudScreen.widget` | Several instances with different overrides, corner anchoring, a Wrap Box and Size Boxes |
+| `PauseMenu.widget` | A dimmed backdrop, a centred panel and Focused First for keys and controllers |
+| `Inventory.widget` | A Grid of item Buttons in a Scroll Box with a detail line |
 
 Widgets refer to each other by `id` only, never by file name or path. The
 examples use fixed ids so `ConfirmDialog` and `HudScreen` keep resolving
