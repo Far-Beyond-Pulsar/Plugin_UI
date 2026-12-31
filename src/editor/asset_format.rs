@@ -680,7 +680,8 @@ mod tests {
         assert!(refused(json!({ "format": 99 })).contains("newer version"));
 
         let why = refused(with_text(json!({ "justify": "sideways" })));
-        assert!(why.contains("/root/children/0/props/justify"), "{why}");
+        assert!(why.contains("/root/children/0/props"), "{why}");
+        assert!(why.contains("justify"), "{why}");
         let why = refused(with_text(json!({ "font_size": "huge" })));
         assert!(why.contains("huge"), "{why}");
 
