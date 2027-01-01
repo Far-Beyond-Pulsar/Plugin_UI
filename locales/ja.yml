@@ -86,6 +86,10 @@ UiEditor.Banner.StartOver: 最初からやり直す
 UiEditor.Banner.SaveFailed: "保存できませんでした: %{error}"
 UiEditor.Banner.Repaired: "読み込み時に修復しました: %{notes}"
 UiEditor.Banner.Dismiss: 閉じる
+UiEditor.Banner.ChangedOnDisk: "開いた後にファイルがディスク上で変更されました。何も保存されていません。"
+UiEditor.Banner.KeepMine: "自分の変更を保持"
+UiEditor.Banner.LoadTheirs: "相手の変更を読み込む"
+UiEditor.Banner.CancelSave: "キャンセル"
 UiEditor.Banner.SharedId: "%{names} はこのウィジェットと同じIDを持っています (コピー?)。どちらかに新しいIDを付けるまで、使用側のウィジェットは区別できません。"
 UiEditor.Banner.GiveNewId: このウィジェットに新しいIDを付ける
 UiEditor.Editor.IdButton: ID %{id}

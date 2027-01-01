@@ -86,6 +86,10 @@ UiEditor.Banner.StartOver: 重新开始
 UiEditor.Banner.SaveFailed: 无法保存：%{error}
 UiEditor.Banner.Repaired: 加载时已修复：%{notes}
 UiEditor.Banner.Dismiss: 忽略
+UiEditor.Banner.ChangedOnDisk: "文件在打开后已在磁盘上被修改。未保存任何内容。"
+UiEditor.Banner.KeepMine: "保留我的"
+UiEditor.Banner.LoadTheirs: "载入对方的"
+UiEditor.Banner.CancelSave: "取消"
 UiEditor.Banner.SharedId: "%{names} 与此控件的 ID 相同（是副本吗？）。在其中一个获得新 ID 之前，使用它们的控件无法区分。"
 UiEditor.Banner.GiveNewId: 为此控件分配新 ID
 UiEditor.Editor.IdButton: ID %{id}
