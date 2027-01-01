@@ -21,5 +21,8 @@ tracing = { workspace = true }
 # The letters and words of a text that move one after another.
 unicode-segmentation = { workspace = true }
 
+[dev-dependencies]
+pulsar_fuzz = { workspace = true }
+
 [lints]
 workspace = true

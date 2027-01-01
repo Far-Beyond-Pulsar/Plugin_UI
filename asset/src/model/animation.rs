@@ -13,7 +13,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use super::geom::{json_array2, json_array4, num, Color};
-use super::id::{NodeId, ParamId};
+use super::id::{NodeId, ParamId, LAST_READ_ID};
 use super::node::Node;
 use super::schema::{PropDef, PropType, SlotKind, ValueClass};
 use super::widget::WidgetAsset;
@@ -249,6 +249,18 @@ impl Animation {
     fn repair(&mut self) {
         self.duration = self.duration.max(1);
         self.fps = self.fps.clamp(1, 240);
+        // An id no writer reaches counts as no id, and is given a new one.
+        let sane = |id: &mut u32| {
+            if *id > LAST_READ_ID {
+                *id = 0;
+            }
+        };
+        self.next_id = self.next_id.min(LAST_READ_ID);
+        for track in &mut self.tracks {
+            sane(&mut track.id);
+            track.keys.iter_mut().for_each(|k| sane(&mut k.id));
+        }
+        self.markers.iter_mut().for_each(|m| sane(&mut m.id));
         let mut seen = HashSet::from([0]);
         let ids = |a: &Self| {
             let keys = a.tracks.iter().flat_map(|t| t.keys.iter().map(|k| k.id));

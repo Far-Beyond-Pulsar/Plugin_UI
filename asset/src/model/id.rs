@@ -55,6 +55,11 @@ impl std::fmt::Display for WidgetId {
 #[serde(transparent)]
 pub struct NodeId(pub u32);
 
+/// The largest node, parameter or animation id a file is believed about. A
+/// larger one is damage and is replaced, so that counting on from the ids in a
+/// file does not overflow.
+pub(super) const LAST_READ_ID: u32 = u32::MAX / 2;
+
 impl std::fmt::Display for NodeId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "#{}", self.0)
