@@ -308,6 +308,13 @@ fn save(wanted: Option<String>) -> Result<(), String> {
         let saved = on_ui(move |cx| {
             let ctx = pick(wanted.as_deref(), cx)?;
             let doc = ctx.doc.read(cx);
+            if doc.changed_on_disk() {
+                return Err(
+                    "the widget's file changed on disk; the person is asked in its tab which \
+                     version to keep"
+                        .into(),
+                );
+            }
             match doc.status() {
                 Some(SaveStatus::SaveFailed(why)) if doc.is_dirty() => {
                     Err(format!("the widget could not be saved: {why}"))

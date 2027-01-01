@@ -86,6 +86,10 @@ UiEditor.Banner.StartOver: Start over
 UiEditor.Banner.SaveFailed: "Couldn't save: %{error}"
 UiEditor.Banner.Repaired: "Repaired while loading: %{notes}"
 UiEditor.Banner.Dismiss: Dismiss
+UiEditor.Banner.ChangedOnDisk: "The file changed on disk since it was opened. Nothing was saved."
+UiEditor.Banner.KeepMine: "Keep mine"
+UiEditor.Banner.LoadTheirs: "Load theirs"
+UiEditor.Banner.CancelSave: "Cancel"
 UiEditor.Banner.SharedId: "%{names} has the same id as this widget (a copy?). Widgets that use either can't tell them apart until one gets a new id."
 UiEditor.Banner.GiveNewId: Give this widget a new id
 UiEditor.Editor.IdButton: ID %{id}

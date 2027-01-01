@@ -307,6 +307,14 @@ impl ui::dock::Panel for WidgetEditor {
         self.ctx.doc.read(cx).is_dirty()
     }
 
+    fn can_save_tab(&self, cx: &App) -> bool {
+        self.ctx.doc.read(cx).can_save()
+    }
+
+    fn save_tab(&mut self, _: &mut Window, cx: &mut App) -> ui::dock::SaveTab {
+        self.ctx.doc.update(cx, |d, cx| d.save_then(cx))
+    }
+
     fn panel_file_path(&self, cx: &App) -> Option<PathBuf> {
         self.ctx.doc.read(cx).path().map(PathBuf::from)
     }
