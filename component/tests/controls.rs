@@ -906,7 +906,7 @@ fn closing_a_sub_menu_puts_the_focus_back_on_the_button_that_opened_it() {
 
 #[test]
 fn a_menu_closed_altogether_starts_at_its_first_button_again() {
-    let mut game = Game::show("controls/pause.widget", &menu("Resume", "Quit"));
+    let mut game = Game::show("controls/closed.widget", &menu("Resume", "Quit"));
     let pause = game.entity;
     assert_eq!(game.settle(), "Resume");
     game.key("ArrowDown");
