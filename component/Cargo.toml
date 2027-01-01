@@ -79,6 +79,8 @@ arboard = { workspace = true, optional = true, features = ["wayland-data-control
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# A packaged game's pak (tests/packaged_content.rs).
+pulsar_content = { workspace = true }
 
 [lints]
 workspace = true
