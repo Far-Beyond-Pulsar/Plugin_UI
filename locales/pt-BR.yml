@@ -139,6 +139,7 @@ UiEditor.Details.Title: Detalhes
 UiEditor.Details.Search: Pesquisar propriedades
 UiEditor.Details.DrivenBy: Controlado pelo parâmetro %{name}. Altere o padrão no painel Parâmetros.
 UiEditor.Details.ResetToDefault: Redefinir para o padrão
+UiEditor.Details.MoreTip: Mais ações
 UiEditor.Details.UnlinkFrom: Desvincular de %{name}
 UiEditor.Details.MakeParameter: Criar um parâmetro a partir disto
 UiEditor.Details.LinkToParameter: Vincular a parâmetro

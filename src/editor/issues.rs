@@ -5,12 +5,13 @@ use ui::button::Button;
 use ui::scroll::ScrollbarAxis;
 use ui::tag::Tag;
 use ui::{h_flex, v_flex, ActiveTheme, Disableable, IconName, Sizable, StyledExt};
+use ui_common::chrome;
 
 use crate::model::validate::WidgetFix;
 use crate::model::Severity;
 
 use super::commands::Ctx;
-use super::common::chrome::{all_clear, issue_row, panel_header};
+use super::common::issue::issue_row;
 use ui_asset_editor::panel::dock_panel;
 
 pub struct IssuesPanel {
@@ -98,10 +99,10 @@ impl Render for IssuesPanel {
             div()
                 .w_full()
                 .p_3()
-                .child(all_clear(
-                    rust_i18n::t!("UiEditor.Issues.NoProblems").to_string(),
-                    cx,
-                ))
+                .child(
+                    chrome::finding(chrome::Severity::Success, cx)
+                        .child(rust_i18n::t!("UiEditor.Issues.NoProblems").to_string()),
+                )
                 .into_any_element()
         } else {
             v_flex()
@@ -135,52 +136,49 @@ impl Render for IssuesPanel {
             .size_full()
             .bg(theme.sidebar)
             .track_focus(&self.focus_handle)
-            .child(panel_header(
-                IconName::TriangleAlert,
-                rust_i18n::t!("UiEditor.Issues.Title").to_string(),
-                Some(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(tags)
-                        .child(
-                            Button::new("widget-fix-all")
-                                .label(rust_i18n::t!("UiEditor.Issues.FixAll").to_string())
-                                .small()
-                                .disabled(!fixable)
-                                .tooltip(rust_i18n::t!("UiEditor.Issues.FixAllTip").to_string())
-                                .on_click(move |_, _, cx| {
-                                    let library = ctx.library_now(cx);
-                                    ctx.doc.update(cx, |d, cx| {
-                                        d.edit("UiEditor.Edit.FixAllProblems", None, cx, |w| {
-                                            for _ in 0..8 {
-                                                let fixes: Vec<WidgetFix> = w
-                                                    .validate(&library)
-                                                    .into_iter()
-                                                    .filter_map(|i| i.fix)
-                                                    .filter(|f| {
-                                                        !matches!(
-                                                            f,
-                                                            WidgetFix::NewWidgetId
-                                                                | WidgetFix::UpdateNameHint { .. }
-                                                        )
-                                                    })
-                                                    .collect();
-                                                if fixes.is_empty() {
-                                                    break;
-                                                }
-                                                for fix in fixes {
-                                                    w.apply_fix(&fix);
-                                                }
+            .child(
+                chrome::titled_header(
+                    IconName::TriangleAlert,
+                    rust_i18n::t!("UiEditor.Issues.Title").to_string(),
+                    cx,
+                )
+                .child(
+                    h_flex().gap_2().items_center().child(tags).child(
+                        Button::new("widget-fix-all")
+                            .label(rust_i18n::t!("UiEditor.Issues.FixAll").to_string())
+                            .small()
+                            .disabled(!fixable)
+                            .tooltip(rust_i18n::t!("UiEditor.Issues.FixAllTip").to_string())
+                            .on_click(move |_, _, cx| {
+                                let library = ctx.library_now(cx);
+                                ctx.doc.update(cx, |d, cx| {
+                                    d.edit("UiEditor.Edit.FixAllProblems", None, cx, |w| {
+                                        for _ in 0..8 {
+                                            let fixes: Vec<WidgetFix> = w
+                                                .validate(&library)
+                                                .into_iter()
+                                                .filter_map(|i| i.fix)
+                                                .filter(|f| {
+                                                    !matches!(
+                                                        f,
+                                                        WidgetFix::NewWidgetId
+                                                            | WidgetFix::UpdateNameHint { .. }
+                                                    )
+                                                })
+                                                .collect();
+                                            if fixes.is_empty() {
+                                                break;
                                             }
-                                        })
+                                            for fix in fixes {
+                                                w.apply_fix(&fix);
+                                            }
+                                        }
                                     })
-                                }),
-                        )
-                        .into_any_element(),
+                                })
+                            }),
+                    ),
                 ),
-                cx,
-            ))
+            )
             .child(
                 v_flex()
                     .id("widget-issues-scroll")

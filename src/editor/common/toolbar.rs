@@ -6,10 +6,10 @@ use ui::button::{Button, ButtonVariants};
 use ui::confirm::ConfirmHost;
 use ui::tag::Tag;
 use ui::{h_flex, Disableable, IconName, Sizable};
+use ui_common::chrome;
 
-use crate::model::{Asset, Severity};
+use crate::model::Asset;
 
-use super::chrome::{banner, toolbar_divider};
 use super::document::{Document, Status};
 
 /// Save, revert, undo and redo for `doc`, as one toolbar group. `id` keeps
@@ -66,7 +66,7 @@ pub fn document_controls<A: Asset>(
                     revert_doc.update(cx, |d, cx| d.request_revert(&confirm, window, cx))
                 }),
         )
-        .child(toolbar_divider(cx))
+        .child(chrome::divider(cx))
         .child(
             Button::new(SharedString::from(format!("{id}-undo")))
                 .icon(IconName::Undo)
@@ -133,24 +133,25 @@ pub fn file_banners<A: Asset>(
     if let Some(error) = d.unreadable() {
         let fresh = doc.clone();
         out.push(
-            banner(
-                Severity::Error,
+            chrome::message(
+                chrome::Severity::Error,
                 rust_i18n::t!("UiEditor.Banner.Unreadable", error = error).to_string(),
-                vec![Button::new(SharedString::from(format!("{id}-start-over")))
+                cx,
+            )
+            .child(
+                Button::new(SharedString::from(format!("{id}-start-over")))
                     .label(rust_i18n::t!("UiEditor.Banner.StartOver").to_string())
                     .small()
-                    .on_click(move |_, _, cx| fresh.update(cx, |d, cx| d.start_fresh(cx)))],
-                cx,
+                    .on_click(move |_, _, cx| fresh.update(cx, |d, cx| d.start_fresh(cx))),
             )
             .into_any_element(),
         );
     }
     if let Some(Status::SaveFailed(error)) = d.status() {
         out.push(
-            banner(
-                Severity::Error,
+            chrome::message(
+                chrome::Severity::Error,
                 rust_i18n::t!("UiEditor.Banner.SaveFailed", error = error).to_string(),
-                Vec::new(),
                 cx,
             )
             .into_any_element(),
@@ -159,23 +160,21 @@ pub fn file_banners<A: Asset>(
     if !d.load_notes().is_empty() {
         let dismiss = doc.clone();
         out.push(
-            banner(
-                Severity::Warning,
+            chrome::message(
+                chrome::Severity::Warning,
                 rust_i18n::t!(
                     "UiEditor.Banner.Repaired",
                     notes = d.load_notes().join("; ")
                 )
                 .to_string(),
-                vec![
-                    Button::new(SharedString::from(format!("{id}-dismiss-notes")))
-                        .label(rust_i18n::t!("UiEditor.Banner.Dismiss").to_string())
-                        .ghost()
-                        .small()
-                        .on_click(move |_, _, cx| {
-                            dismiss.update(cx, |d, cx| d.dismiss_load_notes(cx))
-                        }),
-                ],
                 cx,
+            )
+            .child(
+                Button::new(SharedString::from(format!("{id}-dismiss-notes")))
+                    .label(rust_i18n::t!("UiEditor.Banner.Dismiss").to_string())
+                    .ghost()
+                    .small()
+                    .on_click(move |_, _, cx| dismiss.update(cx, |d, cx| d.dismiss_load_notes(cx))),
             )
             .into_any_element(),
         );
