@@ -1,7 +1,8 @@
 //! CPU time and allocations a frame the runtime widgets cost, measured with a
 //! counting allocator on one thread: a static HUD, one changing number, and
 //! 100 widgets of which some change, and 1 and 100 playing an animation.
-//! Fails if a static HUD allocates.
+//! In release, also an inventory of 300 slots, as a markdown table.
+//! Fails if a static HUD or inventory allocates.
 //!
 //! `cargo test --release -p widget_component --test measure`
 
@@ -17,7 +18,7 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::Transform;
 use serde_json::json;
 use widget_asset::model::schema::ValueClass;
-use widget_asset::model::{PlayMode, TrackTarget};
+use widget_asset::model::{Kind, PlayMode, TrackTarget};
 use widget_component::WidgetComponent;
 use widget_component::runtime::{WidgetRuntime, ensure_runtime};
 
@@ -67,14 +68,42 @@ fn widget_frame(runtime: &WidgetRuntime, world: &World) {
     std::hint::black_box(scene.frame(VIEW, DVec3::ZERO, None, &no_images));
 }
 
+/// The means of one measured frame.
+struct Cost {
+    us: f64,
+    allocations: u64,
+    reads: f64,
+    layouts: f64,
+    repaints: f64,
+    resolves: u64,
+}
+
 /// The mean time and allocations of `FRAMES` frames, each after `change`
 /// (which is not measured).
 fn run(
     name: &str,
     runtime: &WidgetRuntime,
     world: &mut World,
-    mut change: impl FnMut(&mut World, u32),
+    change: impl FnMut(&mut World, u32),
 ) -> u64 {
+    let cost = measure(runtime, world, change);
+    println!(
+        "{name}: {:.2} us and {:.1} allocations a frame; per frame {:.2} reads, {:.2} layouts, {:.2} repaints, {} resolves",
+        cost.us,
+        cost.allocations as f64 / f64::from(FRAMES),
+        cost.reads,
+        cost.layouts,
+        cost.repaints,
+        cost.resolves,
+    );
+    cost.allocations
+}
+
+fn measure(
+    runtime: &WidgetRuntime,
+    world: &mut World,
+    mut change: impl FnMut(&mut World, u32),
+) -> Cost {
     // Warm up: glyphs, shaped strings and buffers.
     for i in 0..FRAMES {
         change(world, i);
@@ -95,16 +124,15 @@ fn run(
         allocations += ALLOCATIONS.with(Cell::get);
     }
     let after = runtime.lock().stats;
-    println!(
-        "{name}: {:.2} us and {:.1} allocations a frame; per frame {:.2} reads, {:.2} layouts, {:.2} repaints, {} resolves",
-        spent.as_secs_f64() * 1e6 / f64::from(FRAMES),
-        allocations as f64 / f64::from(FRAMES),
-        (after.reads - before.reads) as f64 / f64::from(FRAMES),
-        (after.layouts - before.layouts) as f64 / f64::from(FRAMES),
-        (after.paints - before.paints) as f64 / f64::from(FRAMES),
-        after.resolves - before.resolves,
-    );
-    allocations
+    let per_frame = |n: u64| n as f64 / f64::from(FRAMES);
+    Cost {
+        us: spent.as_secs_f64() * 1e6 / f64::from(FRAMES),
+        allocations,
+        reads: per_frame(after.reads - before.reads),
+        layouts: per_frame(after.layouts - before.layouts),
+        repaints: per_frame(after.paints - before.paints),
+        resolves: after.resolves - before.resolves,
+    }
 }
 
 fn score(world: &mut World, entity: Entity, value: u32) {
@@ -171,6 +199,82 @@ fn run_animated(name: &str, file: &str, count: usize) {
         "  and the animation system: {:.2} us a frame",
         spent.as_secs_f64() * 1e6 / f64::from(FRAMES * 2)
     );
+}
+
+/// Slots of the inventory, in `COLUMNS` columns, all on screen at once.
+const SLOTS: usize = 300;
+const COLUMNS: usize = 20;
+
+/// One screen widget at 1920 by 1080: `SLOTS` buttons of 80 by 64 on a canvas,
+/// each with a text child bound to its own text parameter `slot<n>` (the count
+/// of what it holds).
+fn inventory() -> widget_asset::model::WidgetAsset {
+    let mut w = widget_asset::model::WidgetAsset::new();
+    w.design_size = widget_asset::model::Vec2::new(1920.0, 1080.0);
+    let root = w.root.id;
+    for n in 0..SLOTS {
+        let at = [
+            100.0 + (n % COLUMNS) as f32 * 86.0,
+            20.0 + (n / COLUMNS) as f32 * 70.0,
+            80.0,
+            64.0,
+        ];
+        let button = add(&mut w, root, Kind::Button, &format!("Slot{n}"), at);
+        let label = w.new_node(Kind::Text);
+        let id = label.id;
+        w.add(button, None, label).expect("label");
+        let parameter = w.add_parameter(&format!("slot{n}"), ValueClass::Text);
+        w.link_parameter(parameter, id, "text").expect("linked");
+        w.adopt_value(parameter, json!("1"));
+    }
+    w
+}
+
+/// The inventory: nothing changing, one slot changing every frame, and many.
+/// A changed slot takes one of 99 counts, all of them seen while warming up.
+/// Setting the parameters is not measured; the frame that takes them in is.
+fn run_inventory() {
+    let path = write("measure_inventory.widget", &inventory());
+    let mut world = World::new();
+    let entity = spawn(&mut world, &path, [0.0; 3]);
+    let runtime = ensure_runtime(&mut world).expect("widgets");
+    println!();
+    println!(
+        "| inventory of {SLOTS} slots | us a frame | allocations a frame | reads | layouts | repaints | resolves |"
+    );
+    println!("|---|---|---|---|---|---|---|");
+    for changing in [0, 1, SLOTS / 10, SLOTS] {
+        let names: Vec<String> = (0..changing)
+            .map(|k| format!("slot{}", k * SLOTS / changing))
+            .collect();
+        let cost = measure(&runtime, &mut world, |world, i| {
+            for (k, name) in names.iter().enumerate() {
+                let count = 1 + (i as usize + k) % 99;
+                let value = json!(count.to_string());
+                WidgetComponent::set_parameter(world, entity, name, ValueClass::Text, value)
+                    .expect("set");
+            }
+        });
+        println!(
+            "| {changing} changing | {:.2} | {:.1} | {:.2} | {:.2} | {:.2} | {} |",
+            cost.us,
+            cost.allocations as f64 / f64::from(FRAMES),
+            cost.reads,
+            cost.layouts,
+            cost.repaints,
+            cost.resolves,
+        );
+        if changing == 0 {
+            assert_eq!(
+                cost.allocations, 0,
+                "a static inventory must allocate nothing"
+            );
+        }
+    }
+    let primitives = runtime.lock().build_screen(VIEW, None, &no_images).batches[0]
+        .primitives
+        .len();
+    println!("\nthe inventory is {primitives} primitives in its first draw call");
 }
 
 /// What the retained runtime replaces: resolving, laying out and listing the
@@ -271,4 +375,9 @@ fn main() {
     run_animated("1 widget fading and sliding", &slides, 1);
     run_animated("100 widgets fading and sliding", &slides, 100);
     run_animated("1 widget moving on its canvas", &moves, 1);
+
+    // Too slow to say anything unoptimised.
+    if !cfg!(debug_assertions) {
+        run_inventory();
+    }
 }
