@@ -24,7 +24,7 @@ use crate::model::validate::WidgetSource;
 use crate::model::{ParamId, TrackTarget};
 
 use super::canvas::geometry::{AnchorPreset, Pin};
-use super::commands::Ctx;
+use super::commands::{Ctx, MAX_DESIGN_SIZE};
 use super::fields::{Fields, NumberSpec};
 use super::icons::kind_icon;
 use super::value_editor::{type_for_class, value_editor};
@@ -1120,7 +1120,7 @@ impl DetailsPanel {
         let spec = NumberSpec {
             step: 10.0,
             min: 1.0,
-            max: 16384.0,
+            max: MAX_DESIGN_SIZE as f32,
             decimals: 0,
         };
         let size_input =

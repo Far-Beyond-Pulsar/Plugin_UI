@@ -12,14 +12,17 @@ use serde_json::{json, Map, Value as Json};
 use widget_component::assets::{check_image_on_disk, check_image_text};
 
 use super::super::commands::{self, DropSpot, NotSet};
-use crate::library::Library;
+use super::fix;
+use crate::library::{Entry, Library};
 use crate::model::ops::sanitize_name;
 use crate::model::schema::{Children, PropDef, PropType};
 use crate::model::validate::would_cycle;
-use crate::model::{Arg, Kind, Node, NodeId, ParamId, SlotKind, ValueClass, WidgetAsset, WidgetId};
+use crate::model::{
+    Arg, Kind, Node, NodeId, ParamId, SlotKind, ValueClass, Vec2, WidgetAsset, WidgetId,
+};
 
 /// How many nodes, and how many of anything else, one answer lists.
-const MAX_NODES: usize = 200;
+pub(super) const MAX_NODES: usize = 200;
 const MAX_LISTED: usize = 50;
 
 /// The strings of a call that may not be an image's path, each with why
@@ -79,6 +82,8 @@ pub(super) enum Step {
         props: Values,
         #[serde(default)]
         slot: Values,
+        /// Another widget for an instance to show: its name, path or id.
+        widget: Option<String>,
         /// What an instance passes for its widget's parameters.
         #[serde(default)]
         values: Values,
@@ -116,6 +121,29 @@ pub(super) enum Step {
         node: Ref,
         prop: String,
     },
+    MakeParameter {
+        node: Ref,
+        prop: String,
+        /// After the node and the property when left out.
+        name: Option<String>,
+    },
+    Duplicate {
+        node: Ref,
+    },
+    /// Put properties and layout properties back to their defaults.
+    Reset {
+        node: Ref,
+        #[serde(default)]
+        props: Vec<String>,
+        #[serde(default)]
+        slot: Vec<String>,
+    },
+    SetWidget {
+        /// Width and height.
+        design_size: Option<[u32; 2]>,
+        description: Option<String>,
+    },
+    Fix(fix::Wanted),
 }
 
 /// What the steps of one call have added.
@@ -123,6 +151,8 @@ pub(super) enum Step {
 pub(super) struct Added {
     nodes: Vec<NodeId>,
     params: Vec<ParamId>,
+    /// Instances that show another widget now, with the values that dropped.
+    replaced: Vec<(NodeId, Vec<String>)>,
 }
 
 impl Added {
@@ -142,6 +172,18 @@ impl Added {
             .collect();
         json!({ "nodes": nodes, "params": params })
     }
+
+    /// Put into `told` which instances were given another widget.
+    pub(super) fn add_replaced(&self, told: &mut Json) {
+        if self.replaced.is_empty() {
+            return;
+        }
+        told["replaced"] = self
+            .replaced
+            .iter()
+            .map(|(node, dropped)| json!({ "node": node, "dropped_values": dropped }))
+            .collect();
+    }
 }
 
 /// Do `steps` to `widget`, which is only good to keep when all could be done.
@@ -159,7 +201,7 @@ pub(super) fn run(
     Ok(added)
 }
 
-fn node(widget: &WidgetAsset, wanted: &Ref) -> Result<NodeId, String> {
+pub(super) fn node(widget: &WidgetAsset, wanted: &Ref) -> Result<NodeId, String> {
     let name = match wanted {
         Ref::Id(id) => {
             let id = NodeId(*id);
@@ -401,8 +443,22 @@ fn fill(widget: &mut WidgetAsset, library: &Library, id: NodeId, name: &str) -> 
 fn target(widget: &WidgetAsset, library: &Library, wanted: &str) -> Result<WidgetId, String> {
     let slashed = |path: &str| path.replace('\\', "/").to_lowercase();
     let (by_id, path) = (WidgetId::parse(wanted), slashed(wanted));
-    let mut found: Vec<WidgetId> = library
-        .entries()
+    let mut all = library.entries();
+    // A whole path, as `library` lists it, is that file alone, also when
+    // another widget's path ends the same way.
+    let root = library.root();
+    let exact = |e: &&Entry| {
+        slashed(
+            &e.path
+                .strip_prefix(root)
+                .unwrap_or(&e.path)
+                .to_string_lossy(),
+        ) == path
+    };
+    if all.iter().any(exact) {
+        all.retain(exact);
+    }
+    let mut found: Vec<WidgetId> = all
         .into_iter()
         .filter(|e| {
             let at = slashed(&e.path.to_string_lossy());
@@ -427,6 +483,44 @@ fn target(widget: &WidgetAsset, library: &Library, wanted: &str) -> Result<Widge
         return Err(format!("`{wanted}` would make widgets contain each other"));
     }
     Ok(id.clone())
+}
+
+/// The name of the parameter `of` of `used`, or `#id` when it has none.
+fn value_key(used: Option<&WidgetAsset>, of: ParamId) -> String {
+    match used.and_then(|widget| widget.parameter(of)) {
+        Some(parameter) => parameter.name.clone(),
+        None => format!("#{}", of.0),
+    }
+}
+
+/// Let the instance `id` show the widget `wanted` names instead. The values it
+/// passed to the old one are dropped, and `added` says which.
+fn replace(
+    widget: &mut WidgetAsset,
+    library: &Library,
+    id: NodeId,
+    wanted: &str,
+    added: &mut Added,
+) -> Result<(), String> {
+    let old = widget
+        .node(id)
+        .and_then(|n| n.instance.as_ref())
+        .ok_or("`widget` is only for an instance of a widget")?
+        .widget
+        .clone();
+    let of = target(widget, library, wanted)?;
+    // The same widget again keeps what is passed to it.
+    if of == old {
+        return Ok(());
+    }
+    let name = library.entry(&of).map_or("Widget", |e| e.name.as_str());
+    let used = library.entry(&old).map(|e| &*e.widget);
+    let dropped = commands::retarget(widget, id, of, name)
+        .into_iter()
+        .map(|param| value_key(used, param))
+        .collect();
+    added.replaced.push((id, dropped));
+    Ok(())
 }
 
 /// Set what the instance `id` passes for the parameter `name` of its widget.
@@ -562,6 +656,7 @@ fn one(
             name,
             props,
             slot,
+            widget: shown,
             values,
             for_slot,
         } => {
@@ -579,6 +674,10 @@ fn one(
                 None => {}
             }
             set(widget, refused, id, props, slot)?;
+            // First, so that `values` are the new widget's.
+            if let Some(shown) = shown {
+                replace(widget, library, id, shown, added)?;
+            }
             for (name, value) in values {
                 pass(widget, library, refused, id, name, value)?;
             }
@@ -671,6 +770,73 @@ fn one(
             }
             widget.unlink_property(id, prop);
         }
+        Step::MakeParameter {
+            node: on,
+            prop,
+            name,
+        } => {
+            let id = node(widget, on)?;
+            if let Some(driver) = widget.driver_of(id, prop) {
+                return Err(format!(
+                    "the parameter `{}` already sets `{prop}`; unlink it first",
+                    driver.name
+                ));
+            }
+            // Later steps name it, so it may not be given another name.
+            let name = match name {
+                Some(name) if name.trim().is_empty() => return Err("names can't be empty".into()),
+                Some(name) => Some(sanitize_name(name, "Parameter")),
+                None => None,
+            };
+            if let Some(name) = &name {
+                if widget.parameter_named(name).is_some() {
+                    return Err(format!("another parameter is called `{name}`"));
+                }
+            }
+            let made = commands::make_parameter(widget, id, prop, name.as_deref())
+                .ok_or_else(|| format!("the node has no property `{prop}`"))?;
+            added.params.push(made);
+        }
+        Step::Duplicate { node: wanted } => {
+            let id = node(widget, wanted)?;
+            let copy = commands::duplicate(widget, id).map_err(|e| e.to_string())?;
+            added.nodes.push(copy);
+        }
+        Step::Reset {
+            node: wanted,
+            props,
+            slot,
+        } => {
+            let id = node(widget, wanted)?;
+            if props.is_empty() && slot.is_empty() {
+                return Err("say which `props` or `slot` values to reset".into());
+            }
+            // A null in `change` puts a value back to its default.
+            let nulls = |keys: &[String]| keys.iter().map(|k| (k.clone(), Json::Null)).collect();
+            set(widget, refused, id, &nulls(props), &nulls(slot))?;
+        }
+        Step::SetWidget {
+            design_size,
+            description,
+        } => {
+            if design_size.is_none() && description.is_none() {
+                return Err("say the `design_size` or the `description`".into());
+            }
+            if let Some(size) = design_size {
+                let sides = 1..=commands::MAX_DESIGN_SIZE;
+                if !size.iter().all(|side| sides.contains(side)) {
+                    return Err(format!(
+                        "a side of `design_size` must be 1 to {}",
+                        commands::MAX_DESIGN_SIZE
+                    ));
+                }
+                widget.design_size = Vec2::new(size[0] as f32, size[1] as f32);
+            }
+            if let Some(description) = description {
+                widget.description = description.clone();
+            }
+        }
+        Step::Fix(wanted) => fix::run(widget, library, wanted)?,
     }
     Ok(())
 }
@@ -756,16 +922,17 @@ pub(super) fn add_stored(widget: &WidgetAsset, library: &Library, id: NodeId, to
         told["for_slot"] = json!(name);
     }
     if let Some(instance) = &found.instance {
+        let used = library.entry(&instance.widget);
         let values = instance.overrides.iter().map(|(param, arg)| {
             let value = match arg {
                 Arg::Value(value) => value.clone(),
                 Arg::Bind(outer) => json!({ "bind": outer }),
             };
-            (format!("#{}", param.0), value)
+            (value_key(used.map(|e| &*e.widget), *param), value)
         });
         told["widget"] = json!(instance.widget.as_str());
         told["values"] = Json::Object(values.collect());
-        if let Some(used) = library.entry(&instance.widget) {
+        if let Some(used) = used {
             let parameters = used.widget.parameters.iter().map(|p| {
                 json!({ "id": p.id, "name": p.name, "type": p.class.key(), "default": p.default })
             });
@@ -820,12 +987,16 @@ pub(super) fn add_issues(
         .skip(from)
         .take(MAX_LISTED)
         .map(|issue| {
-            json!({
+            let mut told = json!({
                 "severity": issue.severity,
                 "node": issue.node,
                 "subject": issue.subject,
                 "message": issue.message,
-            })
+            });
+            if let Some(found) = &issue.fix {
+                told["fix"] = fix::describe(widget, found);
+            }
+            told
         })
         .collect();
     let left = found
@@ -1180,6 +1351,157 @@ mod tests {
         let add = steps(json!([{"add": {"kind": "widget", "widget": "Card"}}]));
         let why = run(&mut card.clone(), &library, &Refused::new(), &add).unwrap_err();
         assert!(why.contains("contain each other"), "{why}");
+    }
+
+    #[test]
+    fn replacing_a_placed_widget_drops_its_values_and_says_so() {
+        let mut card = WidgetAsset::new();
+        card.add_parameter("Title", ValueClass::Text);
+        let mut badge = WidgetAsset::new();
+        badge.add_parameter("Count", ValueClass::Int);
+        let library = library()
+            .with_current(Path::new("project/Card.widget"), &card)
+            .with_current(Path::new("project/Badge.widget"), &badge);
+        let mut widget = WidgetAsset::new();
+        let mut all =
+            |json: Json| run(&mut widget, &library, &Refused::new(), &steps(json)).unwrap();
+        all(json!([
+            {"add": {"kind": "widget", "widget": "Card", "name": "First"}},
+            {"change": {"node": "First", "values": {"Title": "Sword"}}},
+        ]));
+
+        let same = all(json!([{"change": {"node": "First", "widget": "Card"}}]));
+        assert!(same.replaced.is_empty());
+
+        let added = all(json!([
+            {"change": {"node": "First", "widget": "Badge", "values": {"Count": 3}}},
+        ]));
+        let mut told = json!({});
+        added.add_replaced(&mut told);
+        assert_eq!(told["replaced"][0]["dropped_values"], json!(["Title"]));
+        let first = named(&widget, "First");
+        let mut told = json!({});
+        add_stored(&widget, &library, first.id, &mut told);
+        assert_eq!(told["widget"], json!(badge.id.as_str()));
+        assert_eq!(told["values"], json!({ "Count": 3 }));
+
+        for (step, why_not) in [
+            (
+                json!({"change": {"node": "First", "widget": "Nothing"}}),
+                "no widget `Nothing`",
+            ),
+            (
+                json!({"change": {"node": "Root", "widget": "Card"}}),
+                "only for an instance",
+            ),
+            (
+                json!({"change": {"node": "First", "values": {"Title": "x"}}}),
+                "no parameter",
+            ),
+            (
+                json!({"change": {"node": "First", "values": {"Count": "x"}}}),
+                "is no",
+            ),
+            (
+                json!({"change": {"node": "First", "for_slot": "x"}}),
+                "only for a child",
+            ),
+        ] {
+            let why = run(
+                &mut widget.clone(),
+                &library,
+                &Refused::new(),
+                &steps(json!([step])),
+            )
+            .unwrap_err();
+            assert!(why.contains(why_not), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_property_becomes_a_parameter_and_a_node_is_duplicated_and_reset() {
+        let mut widget = WidgetAsset::new();
+        let added = do_all(
+            &mut widget,
+            json!([
+                {"add": {"kind": "vertical_box", "name": "Box",
+                         "slot": {"offsets": [10, 20, 300, 200]}}},
+                {"add": {"kind": "text", "parent": "Box", "name": "Label",
+                         "props": {"text": "Sword", "font_size": 40}}},
+                {"make_parameter": {"node": "Label", "prop": "text", "name": "Item Name"}},
+                {"duplicate": {"node": "Box"}},
+                {"reset": {"node": "Label", "props": ["font_size"]}},
+                {"set_widget": {"design_size": [800, 600], "description": "A card"}},
+            ]),
+        )
+        .unwrap();
+        assert_eq!((added.nodes.len(), added.params.len()), (3, 1));
+        let made = &widget.parameters[0];
+        assert_eq!(
+            (made.name.as_str(), &made.default),
+            ("Item_Name", &json!("Sword"))
+        );
+        assert_eq!(made.targets.len(), 1);
+        assert_eq!(widget.root.children.len(), 2);
+        let copy = &widget.root.children[1];
+        assert_eq!(copy.children.len(), 1);
+        assert_eq!(
+            copy.slot_view(SlotKind::Canvas).quad("offsets"),
+            [26.0, 36.0, 300.0, 200.0]
+        );
+        assert!(!named(&widget, "Label").props.0.contains_key("font_size"));
+        assert_eq!(widget.design_size, Vec2::new(800.0, 600.0));
+        assert_eq!(widget.description, "A card");
+
+        for (step, why_not) in [
+            (
+                json!({"make_parameter": {"node": "Label", "prop": "text"}}),
+                "already sets",
+            ),
+            (
+                json!({"make_parameter": {"node": "Label", "prop": "glow"}}),
+                "no property",
+            ),
+            (
+                json!({"make_parameter": {"node": "Label", "prop": "font_size",
+                                       "name": "Item Name"}}),
+                "another parameter",
+            ),
+            (json!({"duplicate": {"node": "Root"}}), "root"),
+            (json!({"reset": {"node": "Label"}}), "say which"),
+            (
+                json!({"reset": {"node": "Label", "props": ["glow"]}}),
+                "no property",
+            ),
+            (
+                json!({"reset": {"node": "Label", "props": ["text"]}}),
+                "set by the parameter",
+            ),
+            (json!({"set_widget": {}}), "say the"),
+            (
+                json!({"set_widget": {"design_size": [0, 600]}}),
+                "1 to 16384",
+            ),
+            (
+                json!({"set_widget": {"design_size": [800, 16385]}}),
+                "1 to 16384",
+            ),
+        ] {
+            let told = why(&widget, json!([step]));
+            assert!(told.contains(why_not), "{told}");
+        }
+    }
+
+    #[test]
+    fn a_listed_path_names_one_widget() {
+        let (near, far) = (WidgetAsset::new(), WidgetAsset::new());
+        let library = library()
+            .with_current(Path::new("project/Card.widget"), &near)
+            .with_current(Path::new("project/ui/Card.widget"), &far);
+        let this = WidgetAsset::new();
+        assert_eq!(target(&this, &library, "Card.widget").unwrap(), near.id);
+        assert_eq!(target(&this, &library, "ui/Card.widget").unwrap(), far.id);
+        assert!(target(&this, &library, "Card").is_err());
     }
 
     #[test]

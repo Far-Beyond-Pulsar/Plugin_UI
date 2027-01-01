@@ -863,3 +863,43 @@ fn saving_a_widget_looks_through_the_library_again(cx: &mut TestAppContext) {
     }
     panic!("the library was not looked through again");
 }
+
+/// `editor_undo` and `editor_redo` step a widget through what it hands over.
+#[gpui::test]
+fn the_handed_over_undo_steps_the_widget_and_says_when_there_is_nothing(cx: &mut TestAppContext) {
+    use plugin_editor_api::{EditorUndo, UndoStep};
+
+    cx.update(ui::init);
+    let (path, _panel, button) = sample_file("hand_over.widget");
+    let (editor, cx) =
+        cx.add_window_view(|window, cx| WidgetEditor::new(path.clone(), None, window, cx));
+    draw(cx);
+    let hand_over = crate::editor::hand_over::HandOver {
+        editor: editor.downgrade(),
+    };
+    let first = cx.update(|_, cx| hand_over.state(cx)).unwrap();
+    assert_eq!((&first.undo, &first.redo), (&None, &None));
+    let nothing = cx.update(|window, cx| hand_over.step(UndoStep::Undo, window, cx));
+    assert!(nothing.is_err());
+
+    let doc = editor.read_with(cx, |e, _| e.ctx.doc.clone());
+    doc.update(cx, |doc, cx| {
+        doc.edit("UiEditor.Edit.ChangeLayout", None, cx, |widget| {
+            widget.node_mut(button).unwrap().name = "Start".into();
+        })
+    });
+    let name = |cx: &mut VisualTestContext| {
+        doc.read_with(cx, |d, _| d.asset().node(button).unwrap().name.clone())
+    };
+    let edited = cx.update(|_, cx| hand_over.state(cx)).unwrap();
+    assert!(edited.undo.is_some() && edited.revision != first.revision);
+
+    cx.update(|window, cx| hand_over.step(UndoStep::Undo, window, cx))
+        .unwrap();
+    assert_eq!(name(cx), "Play");
+    let undone = cx.update(|_, cx| hand_over.state(cx)).unwrap();
+    assert!(undone.redo.is_some() && undone.revision != edited.revision);
+    cx.update(|window, cx| hand_over.step(UndoStep::Redo, window, cx))
+        .unwrap();
+    assert_eq!(name(cx), "Start");
+}

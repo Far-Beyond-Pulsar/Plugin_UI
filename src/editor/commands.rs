@@ -16,7 +16,7 @@ use crate::library::Library;
 use crate::model::node::Node;
 use crate::model::ops::OpError;
 use crate::model::schema::{Kind, SlotKind, ValueClass};
-use crate::model::validate::would_cycle;
+use crate::model::validate::{would_cycle, WidgetFix};
 use crate::model::{Arg, NodeId, ParamId, Rect, Vec2, WidgetAsset, WidgetId};
 
 use super::canvas::geometry::{self, AlignKind, AnchorPreset};
@@ -26,6 +26,9 @@ use crate::layout::panels::{offsets_for, translate_offsets};
 
 /// How far pasted and duplicated canvas widgets are offset so they can be told apart.
 pub const PASTE_OFFSET: f32 = 16.0;
+
+/// The longest side a widget's design size can have.
+pub const MAX_DESIGN_SIZE: u32 = 16_384;
 
 /// Marks the clipboard text as widget nodes.
 const CLIPBOARD_TAG: &str = "pulsar_widget_nodes";
@@ -281,11 +284,8 @@ impl Ctx {
         let mut failure = None;
         self.edit("UiEditor.Edit.Duplicate", cx, |w| {
             for id in &ids {
-                match w.duplicate(*id) {
-                    Ok(copy) => {
-                        nudge_canvas_child(w, copy, Vec2::new(PASTE_OFFSET, PASTE_OFFSET));
-                        copies.push(copy);
-                    }
+                match duplicate(w, *id) {
+                    Ok(copy) => copies.push(copy),
                     Err(e) => failure = Some(e),
                 }
             }
@@ -685,18 +685,7 @@ impl Ctx {
         let prop = prop.to_string();
         let mut made = None;
         self.edit("UiEditor.Edit.CreateParameter", cx, |w| {
-            let Some(n) = w.node(node) else { return };
-            let Some(def) = n.info().def(&prop) else {
-                return;
-            };
-            let class = def.ty.class();
-            let current = n.view().json(&prop).into_owned();
-            let name = format!("{}_{}", n.name, def.label.replace(' ', ""));
-            let id = w.add_parameter(&name, class);
-            w.adopt_value(id, current);
-            if w.link_parameter(id, node, &prop).is_ok() {
-                made = Some(id);
-            }
+            made = make_parameter(w, node, &prop, None);
         });
         made
     }
@@ -826,6 +815,69 @@ pub fn put_override(w: &mut WidgetAsset, node: NodeId, param: ParamId, arg: Opti
         }
         None => {
             instance.overrides.remove(&param);
+        }
+    }
+}
+
+/// Point the instance `node` at the widget `target`. The values it passed to
+/// the old one are dropped; what they were for is returned. The caller refuses
+/// a target that would make widgets contain each other.
+pub fn retarget(w: &mut WidgetAsset, node: NodeId, target: WidgetId, name: &str) -> Vec<ParamId> {
+    let Some(instance) = w.node_mut(node).and_then(|n| n.instance.as_mut()) else {
+        return Vec::new();
+    };
+    instance.widget = target;
+    instance.name_hint = name.to_string();
+    std::mem::take(&mut instance.overrides)
+        .into_keys()
+        .collect()
+}
+
+/// Copy `id` and what is inside it to just after itself, moved a little on a
+/// canvas so the two can be told apart.
+pub fn duplicate(w: &mut WidgetAsset, id: NodeId) -> Result<NodeId, OpError> {
+    let copy = w.duplicate(id)?;
+    nudge_canvas_child(w, copy, Vec2::new(PASTE_OFFSET, PASTE_OFFSET));
+    Ok(copy)
+}
+
+/// Make a parameter that has the value `prop` of `node` has now and drives that
+/// property. It is called `name`, or after the node and the property.
+pub fn make_parameter(
+    w: &mut WidgetAsset,
+    node: NodeId,
+    prop: &str,
+    name: Option<&str>,
+) -> Option<ParamId> {
+    let n = w.node(node)?;
+    let def = n.info().def(prop)?;
+    let class = def.ty.class();
+    let current = n.view().json(prop).into_owned();
+    let name = name.map_or_else(
+        || format!("{}_{}", n.name, def.label.replace(' ', "")),
+        str::to_string,
+    );
+    let id = w.add_parameter(&name, class);
+    w.adopt_value(id, current);
+    w.link_parameter(id, node, prop).ok().map(|()| id)
+}
+
+/// Do every repair there is, as Fix all in Issues does. A new id and a new name
+/// hint are left to be asked for one by one.
+pub fn fix_all(w: &mut WidgetAsset, library: &Library) {
+    // A repair can bring up another, so look again; but not for ever.
+    for _ in 0..8 {
+        let fixes: Vec<WidgetFix> = w
+            .validate(library)
+            .into_iter()
+            .filter_map(|i| i.fix)
+            .filter(|f| !matches!(f, WidgetFix::NewWidgetId | WidgetFix::UpdateNameHint { .. }))
+            .collect();
+        if fixes.is_empty() {
+            break;
+        }
+        for fix in fixes {
+            w.apply_fix(&fix);
         }
     }
 }
@@ -997,13 +1049,9 @@ impl Ctx {
             );
             return;
         }
-        let (target, name) = (target.clone(), name.to_string());
+        let target = target.clone();
         self.edit("UiEditor.Edit.ReplaceWidget", cx, |w| {
-            if let Some(instance) = w.node_mut(node).and_then(|n| n.instance.as_mut()) {
-                instance.widget = target;
-                instance.name_hint = name;
-                instance.overrides.clear();
-            }
+            retarget(w, node, target, name);
         });
     }
 

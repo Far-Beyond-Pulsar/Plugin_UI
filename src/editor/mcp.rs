@@ -5,10 +5,14 @@
 //! use, so a change is one step of the same undo history and is shown at once.
 //! No tool edits a file behind an open editor's back.
 
+mod catalog;
+mod fix;
 mod nodes;
+mod rects;
 mod steps;
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Entity, Global, WeakEntity};
@@ -18,7 +22,6 @@ use serde::Deserialize;
 use serde_json::{json, Value as Json};
 
 use super::commands::Ctx;
-use super::common::document::Status as SaveStatus;
 use super::export::{Format, Settings, EXPORTS, MAX_SIDE};
 use super::WidgetEditor;
 use crate::model::{Animation, AnimationId, Color, NodeId, WidgetAsset};
@@ -148,6 +151,10 @@ struct Inspect {
     kind: Option<String>,
     from: usize,
     issues_from: usize,
+    layout: bool,
+    library: bool,
+    filter: Option<String>,
+    offset: usize,
 }
 
 fn inspect(args: &Inspect, cx: &mut App) -> Result<Json, String> {
@@ -158,8 +165,23 @@ fn inspect(args: &Inspect, cx: &mut App) -> Result<Json, String> {
     if args.kinds {
         return Ok(nodes::kinds());
     }
+    if !args.library && (args.filter.is_some() || args.offset != 0) {
+        return Err("`filter` and `offset` go with `library`".into());
+    }
     let ctx = pick(args.widget.as_deref(), cx)?;
     let widget = ctx.widget(cx);
+    if args.library {
+        let other = args.node.is_some() || args.animation.is_some();
+        if other || args.from != 0 || args.issues_from != 0 {
+            return Err("`library` goes with `widget`, `filter` and `offset` only".into());
+        }
+        return Ok(catalog::describe(
+            &ctx.library_now(cx),
+            ctx.lib.read(cx).is_scanning(),
+            args.filter.as_deref(),
+            args.offset,
+        ));
+    }
     if let Some(node) = args.node {
         let id = NodeId(node);
         let mut told = steps::animatable(widget, id)?;
@@ -182,12 +204,86 @@ fn inspect(args: &Inspect, cx: &mut App) -> Result<Json, String> {
         "unsaved": doc.is_dirty(),
         "design_size": [widget.design_size.x, widget.design_size.y],
     });
+    let shared: Vec<_> = match doc.path() {
+        Some(path) => library.other_claimants(&widget.id, path),
+        None => Vec::new(),
+    };
+    if !shared.is_empty() {
+        let paths = shared.iter().map(|e| json!(e.path));
+        nodes::add_list(
+            &mut told,
+            "id_shared_with",
+            paths.collect::<Vec<_>>().into_iter(),
+        );
+    }
     nodes::add_parameters(&mut told, widget);
     let animations = widget.animations.iter().map(steps::summary);
     nodes::add_list(&mut told, "animations", animations);
     nodes::add_tree(&mut told, &widget.root, args.from);
     nodes::add_issues(&mut told, widget, &library, None, args.issues_from);
     Ok(told)
+}
+
+/// `widget_inspect` with `layout`. The widget and the library are copied on the
+/// UI thread; its text is shaped and it is laid out here.
+fn inspect_layout(args: &Inspect) -> Result<Json, String> {
+    let other = args.kind.is_some() || args.animation.is_some() || args.issues_from != 0;
+    let other = other || args.library || args.filter.is_some() || args.offset != 0;
+    if args.kinds || other {
+        return Err("`layout` goes with `widget`, `node` and `from` only".into());
+    }
+    let wanted = args.widget.clone();
+    let (widget, library) = on_ui(move |cx| {
+        let ctx = pick(wanted.as_deref(), cx)?;
+        Ok((ctx.widget(cx).clone(), ctx.library_now(cx)))
+    })?;
+    rects::describe(
+        &widget,
+        &library,
+        args.node.map(NodeId),
+        args.from,
+        // What a game measures its text with.
+        widget_component::text_system().as_ref(),
+    )
+}
+
+fn inspect_tool(arguments: &str) -> ToolResult {
+    answer(
+        parse::<Inspect>(arguments).and_then(|args| match args.layout {
+            true => inspect_layout(&args),
+            false => on_ui(move |cx| inspect(&args, cx)),
+        }),
+    )
+}
+
+// ── widget_save ─────────────────────────────────────────────────────────────
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Save {
+    widget: Option<String>,
+}
+
+const CHANGED_ON_DISK: &str =
+    "the widget's file changed on disk; the person is asked in its tab which version to keep";
+
+fn save_tool(arguments: &str) -> ToolResult {
+    answer(parse::<Save>(arguments).and_then(|args| {
+        // The same file again, should another widget be opened in between.
+        let file = save(args.widget, true)?;
+        let name = Some(file.to_string_lossy().into_owned());
+        let unsaved = on_ui(move |cx| {
+            let ctx = pick(name.as_deref(), cx)?;
+            Ok(ctx.doc.read(cx).is_dirty())
+        });
+        let mut told = json!({ "saved": file });
+        // `unsaved`: it was changed again while it was written. The file is
+        // written all the same when its editor can no longer be asked.
+        if let Ok(unsaved) = unsaved {
+            told["unsaved"] = json!(unsaved);
+        }
+        Ok(told)
+    }))
 }
 
 // ── widget_edit ─────────────────────────────────────────────────────────────
@@ -238,9 +334,11 @@ fn layout(args: &Layout, refused: &nodes::Refused, cx: &mut App) -> Result<Json,
     let widget = ctx.widget(cx);
     let library = ctx.library_now(cx);
     let mut told = json!({
+        "id": widget.id.as_str(),
         "changed": changed,
         "added": added.told(widget),
     });
+    added.add_replaced(&mut told);
     nodes::add_parameters(&mut told, widget);
     nodes::add_tree(&mut told, &widget.root, 0);
     nodes::add_issues(&mut told, widget, &library, None, 0);
@@ -380,45 +478,58 @@ impl Export {
     }
 }
 
-/// Save the widget if it has changes: an export reads the file.
-fn save(wanted: Option<String>) -> Result<(), String> {
-    let first = wanted.clone();
-    on_ui(move |cx| {
-        let ctx = pick(first.as_deref(), cx)?;
-        ctx.doc.update(cx, |doc, cx| {
-            if doc.is_dirty() {
-                doc.save(cx);
-            }
-        });
-        Ok(())
+/// Save the widget and wait until its file is written; the file. `always`:
+/// write it even without changes, as Save does; else only when there are some,
+/// as an export needs.
+fn save(wanted: Option<String>, always: bool) -> Result<PathBuf, String> {
+    let (send, written) = mpsc::channel();
+    let (file, writing) = on_ui(move |cx| {
+        let ctx = pick(wanted.as_deref(), cx)?;
+        // A save would write half of what the person is doing.
+        if always && dragged(&ctx, cx) {
+            return Err("the person is dragging in the editor; try again".into());
+        }
+        let doc = ctx.doc.read(cx);
+        if doc.changed_on_disk() {
+            return Err(CHANGED_ON_DISK.into());
+        }
+        let file = doc.path().ok_or("the widget has no file")?.to_path_buf();
+        if !always && !doc.is_dirty() {
+            return Ok((file, false));
+        }
+        let write = ctx.doc.update(cx, |doc, cx| doc.save_then(cx));
+        cx.foreground_executor()
+            .spawn(async move {
+                let _ = send.send(write.await);
+            })
+            .detach();
+        Ok((file, true))
     })?;
-    let until = Instant::now() + UI_WAIT;
-    loop {
-        let wanted = wanted.clone();
-        let saved = on_ui(move |cx| {
-            let ctx = pick(wanted.as_deref(), cx)?;
-            let doc = ctx.doc.read(cx);
-            if doc.changed_on_disk() {
-                return Err(
-                    "the widget's file changed on disk; the person is asked in its tab which \
-                     version to keep"
-                        .into(),
-                );
-            }
-            match doc.status() {
-                Some(SaveStatus::SaveFailed(why)) if doc.is_dirty() => {
-                    Err(format!("the widget could not be saved: {why}"))
-                }
-                _ => Ok(!doc.is_dirty()),
-            }
-        })?;
-        if saved {
-            return Ok(());
+    if !writing {
+        return Ok(file);
+    }
+    match written.recv_timeout(UI_WAIT) {
+        Ok(Ok(())) => Ok(file),
+        Ok(Err(why)) => {
+            // The write may just have found another version in the way.
+            let name = Some(file.to_string_lossy().into_owned());
+            let changed = on_ui(move |cx| {
+                let ctx = pick(name.as_deref(), cx)?;
+                Ok(ctx.doc.read(cx).changed_on_disk())
+            });
+            Err(match changed {
+                Ok(true) => CHANGED_ON_DISK.into(),
+                _ => format!("the widget could not be saved: {why}"),
+            })
         }
-        if Instant::now() > until {
-            return Err("the widget is still being saved; try again".into());
+        Err(RecvTimeoutError::Timeout) => Err(
+            "the widget is not written yet; the save may still finish. widget_inspect says \
+             whether it is unsaved"
+                .into(),
+        ),
+        Err(RecvTimeoutError::Disconnected) => {
+            Err("the editor closed before it said whether the widget was saved".into())
         }
-        std::thread::sleep(LOOK);
     }
 }
 
@@ -438,7 +549,7 @@ fn start_export(args: Export) -> Result<ToolResult, String> {
     if args.format.unwrap_or(Format::Still).is_video() {
         pulsar_movie::video::find_encoder()?;
     }
-    save(args.widget.clone())?;
+    save(args.widget.clone(), false)?;
     let wait = Duration::from_secs(args.wait_seconds.unwrap_or(60).min(600));
     let still = args.format.unwrap_or(Format::Still) == Format::Still;
     let made = on_ui(move |cx| {
@@ -530,19 +641,28 @@ pub fn tools(origin: &'static str) -> Vec<McpToolRegistration> {
             origin,
             name: "widget_inspect",
             title: "Inspect a widget",
-            description: "Read the widget open in the widget editor (open its file with editor_open_file): its tree of nodes with their ids, its parameters, its animations and the problems found in it. With `node`, the tree under that node, the properties and layout properties stored on it, what of it can be animated, with the value at rest, and for an instance the parameters and slots of its widget. Long lists are cut and say how much is left out; `from` and `issues_from` go on. With `animation`, all tracks, keys and markers of it. With `kinds`, the kinds of node there are; with `kind`, the properties of one kind and the layout properties its children have. Neither needs an open widget.",
+            description: "Read the widget open in the widget editor (open its file with editor_open_file): its tree of nodes with their ids, its parameters, its animations and the problems found in it. With `node`, the tree under that node, the properties and layout properties stored on it, what of it can be animated, with the value at rest, and for an instance the parameters and slots of its widget. Long lists are cut and say how much is left out; `from` and `issues_from` go on. With `animation`, all tracks, keys and markers of it. With `library`, the project's widgets that can be placed, each with its id, path, parameters and named slots, 200 at a time; `filter` and `offset` reach the rest. With `layout`, where every node is (or those under `node`), at rest and at the design size: `rect` before render transforms and `shown` after them, as [x, y, width, height]. With `kinds`, the kinds of node there are; with `kind`, the properties of one kind and the layout properties its children have. Neither needs an open widget.",
             input_schema: schema!(
                 "",
-                r#""node":{"type":"integer","description":"A node's id."},"animation":{"type":"string","description":"An animation's name or #id."},"kinds":{"type":"boolean","description":"List the kinds of node."},"kind":{"type":"string","description":"A kind of node, such as text or vertical_box: list its properties."},"from":{"type":"integer","description":"Leave out this many of the first children of `node`, or of the root."},"issues_from":{"type":"integer","description":"Leave out this many of the first problems."}"#
+                r#""node":{"type":"integer","description":"A node's id."},"animation":{"type":"string","description":"An animation's name or #id."},"kinds":{"type":"boolean","description":"List the kinds of node."},"kind":{"type":"string","description":"A kind of node, such as text or vertical_box: list its properties."},"from":{"type":"integer","description":"Leave out this many of the first children of `node`, or of the root."},"issues_from":{"type":"integer","description":"Leave out this many of the first problems."},"layout":{"type":"boolean","description":"Give the rectangles of the nodes instead. With it, `from` skips this many nodes of that list."},"library":{"type":"boolean","description":"List the project's widgets instead."},"filter":{"type":"string","description":"With `library`: only widgets whose name or path has this."},"offset":{"type":"integer","description":"With `library`: leave out this many of the first widgets."}"#
             ),
             annotations: Annotations::READ_ONLY,
-            call: on_widget!(Inspect, inspect),
+            call: inspect_tool,
+        },
+        McpToolRegistration {
+            origin,
+            name: "widget_save",
+            title: "Save a widget",
+            description: "Write the open widget to its file, as Save in its editor does, and answer when the file is written. Refused while the widget is opening, while the person is dragging, and while the editor asks what to do about a file that changed on disk. After 30 seconds it gives up; the save may still finish. A written file cannot be undone.",
+            input_schema: r#"{"type":"object","additionalProperties":false,"properties":{"widget":{"type":"string","description":"Which open widget: its file path or name. Optional when one is open."}}}"#,
+            annotations: Annotations::DESTRUCTIVE,
+            call: save_tool,
         },
         McpToolRegistration {
             origin,
             name: "widget_edit",
             title: "Lay out a widget",
-            description: "Add, remove, move and change the nodes and parameters of the open widget. All `steps` are one undo step, and when one cannot be done nothing changes. Each step is an object with one of these fields: add {kind, parent, index, name, props, slot, widget, for_slot}; remove {node}; move {node, parent, index, for_slot}; change {node, name, props, slot, values, for_slot}; add_param {name, type, default, description}; change_param {param, name, default, description}; remove_param {param}; link {param, node, prop}; unlink {node, prop}. A node is its id or its name, and `Play/0` is the first child of Play (a new button has its text there), so later steps can use nodes that earlier steps added. `parent` is the root when left out of add, and stays when left out of move; `index` counts the children as they are before the step, and the end is used when it is left out. `props` belong to the node's kind, `slot` is its layout in its parent, and null puts a property back to its default; widget_inspect with `kind` lists both. On a canvas, offsets are x, y, width, height (margins at both ends on an axis where anchor_min and anchor_max differ), and the size counts only with auto_size false. `widget` is the widget that an instance (kind widget) shows, and `values` sets that widget's parameters, each by name or #id, to a value, to {\"bind\": param} of this widget, or to null. A linked property takes the parameter's value. An image is a project-relative path or an image's id. In change, a null `for_slot` takes the node out of its slot; in change_param, a null `default` is the default of the type and a null `description` removes it. A `name` cannot be null, and a new parameter's name must be free. The answer has the ids and names of what was added, the tree, the parameters and the problems found; long lists are cut and say how much was left out. The selection stays. Nothing is saved.",
+            description: "Add, remove, move and change the nodes and parameters of the open widget. All `steps` are one undo step, and when one cannot be done nothing changes. Each step is an object with one of these fields: add {kind, parent, index, name, props, slot, widget, for_slot}; remove {node}; move {node, parent, index, for_slot}; change {node, name, props, slot, widget, values, for_slot}; add_param {name, type, default, description}; change_param {param, name, default, description}; remove_param {param}; link {param, node, prop}; unlink {node, prop}; make_parameter {node, prop, name}; duplicate {node}; reset {node, props, slot}; set_widget {design_size, description}; fix {kind, node, param, animation}. A node is its id or its name, and `Play/0` is the first child of Play (a new button has its text there), so later steps can use nodes that earlier steps added. `parent` is the root when left out of add, and stays when left out of move; `index` counts the children as they are before the step, and the end is used when it is left out. `props` belong to the node's kind, `slot` is its layout in its parent, and null puts a property back to its default; widget_inspect with `kind` lists both. On a canvas, offsets are x, y, width, height (margins at both ends on an axis where anchor_min and anchor_max differ), and the size counts only with auto_size false. `widget` is the widget that an instance (kind widget) shows, by name, path or id (widget_inspect with `library` lists them); in change it replaces that widget, which drops the values passed to the old one, and the answer lists them. A child of an instance is shown only with `for_slot` naming one of its widget's slots. `values` sets that widget's parameters, each by name or #id, to a value, to {\"bind\": param} of this widget, or to null. A linked property takes the parameter's value. make_parameter makes a parameter with the property's value and links it. duplicate copies a node and what is inside it to just after it. In reset, `props` and `slot` are lists of keys. `design_size` is [width, height], each 1 to 16384. fix does the repair that a problem offers: `kind` and the node, parameter or animation are in the problem's `fix`; `kind` all is Fix all. The kind new_widget_id gives a widget whose file was copied (`id_shared_with`) a new id, which widget_save then writes. An image is a project-relative path or an image's id. In change, a null `for_slot` takes the node out of its slot; in change_param, a null `default` is the default of the type and a null `description` removes it. A `name` cannot be null, and a new parameter's name must be free. The answer has the ids and names of what was added, the tree, the parameters and the problems found; long lists are cut and say how much was left out. The selection stays. Nothing is saved.",
             input_schema: schema!(
                 r#""steps""#,
                 r#""steps":{"type":"array","description":"The changes, applied in order as one undo step; each is an object with one field.","minItems":1,"items":{"type":"object","minProperties":1,"maxProperties":1}}"#
