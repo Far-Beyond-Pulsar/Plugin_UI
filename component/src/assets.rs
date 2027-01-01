@@ -12,6 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use engine_fs::project_path::{Access, in_project};
+use plugin_editor_api::file_types::{CookOutput, CookedFile};
+use pulsar_nebula::proto::LaneKind;
+use pulsar_nebula::{Builder, JobContext, Resources};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 use widget_asset::controls::ControlDecl;
 use widget_asset::library::Library;
@@ -290,50 +294,60 @@ fn shipped_path(relative: &str) -> String {
     )
 }
 
-/// Cook a widget: its images become shipped paths, and it records the files
-/// of the widgets it instances, so the packaged game needs no project scan.
-/// Both are returned as dependencies, so the packer ships them.
-///
-/// Dependencies are reported as project paths (what the packer reads); the
-/// widget itself names their [shipped paths](shipped_path).
-pub fn cook(
-    context: &plugin_editor_api::CookContext<'_>,
-) -> Result<plugin_editor_api::file_types::CookOutput, String> {
-    use plugin_editor_api::file_types::{CookOutput, CookedFile};
-    let root = context.project_root;
-    let (mut widget, raw) = read_widget(context.source_path)?;
-    let mut dependencies = BTreeSet::new();
+/// What cooking one widget reads of the project, as bytes.
+#[derive(Serialize, Deserialize)]
+struct CookInput {
+    content_path: PathBuf,
+    text: String,
+    /// The widgets it instances: by id, the project path and text of the file
+    /// that has it.
+    instances: BTreeMap<String, (String, String)>,
+    /// The project file each image reference names, where there is one.
+    images: BTreeMap<String, String>,
+}
 
+pub const COOK_BUILDER: &str = "ui.cook_widget";
+
+/// The builder, as the plugin's root registers it.
+pub const fn cook_builder(origin: &'static str) -> Builder {
+    Builder {
+        origin,
+        id: COOK_BUILDER,
+        version: 1,
+        lane: LaneKind::Cpu,
+        build: cook_build,
+    }
+}
+
+static COOK: Builder = cook_builder(env!("CARGO_PKG_NAME"));
+
+fn cook_build(_: &JobContext<'_>, _: &Resources, input: &[u8]) -> Result<Vec<u8>, String> {
+    let input: CookInput = pulsar_nebula::decode(input)?;
+    pulsar_nebula::encode(&transform(input)?)
+}
+
+/// The image reference `value` holds that is a file's to ship: a live texture
+/// is no file.
+fn shipped_image(value: &Json) -> Option<&str> {
+    let text = value.as_str().filter(|t| !t.trim().is_empty())?;
+    #[cfg(feature = "gpu")]
+    if helio_textures::live_textures::name_of(text).is_some() {
+        return None;
+    }
+    Some(text)
+}
+
+/// Find everything cooking the widget at `context.source_path` reads.
+fn gather(context: &plugin_editor_api::CookContext<'_>) -> Result<CookInput, String> {
+    let root = context.project_root;
+    let shown = context.source_path.display();
+    let text = engine_fs::virtual_fs::read_to_string(context.source_path)
+        .map_err(|error| format!("could not read '{shown}': {error}"))?;
+    let (mut widget, _) = read_widget(context.source_path)?;
     // Instanced widgets are found by id, which also says which of the values
     // handed to them are images.
     let scanned = (!widget.dependencies().is_empty()).then(|| Library::scan(root));
-    let find = |id: &WidgetId| scanned.as_ref().and_then(|s| s.widget(id));
-
-    // Images.
-    let mut rewrite = |value: &mut Json| {
-        let Some(text) = value.as_str().filter(|t| !t.trim().is_empty()) else {
-            return;
-        };
-        // A live texture is no file: the packer has nothing to ship.
-        #[cfg(feature = "gpu")]
-        if helio_textures::live_textures::name_of(text).is_some() {
-            return;
-        }
-        match image_file(root, text) {
-            Some(file) => {
-                *value = json!(shipped_path(&file));
-                dependencies.insert(file);
-            }
-            // Shipped as written; the packer reports it as not found.
-            None => {
-                dependencies.insert(text.to_string());
-            }
-        }
-    };
-    visit_images(&mut widget, &find, &mut rewrite);
-
-    // The instanced widgets, by id.
-    let mut cooked = BTreeMap::new();
+    let mut instances = BTreeMap::new();
     if let Some(scanned) = &scanned {
         for id in widget.dependencies() {
             let Some(path) = scanned.path_of(&id) else {
@@ -346,9 +360,60 @@ pub fn cook(
                 .unwrap_or(path)
                 .to_string_lossy()
                 .replace('\\', "/");
-            cooked.insert(id.as_str().to_string(), shipped_path(&relative));
-            dependencies.insert(relative);
+            let text = engine_fs::virtual_fs::read_to_string(path)
+                .map_err(|error| format!("could not read '{}': {error}", path.display()))?;
+            instances.insert(id.as_str().to_string(), (relative, text));
         }
+    }
+    let find = |id: &WidgetId| scanned.as_ref().and_then(|s| s.widget(id));
+    let mut images = BTreeMap::new();
+    visit_images(&mut widget, &find, &mut |value| {
+        if let Some(text) = shipped_image(value)
+            && let Some(file) = image_file(root, text)
+        {
+            images.insert(text.to_string(), file);
+        }
+    });
+    Ok(CookInput {
+        content_path: context.content_path.to_path_buf(),
+        text,
+        instances,
+        images,
+    })
+}
+
+/// The cooked widget and what it needs shipped.
+fn transform(input: CookInput) -> Result<CookOutput, String> {
+    let (mut widget, _notes) =
+        WidgetAsset::parse(&input.text).map_err(|error| error.to_string())?;
+    let raw: Json = serde_json::from_str(&input.text).unwrap_or(Json::Null);
+    let mut instanced = HashMap::new();
+    for (id, (_, text)) in &input.instances {
+        let (found, _) = WidgetAsset::parse(text).map_err(|error| format!("{id}: {error}"))?;
+        instanced.insert(id.clone(), Arc::new(found));
+    }
+    let find = |id: &WidgetId| instanced.get(id.as_str()).cloned();
+    let mut dependencies = BTreeSet::new();
+    visit_images(&mut widget, &find, &mut |value| {
+        let Some(text) = shipped_image(value) else {
+            return;
+        };
+        match input.images.get(text) {
+            Some(file) => {
+                dependencies.insert(file.clone());
+                *value = json!(shipped_path(file));
+            }
+            // Shipped as written; the packer reports it as not found.
+            None => {
+                dependencies.insert(text.to_string());
+            }
+        }
+    });
+
+    let mut cooked = BTreeMap::new();
+    for (id, (relative, _)) in &input.instances {
+        cooked.insert(id.clone(), shipped_path(relative));
+        dependencies.insert(relative.clone());
     }
     let mut value = widget.to_json();
     if let Some(object) = value.as_object_mut() {
@@ -361,9 +426,23 @@ pub fn cook(
     let bytes = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
     Ok(CookOutput::new(
         vec![CookedFile {
-            path: context.content_path.to_path_buf(),
+            path: input.content_path,
             bytes,
         }],
         dependencies.into_iter().collect(),
     ))
+}
+
+/// Cook a widget: its images become shipped paths, and it records the files
+/// of the widgets it instances, so the packaged game needs no project scan.
+/// Both are returned as dependencies, so the packer ships them.
+///
+/// Dependencies are reported as project paths (what the packer reads); the
+/// widget itself names their [shipped paths](shipped_path). Finding what it
+/// reads happens here; the rewrite is a Nebula job, here or on the cluster.
+pub fn cook(context: &plugin_editor_api::CookContext<'_>) -> Result<CookOutput, String> {
+    let input = gather(context)?;
+    let title = format!("Cook {}", context.content_path.display());
+    pulsar_nebula::call(&COOK, title, &input)
+        .map_err(|error| format!("'{}': {error}", context.source_path.display()))
 }

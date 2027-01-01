@@ -80,6 +80,9 @@ pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
     language_fonts::build(p);
     examples::build(p);
     runtime::build(p);
+    // Packaging cooks a widget as a Nebula job.
+    #[cfg(feature = "editor")]
+    p.add(widget_component::assets::cook_builder(p.origin()));
     #[cfg(all(feature = "editor", feature = "builtin"))]
     builtin_provider::build(p);
 }

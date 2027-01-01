@@ -60,6 +60,8 @@ ui_types_common = { workspace = true }
 pulsar_scenedb = { workspace = true }
 pulsar_world_registry = { workspace = true }
 plugin_editor_api = { workspace = true }
+# Cooking a widget is a Nebula job.
+pulsar_nebula = { workspace = true }
 profiling = { workspace = true }
 inventory = { workspace = true }
 tracing = { workspace = true }
