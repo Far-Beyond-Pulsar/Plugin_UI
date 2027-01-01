@@ -74,9 +74,7 @@ fn as_panel<P: PanelView + 'static>(panel: P) -> Arc<dyn PanelView> {
 
 pub struct WidgetEditor {
     pub(crate) ctx: Ctx,
-    #[expect(dead_code)]
     pub(crate) designer: Entity<DesignerPanel>,
-    #[expect(dead_code)]
     pub(crate) timeline: Entity<TimelinePanel>,
     workspace: Entity<Workspace>,
     focus_handle: FocusHandle,
@@ -85,6 +83,11 @@ pub struct WidgetEditor {
 }
 
 impl WidgetEditor {
+    /// Whether the person holds a node, a point or a key with the mouse.
+    pub(crate) fn dragging(&self, cx: &App) -> bool {
+        self.designer.read(cx).dragging() || self.timeline.read(cx).dragging()
+    }
+
     pub fn new(
         path: PathBuf,
         undo: Option<&UndoService>,

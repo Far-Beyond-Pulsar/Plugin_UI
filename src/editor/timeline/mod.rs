@@ -74,6 +74,13 @@ pub struct TimelinePanel {
     _subscriptions: Vec<Subscription>,
 }
 
+impl TimelinePanel {
+    /// Whether keys or markers are being dragged.
+    pub(crate) fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+}
+
 dock_panel!(
     TimelinePanel,
     "widget-timeline",

@@ -60,7 +60,7 @@ pub(super) struct ExportDialog {
 
 impl ExportDialog {
     fn new(ctx: Ctx, animation: &Animation, cx: &mut Context<Self>) -> Self {
-        let settings = Settings::new(ctx.widget(cx), animation);
+        let settings = Settings::new(ctx.widget(cx), Some(animation));
         Self {
             fields: Fields::default(),
             animation: animation.id,
@@ -159,7 +159,7 @@ impl ExportDialog {
                         return true;
                     }
                     this.saving = false;
-                    let started = this.ctx.export(id, &settings, &picked, true, cx);
+                    let started = this.ctx.export(Some(id), &settings, &picked, true, cx);
                     match started {
                         Ok(made) => {
                             (this.made, this.error) = (Some(made), None);

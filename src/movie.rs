@@ -39,8 +39,9 @@ pub(crate) const STAGE: &[EmbeddedFile] = &[
 struct Input {
     /// The `.widget` file, project-relative.
     widget: String,
-    /// The animation: its name, or `#<id>`.
-    animation: String,
+    /// The animation: its name, or `#<id>`. Without one, the widget is drawn
+    /// as it is.
+    animation: Option<String>,
 }
 
 pub struct WidgetDriver {
@@ -61,6 +62,10 @@ pub fn length(animation: &Animation) -> f64 {
     }
 }
 
+/// The length of the showing of a widget without an animation: it does not
+/// move, and a movie needs a length.
+pub const STILL_LENGTH: f64 = 1.0;
+
 /// Where `animation` is `time` seconds into its showing.
 fn place(animation: &Animation, time: f64) -> f64 {
     let once = ticks_to_seconds(animation.duration);
@@ -73,7 +78,7 @@ fn place(animation: &Animation, time: f64) -> f64 {
 impl WidgetDriver {
     pub fn create(input: &serde_json::Value) -> Result<Box<dyn MovieDriver>, String> {
         let input: Input = serde_json::from_value(input.clone()).map_err(|e| {
-            format!("`{DRIVER_ID}` needs driver_input.widget and driver_input.animation: {e}")
+            format!("`{DRIVER_ID}` needs driver_input.widget, and may have .animation: {e}")
         })?;
         Ok(Box::new(Self {
             input,
@@ -100,16 +105,22 @@ impl MovieDriver for WidgetDriver {
             widget: path,
             animation: wanted,
         } = &self.input;
-        let played = widget
-            .animation_ref(wanted)
-            .ok_or_else(|| format!("{path} has no animation `{wanted}`"))?;
+        let played = match wanted {
+            Some(wanted) => Some(
+                widget
+                    .animation_ref(wanted)
+                    .ok_or_else(|| format!("{path} has no animation `{wanted}`"))?,
+            ),
+            None => None,
+        };
+        let id = played.map(|a| a.id);
         self.others = widget
             .animations
             .iter()
-            .filter(|a| a.autoplay && a.id != played.id)
+            .filter(|a| a.autoplay && Some(a.id) != id)
             .map(|a| format!("#{}", a.id.0))
             .collect();
-        self.played = Some(played.clone());
+        self.played = played.cloned();
         let entity = world
             .query::<&WidgetComponent>()
             .map(|(entity, _)| entity)
@@ -124,18 +135,20 @@ impl MovieDriver for WidgetDriver {
     }
 
     fn length(&self) -> f64 {
-        self.played.as_ref().map_or(0.0, length)
+        self.played.as_ref().map_or(STILL_LENGTH, length)
     }
 
     fn pose(&mut self, world: &mut World, time: f64) -> Result<Pose, String> {
-        let (Some(entity), Some(played)) = (self.entity, &self.played) else {
+        let Some(entity) = self.entity else {
             return Err("the widget was not prepared".into());
         };
         for other in &self.others {
             WidgetComponent::stop_animation(world, entity, other.clone())?;
         }
-        let name = format!("#{}", played.id.0);
-        WidgetComponent::seek_animation(world, entity, name, place(played, time))?;
+        if let Some(played) = &self.played {
+            let name = format!("#{}", played.id.0);
+            WidgetComponent::seek_animation(world, entity, name, place(played, time))?;
+        }
         Ok(Pose::default())
     }
 }
@@ -150,7 +163,8 @@ mod tests {
         assert!(create(
             serde_json::json!({"widget": "a.widget", "animation": "Show"})
         ));
-        assert!(!create(serde_json::json!({"widget": "a.widget"})));
+        assert!(create(serde_json::json!({"widget": "a.widget"})));
+        assert!(!create(serde_json::json!({"animation": "Show"})));
         assert!(!create(serde_json::Value::Null));
     }
 

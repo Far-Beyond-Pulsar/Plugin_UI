@@ -9,6 +9,7 @@ use pulsar_keyframes::{seconds_to_ticks, ticks_to_seconds, Interp, Tick};
 use serde::Deserialize;
 use serde_json::{json, Map, Value as Json};
 
+use super::nodes::Refused;
 use crate::model::animation::{can_animate, from_key, to_key, AnimationClock};
 use crate::model::{Animation, AnimationId, NodeId, PlayMode, TrackTarget, WidgetAsset};
 use crate::parts::{Each, Order, Part};
@@ -173,20 +174,23 @@ fn check_target(widget: &WidgetAsset, target: &TrackTarget) -> Result<(), String
 }
 
 /// Do `steps` to the animation `on`; the one they ended with, if it is left.
-/// `widget` is only good to keep when all could be done.
+/// `widget` is only good to keep when all could be done. `refused` is what
+/// [`super::nodes::refused`] says of the steps.
 pub(super) fn run(
     widget: &mut WidgetAsset,
+    refused: &Refused,
     mut on: Option<AnimationId>,
     steps: &[Step],
 ) -> Result<Option<AnimationId>, String> {
     for (n, step) in steps.iter().enumerate() {
-        on = one(widget, on, step).map_err(|why| format!("step {}: {why}", n + 1))?;
+        on = one(widget, refused, on, step).map_err(|why| format!("step {}: {why}", n + 1))?;
     }
     Ok(on)
 }
 
 fn one(
     widget: &mut WidgetAsset,
+    refused: &Refused,
     on: Option<AnimationId>,
     step: &Step,
 ) -> Result<Option<AnimationId>, String> {
@@ -228,6 +232,9 @@ fn one(
                 ));
             }
             let class = widget.target_class(target).ok_or("it is not there")?;
+            if let Some(value) = value {
+                super::nodes::usable(refused, class, value)?;
+            }
             let value = value.clone().or_else(|| widget.target_value(target));
             let value = value.unwrap_or_default();
             let key = to_key(class, &value).ok_or_else(|| {
@@ -393,7 +400,7 @@ pub(super) fn animatable(widget: &WidgetAsset, node: NodeId) -> Result<Json, Str
         })
         .collect();
     Ok(
-        json!({ "id": node, "name": found.name, "kind": found.info().label, "prop": props, "slot": slots }),
+        json!({ "id": node, "name": found.name, "kind": found.kind.key(), "prop": props, "slot": slots }),
     )
 }
 
@@ -439,7 +446,9 @@ mod tests {
             {"marker": {"seconds": 0.5, "name": "Landed"}},
         ]))
         .unwrap();
-        let id = run(&mut widget, None, &steps).unwrap().unwrap();
+        let id = run(&mut widget, &Refused::new(), None, &steps)
+            .unwrap()
+            .unwrap();
         let animation = widget.animation(id).unwrap();
         let told = describe(&widget, animation);
         assert_eq!(
@@ -463,7 +472,7 @@ mod tests {
         let (mut widget, node) = text();
         let mut wrong = |json: Json| {
             let steps = steps(json).unwrap();
-            run(&mut widget, None, &steps).unwrap_err()
+            run(&mut widget, &Refused::new(), None, &steps).unwrap_err()
         };
         let key = |prop: &str, seconds: f64, value: Json| json!([{"create": {}}, {"key": {"target": {"node": node, "prop": prop}, "seconds": seconds, "value": value}}]);
         assert!(wrong(key("opacity", 0.0, json!("red"))).contains("is no Number"));
@@ -479,6 +488,21 @@ mod tests {
     }
 
     #[test]
+    fn an_image_key_is_named_within_the_project() {
+        let mut widget = WidgetAsset::new();
+        let node = widget.new_node(Kind::Image);
+        let (id, root) = (node.id, widget.root.id);
+        widget.add(root, None, node).unwrap();
+        let steps = steps(json!([
+            {"create": {}},
+            {"key": {"target": {"node": id.0, "prop": "source"}, "seconds": 0, "value": "../a.png"}},
+        ]))
+        .unwrap();
+        let why = run(&mut widget, &Refused::new(), None, &steps).unwrap_err();
+        assert!(why.contains("outside the project"), "{why}");
+    }
+
+    #[test]
     fn a_property_set_by_a_parameter_points_at_the_parameter() {
         let (mut widget, node) = text();
         let told = animatable(&widget, NodeId(node)).unwrap();
@@ -491,7 +515,7 @@ mod tests {
             {"key": {"target": {"node": node, "prop": "opacity"}, "seconds": 0}},
         ]))
         .unwrap();
-        let why = run(&mut widget, None, &steps).unwrap_err();
+        let why = run(&mut widget, &Refused::new(), None, &steps).unwrap_err();
         assert!(why.contains("Fade"), "{why}");
     }
 }

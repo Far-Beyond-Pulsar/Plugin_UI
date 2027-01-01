@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use engine_fs::project_path::{Access, in_project};
 use serde_json::{Value as Json, json};
 use widget_asset::controls::ControlDecl;
 use widget_asset::library::Library;
@@ -225,6 +226,41 @@ pub fn sources_for_file(path: &Path) -> Vec<String> {
 }
 
 // ── Cooking ────────────────────────────────────────────────────────────────
+
+/// What the text of `value` says about putting it, by a tool, into an image
+/// property: nothing, a live texture and an image's id are taken as they are;
+/// `Some` is a project-relative path, which [`check_image_on_disk`] still has
+/// to look at.
+pub fn check_image_text(value: &str) -> Result<Option<String>, String> {
+    if value.is_empty() || AssetPath(value.to_string()).image_ref().is_some() {
+        return Ok(None);
+    }
+    #[cfg(feature = "gpu")]
+    if helio_textures::live_textures::name_of(value).is_some() {
+        return Ok(None);
+    }
+    let path = value.replace('\\', "/");
+    let relative = value == value.trim()
+        && !path.starts_with('/')
+        && !path
+            .split('/')
+            .any(|part| part == ".." || part.contains(':'));
+    match relative {
+        true => Ok(Some(path)),
+        false => Err(format!(
+            "`{value}` is a path outside the project; give a path relative to the project, or an \
+             image's id"
+        )),
+    }
+}
+
+/// Whether the image `path` stays in the project at `root`, links followed.
+/// This asks the disk, so it is not for the UI thread.
+pub fn check_image_on_disk(root: &Path, path: &str) -> Result<(), String> {
+    in_project(root, Path::new(path), Access::Read)
+        .map(|_| ())
+        .map_err(|why| why.to_string())
+}
 
 /// The project file a widget's image reference names: a picker id looked up
 /// in the project's index, or a path as written.

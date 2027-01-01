@@ -1,10 +1,11 @@
-//! The widget editor as MCP tools, `widget_*`: a widget's animations made,
-//! read and exported by an assistant.
+//! The widget editor as MCP tools, `widget_*`: a widget laid out, and its
+//! animations made, read and exported, by an assistant.
 //!
 //! A tool acts on an open [`WidgetEditor`] through the operations its panels
 //! use, so a change is one step of the same undo history and is shown at once.
 //! No tool edits a file behind an open editor's back.
 
+mod nodes;
 mod steps;
 
 use std::path::{Path, PathBuf};
@@ -20,7 +21,7 @@ use super::commands::Ctx;
 use super::common::document::Status as SaveStatus;
 use super::export::{Format, Settings, EXPORTS, MAX_SIDE};
 use super::WidgetEditor;
-use crate::model::{Animation, AnimationId, Color, Node, NodeId, WidgetAsset};
+use crate::model::{Animation, AnimationId, Color, NodeId, WidgetAsset};
 
 /// How long a call waits for the UI thread, and for the widget to be saved.
 const UI_WAIT: Duration = Duration::from_secs(30);
@@ -122,6 +123,19 @@ fn answer(done: Result<Json, String>) -> ToolResult {
     }
 }
 
+// ── Image paths ─────────────────────────────────────────────────────────────
+
+/// What of the steps in `arguments` may not be an image's path. Whether a path
+/// stays in the project is asked of the disk here, on the tool's thread.
+fn refused_images(widget: Option<String>, arguments: &str) -> Result<nodes::Refused, String> {
+    let root = on_ui(move |cx| {
+        let ctx = pick(widget.as_deref(), cx)?;
+        Ok(ctx.lib.read(cx).root().to_path_buf())
+    })?;
+    let given: Json = parse(arguments)?;
+    Ok(nodes::refused(&root, &given["steps"]))
+}
+
 // ── widget_inspect ──────────────────────────────────────────────────────────
 
 #[derive(Default, Deserialize)]
@@ -130,38 +144,107 @@ struct Inspect {
     widget: Option<String>,
     node: Option<u32>,
     animation: Option<String>,
-}
-
-fn tree(node: &Node) -> Json {
-    let mut told = json!({ "id": node.id, "name": node.name, "kind": node.info().label });
-    if !node.children.is_empty() {
-        told["children"] = node.children.iter().map(tree).collect();
-    }
-    told
+    kinds: bool,
+    kind: Option<String>,
+    from: usize,
+    issues_from: usize,
 }
 
 fn inspect(args: &Inspect, cx: &mut App) -> Result<Json, String> {
+    // The kinds are the same for every widget, so none has to be open.
+    if let Some(kind) = &args.kind {
+        return nodes::kind(kind);
+    }
+    if args.kinds {
+        return Ok(nodes::kinds());
+    }
     let ctx = pick(args.widget.as_deref(), cx)?;
     let widget = ctx.widget(cx);
     if let Some(node) = args.node {
-        return steps::animatable(widget, NodeId(node));
+        let id = NodeId(node);
+        let mut told = steps::animatable(widget, id)?;
+        let library = ctx.library_now(cx);
+        nodes::add_stored(widget, &library, id, &mut told);
+        if let Some(found) = widget.node(id) {
+            nodes::add_tree(&mut told, found, args.from);
+        }
+        nodes::add_issues(&mut told, widget, &library, Some(id), args.issues_from);
+        return Ok(told);
     }
     if let Some(wanted) = &args.animation {
         let animation = animation(&ctx, Some(wanted), cx)?;
         return Ok(steps::describe(widget, animation));
     }
     let doc = ctx.doc.read(cx);
-    let parameters = widget.parameters.iter().map(
-        |p| json!({ "id": p.id, "name": p.name, "type": p.class.label(), "default": p.default }),
-    );
-    Ok(json!({
+    let library = ctx.library_now(cx);
+    let mut told = json!({
         "file": doc.path(),
         "unsaved": doc.is_dirty(),
         "design_size": [widget.design_size.x, widget.design_size.y],
-        "nodes": tree(&widget.root),
-        "params": parameters.collect::<Vec<_>>(),
-        "animations": widget.animations.iter().map(steps::summary).collect::<Vec<_>>(),
-    }))
+    });
+    nodes::add_parameters(&mut told, widget);
+    let animations = widget.animations.iter().map(steps::summary);
+    nodes::add_list(&mut told, "animations", animations);
+    nodes::add_tree(&mut told, &widget.root, args.from);
+    nodes::add_issues(&mut told, widget, &library, None, args.issues_from);
+    Ok(told)
+}
+
+// ── widget_edit ─────────────────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Layout {
+    widget: Option<String>,
+    steps: Vec<nodes::Step>,
+}
+
+/// Whether the person is dragging in any editor of `ctx`'s file.
+fn dragged(ctx: &Ctx, cx: &mut App) -> bool {
+    let editors = cx.default_global::<Opened>().0.clone();
+    let path = ctx.doc.read(cx).path();
+    editors
+        .iter()
+        .filter_map(WeakEntity::upgrade)
+        .any(|editor| {
+            let editor = editor.read(cx);
+            editor.ctx.doc.read(cx).path() == path && editor.dragging(cx)
+        })
+}
+
+fn layout(args: &Layout, refused: &nodes::Refused, cx: &mut App) -> Result<Json, String> {
+    let ctx = pick(args.widget.as_deref(), cx)?;
+    if ctx.doc.read(cx).changed_on_disk() {
+        return Err(
+            "the file changed on disk and the editor is asking about it; the person has to \
+             answer first"
+                .into(),
+        );
+    }
+    // A drag that ends would take the change into its own undo step, or undo it.
+    if dragged(&ctx, cx) {
+        return Err("the person is dragging in the editor; try again".into());
+    }
+    let library = ctx.library_now(cx);
+    let mut edited: WidgetAsset = ctx.widget(cx).clone();
+    let added = nodes::run(&mut edited, &library, refused, &args.steps)?;
+    let changed = edited != *ctx.widget(cx);
+    // The selection is not touched; the editor drops the nodes that are gone.
+    ctx.doc.update(cx, |doc, cx| {
+        doc.edit("UiEditor.Edit.ChangeLayout", None, cx, |widget| {
+            *widget = edited;
+        })
+    });
+    let widget = ctx.widget(cx);
+    let library = ctx.library_now(cx);
+    let mut told = json!({
+        "changed": changed,
+        "added": added.told(widget),
+    });
+    nodes::add_parameters(&mut told, widget);
+    nodes::add_tree(&mut told, &widget.root, 0);
+    nodes::add_issues(&mut told, widget, &library, None, 0);
+    Ok(told)
 }
 
 // ── widget_animation_edit ───────────────────────────────────────────────────
@@ -174,14 +257,14 @@ struct Edit {
     steps: Vec<steps::Step>,
 }
 
-fn edit(args: &Edit, cx: &mut App) -> Result<Json, String> {
+fn edit(args: &Edit, refused: &nodes::Refused, cx: &mut App) -> Result<Json, String> {
     let ctx = pick(args.widget.as_deref(), cx)?;
     let on = match &args.animation {
         Some(wanted) => Some(animation(&ctx, Some(wanted), cx)?.id),
         None => None,
     };
     let mut edited: WidgetAsset = ctx.widget(cx).clone();
-    let left = steps::run(&mut edited, on, &args.steps)?;
+    let left = steps::run(&mut edited, refused, on, &args.steps)?;
     let changed = edited != *ctx.widget(cx);
     ctx.doc.update(cx, |doc, cx| {
         doc.edit("UiEditor.Edit.AnimationSetting", None, cx, |widget| {
@@ -255,7 +338,11 @@ struct Export {
 }
 
 impl Export {
-    fn settings(&self, widget: &WidgetAsset, animation: &Animation) -> Result<Settings, String> {
+    fn settings(
+        &self,
+        widget: &WidgetAsset,
+        animation: Option<&Animation>,
+    ) -> Result<Settings, String> {
         let mut settings = Settings::new(widget, animation);
         settings.format = self.format.unwrap_or(settings.format);
         settings.width = self.width.unwrap_or(settings.width);
@@ -272,6 +359,9 @@ impl Export {
         settings.from = self.from.unwrap_or(settings.from);
         settings.to = self.to.unwrap_or(settings.to);
         let still = settings.format == Format::Still;
+        if animation.is_none() && !still {
+            return Err("a widget without animations can only be a still".into());
+        }
         let fits = settings.from >= 0.0
             && settings.from <= length
             && (still || (settings.from < settings.to && settings.to <= length));
@@ -353,8 +443,12 @@ fn start_export(args: Export) -> Result<ToolResult, String> {
     let still = args.format.unwrap_or(Format::Still) == Format::Still;
     let made = on_ui(move |cx| {
         let ctx = pick(args.widget.as_deref(), cx)?;
-        let animation = animation(&ctx, args.animation.as_deref(), cx)?;
-        let id: AnimationId = animation.id;
+        // A widget without animations is drawn as it is.
+        let animation = match &args.animation {
+            None if ctx.widget(cx).animations.is_empty() => None,
+            wanted => Some(animation(&ctx, wanted.as_deref(), cx)?),
+        };
+        let id: Option<AnimationId> = animation.map(|a| a.id);
         let settings = args.settings(ctx.widget(cx), animation)?;
         let picked = ctx.lib.read(cx).root().join(&picked);
         ctx.export(id, &settings, &picked, args.overwrite, cx)
@@ -402,6 +496,20 @@ macro_rules! on_widget {
     };
 }
 
+/// The tool `$call` with steps of the type `$args`: the disk is asked about
+/// their image paths first, then the steps are done on the UI thread.
+macro_rules! with_steps {
+    ($args:ty, $call:path) => {
+        |arguments: &str| {
+            let done = parse::<$args>(arguments).and_then(|args| {
+                let refused = refused_images(args.widget.clone(), arguments)?;
+                on_ui(move |cx| $call(&args, &refused, cx))
+            });
+            answer(done)
+        }
+    };
+}
+
 /// The schema of a tool's arguments; every one takes `widget`.
 macro_rules! schema {
     ($required:literal, $properties:literal) => {
@@ -422,13 +530,25 @@ pub fn tools(origin: &'static str) -> Vec<McpToolRegistration> {
             origin,
             name: "widget_inspect",
             title: "Inspect a widget",
-            description: "Read the widget open in the widget editor (open its file with editor_open_file): its tree of nodes with their ids, its parameters and its animations. With `node`, what of that node can be animated, with the value at rest. With `animation`, all tracks, keys and markers of it.",
+            description: "Read the widget open in the widget editor (open its file with editor_open_file): its tree of nodes with their ids, its parameters, its animations and the problems found in it. With `node`, the tree under that node, the properties and layout properties stored on it, what of it can be animated, with the value at rest, and for an instance the parameters and slots of its widget. Long lists are cut and say how much is left out; `from` and `issues_from` go on. With `animation`, all tracks, keys and markers of it. With `kinds`, the kinds of node there are; with `kind`, the properties of one kind and the layout properties its children have. Neither needs an open widget.",
             input_schema: schema!(
                 "",
-                r#""node":{"type":"integer","description":"A node's id."},"animation":{"type":"string","description":"An animation's name or #id."}"#
+                r#""node":{"type":"integer","description":"A node's id."},"animation":{"type":"string","description":"An animation's name or #id."},"kinds":{"type":"boolean","description":"List the kinds of node."},"kind":{"type":"string","description":"A kind of node, such as text or vertical_box: list its properties."},"from":{"type":"integer","description":"Leave out this many of the first children of `node`, or of the root."},"issues_from":{"type":"integer","description":"Leave out this many of the first problems."}"#
             ),
             annotations: Annotations::READ_ONLY,
             call: on_widget!(Inspect, inspect),
+        },
+        McpToolRegistration {
+            origin,
+            name: "widget_edit",
+            title: "Lay out a widget",
+            description: "Add, remove, move and change the nodes and parameters of the open widget. All `steps` are one undo step, and when one cannot be done nothing changes. Each step is an object with one of these fields: add {kind, parent, index, name, props, slot, widget, for_slot}; remove {node}; move {node, parent, index, for_slot}; change {node, name, props, slot, values, for_slot}; add_param {name, type, default, description}; change_param {param, name, default, description}; remove_param {param}; link {param, node, prop}; unlink {node, prop}. A node is its id or its name, and `Play/0` is the first child of Play (a new button has its text there), so later steps can use nodes that earlier steps added. `parent` is the root when left out of add, and stays when left out of move; `index` counts the children as they are before the step, and the end is used when it is left out. `props` belong to the node's kind, `slot` is its layout in its parent, and null puts a property back to its default; widget_inspect with `kind` lists both. On a canvas, offsets are x, y, width, height (margins at both ends on an axis where anchor_min and anchor_max differ), and the size counts only with auto_size false. `widget` is the widget that an instance (kind widget) shows, and `values` sets that widget's parameters, each by name or #id, to a value, to {\"bind\": param} of this widget, or to null. A linked property takes the parameter's value. An image is a project-relative path or an image's id. In change, a null `for_slot` takes the node out of its slot; in change_param, a null `default` is the default of the type and a null `description` removes it. A `name` cannot be null, and a new parameter's name must be free. The answer has the ids and names of what was added, the tree, the parameters and the problems found; long lists are cut and say how much was left out. The selection stays. Nothing is saved.",
+            input_schema: schema!(
+                r#""steps""#,
+                r#""steps":{"type":"array","description":"The changes, applied in order as one undo step; each is an object with one field.","minItems":1,"items":{"type":"object","minProperties":1,"maxProperties":1}}"#
+            ),
+            annotations: Annotations::DESTRUCTIVE,
+            call: with_steps!(Layout, layout),
         },
         McpToolRegistration {
             origin,
@@ -440,7 +560,7 @@ pub fn tools(origin: &'static str) -> Vec<McpToolRegistration> {
                 r#""animation":{"type":"string","description":"The name or #id of the animation to change; not needed when the first step is create."},"steps":{"type":"array","description":"The changes, applied in order as one undo step; each is an object with one field.","minItems":1,"items":{"type":"object","minProperties":1,"maxProperties":1}}"#
             ),
             annotations: Annotations::DESTRUCTIVE,
-            call: on_widget!(Edit, edit),
+            call: with_steps!(Edit, edit),
         },
         McpToolRegistration {
             origin,
@@ -458,7 +578,7 @@ pub fn tools(origin: &'static str) -> Vec<McpToolRegistration> {
             origin,
             name: "widget_animation_export",
             title: "Export a widget animation",
-            description: "Draw an animation with the game's renderer into a file: format still (a PNG of the moment `from`, which also comes back as an image), frames (a folder of PNG files), webm (may be transparent) or mp4. Saves the widget first if it has changes. The background is transparent unless `background` is given; an mp4 is black then. start waits up to `wait_seconds` and returns the path and the status; status follows a longer export, cancel stops it and leaves no files. Videos need ffmpeg on the PATH.",
+            description: "Draw an animation with the game's renderer into a file: format still (a PNG of the moment `from`, which also comes back as an image; a widget without animations can be drawn as it is this way), frames (a folder of PNG files), webm (may be transparent) or mp4. Saves the widget first if it has changes. The background is transparent unless `background` is given; an mp4 is black then. start waits up to `wait_seconds` and returns the path and the status; status follows a longer export, cancel stops it and leaves no files. Videos need ffmpeg on the PATH.",
             input_schema: schema!(
                 "",
                 r##""action":{"type":"string","enum":["start","status","cancel"],"description":"start when left out."},"animation":{"type":"string","description":"Name or #id; the one open in the Timeline when left out."},"path":{"type":"string","description":"The file, or the folder for frames: absolute or project-relative. Required for start."},"format":{"type":"string","enum":["still","frames","webm","mp4"],"description":"still when left out."},"width":{"type":"integer","description":"The design size when left out."},"height":{"type":"integer","description":"The design size when left out."},"fps":{"type":"integer","description":"The animation's when left out."},"from":{"type":"number","description":"Seconds; 0 when left out."},"to":{"type":"number","description":"Seconds; the end when left out."},"background":{"type":"string","description":"#rrggbb."},"overwrite":{"type":"boolean","description":"Replace the file at `path`. A folder with files in it is never written to."},"wait_seconds":{"type":"integer","description":"60 when left out, at most 600."}"##
@@ -491,7 +611,7 @@ mod tests {
         let animation = widget.animation(id).unwrap().clone();
         let settings = |json: &str| {
             let args: Export = parse(json).unwrap();
-            args.settings(&widget, &animation)
+            args.settings(&widget, Some(&animation))
         };
         let still = settings("{}").unwrap();
         assert!(still.transparent && still.format == Format::Still);
