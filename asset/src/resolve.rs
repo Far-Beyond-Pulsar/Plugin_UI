@@ -24,6 +24,9 @@ use crate::parts::{Moving, Part};
 /// How deep instances can nest before resolving stops (a guard against a
 /// pathological library; real cycles are caught separately).
 pub const MAX_INSTANCE_DEPTH: usize = 16;
+/// The most instances one widget expands. Widgets that each hold several of the
+/// next multiply at every level, long before they are too deep.
+pub const MAX_INSTANCES: usize = 4096;
 
 /// What became of an instance when resolving.
 #[derive(Clone, Debug, PartialEq)]
@@ -191,6 +194,8 @@ struct Ctx<'a> {
     stack: Vec<WidgetId>,
     /// The followed parameters of each instance being expanded, innermost last.
     sources: Vec<Sources>,
+    /// How many more instances may be expanded ([`MAX_INSTANCES`]).
+    left: usize,
 }
 
 /// The values every parameter of `widget` has when nothing sets them.
@@ -213,6 +218,7 @@ pub fn resolve_with(widget: &WidgetAsset, env: &Env, lib: &dyn WidgetSource) -> 
         lib,
         stack: vec![widget.id.clone()],
         sources: vec![widget.parameters.iter().map(|p| (p.id, p.id)).collect()],
+        left: MAX_INSTANCES,
     };
     let mut tree = widget.root.clone();
     apply_parameters(widget, env, &mut tree);
@@ -370,7 +376,7 @@ fn expand_instance(
     } else if ctx.stack.contains(&instance.widget) {
         out.status = Some(InstanceStatus::Cycle { hint });
         return;
-    } else if ctx.stack.len() >= MAX_INSTANCE_DEPTH {
+    } else if ctx.stack.len() >= MAX_INSTANCE_DEPTH || ctx.left == 0 {
         out.status = Some(InstanceStatus::TooDeep);
         return;
     } else {
@@ -382,6 +388,7 @@ fn expand_instance(
             }
         }
     };
+    ctx.left -= 1;
     out.status = Some(InstanceStatus::Ok);
 
     // The target's parameter values: what the instance sets, else defaults.
@@ -495,6 +502,31 @@ mod tests {
             }
         });
         found.unwrap_or_else(|| panic!("no node named {name}"))
+    }
+
+    #[test]
+    fn widgets_that_multiply_at_every_level_expand_a_bounded_number_of_times() {
+        let mut widgets = vec![WidgetAsset::new()];
+        for _ in 0..14 {
+            let inner = widgets.last().unwrap().id.clone();
+            let mut w = WidgetAsset::new();
+            let root = w.root.id;
+            let v = w.new_node(Kind::VerticalBox);
+            let v_id = v.id;
+            w.add(root, None, v).unwrap();
+            for _ in 0..4 {
+                let instance = w.new_instance(inner.clone(), "Inner");
+                w.add(v_id, None, instance).unwrap();
+            }
+            widgets.push(w);
+        }
+        let lib = lib_of(&widgets.iter().collect::<Vec<_>>());
+        let tree = resolve(widgets.last().unwrap(), &lib);
+        let mut instances = 0;
+        tree.walk(&mut |n| {
+            instances += usize::from(n.status == Some(InstanceStatus::Ok));
+        });
+        assert_eq!(instances, MAX_INSTANCES);
     }
 
     #[test]
