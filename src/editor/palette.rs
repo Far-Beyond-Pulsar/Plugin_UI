@@ -10,13 +10,13 @@ use ui::menu::context_menu::ContextMenuExt;
 use ui::scroll::ScrollbarAxis;
 use ui::tag::Tag;
 use ui::{h_flex, v_flex, ActiveTheme, Icon, IconName, Sizable, StyledExt};
+use ui_common::{chrome, tokens};
 
 use crate::library::ProblemKind;
 use crate::model::validate::{would_cycle, WidgetSource};
 use crate::model::Kind;
 
 use super::commands::Ctx;
-use super::common::chrome::{empty_message, panel_header};
 use super::icons::{kind_icon, DragGhost, LibraryDrag, PaletteDrag, PALETTE_GROUPS};
 use ui_asset_editor::panel::dock_panel;
 
@@ -68,12 +68,12 @@ impl PalettePanel {
             .px_2()
             .gap_2()
             .items_center()
-            .rounded(px(5.0))
+            .rounded(theme.radius)
             .cursor_pointer()
             .hover(|s| s.bg(theme.list_hover))
             .child(
                 Icon::new(kind_icon(kind))
-                    .size(px(15.0))
+                    .size(tokens::ICON_BAR)
                     .text_color(theme.info),
             )
             .child(
@@ -145,12 +145,6 @@ impl Render for PalettePanel {
             .size_full()
             .bg(theme.sidebar)
             .track_focus(&self.focus_handle)
-            .child(panel_header(
-                IconName::Component,
-                rust_i18n::t!("UiEditor.Palette.Title").to_string(),
-                None,
-                cx,
-            ))
             .child(
                 div()
                     .px_2()
@@ -162,7 +156,7 @@ impl Render for PalettePanel {
             .child(if empty {
                 div()
                     .flex_1()
-                    .child(empty_message(
+                    .child(chrome::empty_state(
                         IconName::Search,
                         rust_i18n::t!("UiEditor.Palette.NothingMatches").to_string(),
                         rust_i18n::t!("UiEditor.Palette.NoSuchKind").to_string(),
@@ -304,14 +298,14 @@ impl Render for LibraryPanel {
                     .px_2()
                     .gap_2()
                     .items_center()
-                    .rounded(px(5.0))
+                    .rounded(theme.radius)
                     .when(!blocked, |d| {
                         d.cursor_pointer().hover(|s| s.bg(theme.list_hover))
                     })
                     .opacity(if blocked { 0.5 } else { 1.0 })
                     .child(
                         Icon::new(IconName::Component)
-                            .size(px(15.0))
+                            .size(tokens::ICON_BAR)
                             .text_color(if is_self { theme.warning } else { theme.info }),
                     )
                     .child(
@@ -449,10 +443,13 @@ impl Render for LibraryPanel {
             .size_full()
             .bg(theme.sidebar)
             .track_focus(&self.focus_handle)
-            .child(panel_header(
-                IconName::Component,
-                rust_i18n::t!("UiEditor.Library.Title").to_string(),
-                Some(
+            .child(
+                chrome::titled_header(
+                    IconName::Component,
+                    rust_i18n::t!("UiEditor.Library.Title").to_string(),
+                    cx,
+                )
+                .child(
                     h_flex()
                         .gap_1()
                         .items_center()
@@ -467,11 +464,9 @@ impl Render for LibraryPanel {
                                     .to_string(),
                             )
                         }))
-                        .child(refresh)
-                        .into_any_element(),
+                        .child(refresh),
                 ),
-                cx,
-            ))
+            )
             .child(
                 div()
                     .px_2()
@@ -483,7 +478,7 @@ impl Render for LibraryPanel {
             .child(if rows.is_empty() {
                 div()
                     .flex_1()
-                    .child(empty_message(
+                    .child(chrome::empty_state(
                         IconName::Component,
                         if query.is_empty() {
                             rust_i18n::t!("UiEditor.Library.NoOthers").to_string()

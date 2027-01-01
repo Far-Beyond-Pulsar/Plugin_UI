@@ -139,6 +139,7 @@ UiEditor.Details.Title: 詳細
 UiEditor.Details.Search: プロパティを検索
 UiEditor.Details.DrivenBy: パラメーター %{name} で駆動されます。既定値はパラメーターパネルで変更してください。
 UiEditor.Details.ResetToDefault: 既定値にリセット
+UiEditor.Details.MoreTip: その他の操作
 UiEditor.Details.UnlinkFrom: "%{name} とのリンクを解除"
 UiEditor.Details.MakeParameter: これをパラメーター化
 UiEditor.Details.LinkToParameter: パラメーターにリンク

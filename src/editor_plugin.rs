@@ -58,7 +58,6 @@ impl EditorPluginEditor for UiEditorPlugin {
     }
 }
 
-impl EditorPluginStatusbar for UiEditorPlugin {}
 impl EditorPluginAi for UiEditorPlugin {}
 impl EditorPluginComponents for UiEditorPlugin {
     fn component_definitions(&self) -> Vec<ComponentDefinition> {
