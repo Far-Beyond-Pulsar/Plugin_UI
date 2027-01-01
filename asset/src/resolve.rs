@@ -11,10 +11,12 @@
 //! instance, and clicking slot content selects that content.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde_json::Value as Json;
 
 use crate::model::geom::{Affine, Rect, Vec2};
+use crate::model::animation::TrackTarget;
 use crate::model::node::{Arg, Props};
 use crate::model::schema::{Kind, PropDef, SlotKind};
 use crate::model::validate::WidgetSource;
@@ -27,6 +29,13 @@ pub const MAX_INSTANCE_DEPTH: usize = 16;
 /// The most instances one widget expands. Widgets that each hold several of the
 /// next multiply at every level, long before they are too deep.
 pub const MAX_INSTANCES: usize = 4096;
+
+/// Which widget of the tree a node is written in: the keys of the instance
+/// that expands it, empty for the edited widget.
+pub type Scope = Arc<[NodeId]>;
+
+/// A parameter of an instanced widget, and a property it drives.
+pub type InnerDriver = (String, Scope, ParamId);
 
 /// What became of an instance when resolving.
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +78,11 @@ pub struct ResolvedNode {
     pub own: bool,
     /// Present on instance nodes.
     pub status: Option<InstanceStatus>,
+    /// The widget an instance node expanded.
+    pub instance_of: Option<WidgetId>,
+    /// The widget this node is written in, which is not that of its parent
+    /// for the root of an instance and for the content of a named slot.
+    pub scope: Scope,
     /// A named slot nothing fills.
     pub is_empty_slot: bool,
     /// Size the node wants, set by layout.
@@ -91,6 +105,9 @@ pub struct ResolvedNode {
     /// that parameter changes exactly these, so a retained tree is updated in
     /// place instead of being resolved again.
     pub drivers: Vec<(String, ParamId)>,
+    /// The same for the parameters of instanced widgets that their own
+    /// animations change, each with the instance it is a parameter of.
+    pub inner_drivers: Vec<InnerDriver>,
 }
 
 impl ResolvedNode {
@@ -196,6 +213,30 @@ struct Ctx<'a> {
     sources: Vec<Sources>,
     /// How many more instances may be expanded ([`MAX_INSTANCES`]).
     left: usize,
+    /// For each parameter of each instance being expanded, innermost last:
+    /// the instanced widgets' animated parameters it follows, itself included.
+    followed: Vec<Followed>,
+}
+
+type Followed = HashMap<ParamId, Vec<(Scope, ParamId)>>;
+
+/// For the nodes of one widget: the properties that instanced widgets'
+/// animated parameters drive.
+type InnerDrivers = HashMap<NodeId, Vec<InnerDriver>>;
+
+fn inner_drivers_of(widget: &WidgetAsset, followed: &Followed) -> InnerDrivers {
+    let mut out = InnerDrivers::new();
+    for param in &widget.parameters {
+        let sources = followed.get(&param.id).into_iter().flatten();
+        for (scope, source) in sources {
+            for target in &param.targets {
+                out.entry(target.node)
+                    .or_default()
+                    .push((target.prop.clone(), scope.clone(), *source));
+            }
+        }
+    }
+    out
 }
 
 /// The values every parameter of `widget` has when nothing sets them.
@@ -219,6 +260,7 @@ pub fn resolve_with(widget: &WidgetAsset, env: &Env, lib: &dyn WidgetSource) -> 
         stack: vec![widget.id.clone()],
         sources: vec![widget.parameters.iter().map(|p| (p.id, p.id)).collect()],
         left: MAX_INSTANCES,
+        followed: vec![Followed::new()],
     };
     let mut tree = widget.root.clone();
     apply_parameters(widget, env, &mut tree);
@@ -227,6 +269,8 @@ pub fn resolve_with(widget: &WidgetAsset, env: &Env, lib: &dyn WidgetSource) -> 
         prefix: Vec::new(),
         fills: HashMap::new(),
         drivers: drivers_of(widget, &ctx.sources[0]),
+        inner_drivers: InnerDrivers::new(),
+        scope: Scope::from([]),
     };
     expand(&tree, widget, env, &mut ctx, SlotKind::None, &frame)
 }
@@ -259,6 +303,8 @@ struct Frame {
     fills: HashMap<String, Vec<ResolvedNode>>,
     /// The driven properties of the widget these nodes are from.
     drivers: Drivers,
+    inner_drivers: InnerDrivers,
+    scope: Scope,
 }
 
 fn expand(
@@ -284,6 +330,8 @@ fn expand(
         design_hidden: frame.owner.is_none() && node.editor.hidden,
         own: frame.owner.is_none(),
         status: None,
+        instance_of: None,
+        scope: frame.scope.clone(),
         is_empty_slot: false,
         desired: Vec2::ZERO,
         rect: Rect::default(),
@@ -293,6 +341,11 @@ fn expand(
         turned: 0.0,
         moving: Vec::new(),
         drivers: frame.drivers.get(&node.id).cloned().unwrap_or_default(),
+        inner_drivers: frame
+            .inner_drivers
+            .get(&node.id)
+            .cloned()
+            .unwrap_or_default(),
     };
 
     match node.kind {
@@ -311,6 +364,8 @@ fn expand(
                 prefix: key,
                 fills: frame.fills.clone(),
                 drivers: frame.drivers.clone(),
+                inner_drivers: frame.inner_drivers.clone(),
+                scope: frame.scope.clone(),
             };
             out.children = node
                 .children
@@ -390,6 +445,7 @@ fn expand_instance(
     };
     ctx.left -= 1;
     out.status = Some(InstanceStatus::Ok);
+    out.instance_of = Some(target.id.clone());
 
     // The target's parameter values: what the instance sets, else defaults.
     let mut inner_env = Env::new();
@@ -413,6 +469,8 @@ fn expand_instance(
         prefix: key.to_vec(),
         fills: frame.fills.clone(),
         drivers: frame.drivers.clone(),
+        inner_drivers: frame.inner_drivers.clone(),
+        scope: frame.scope.clone(),
     };
     let mut fills: HashMap<String, Vec<ResolvedNode>> = HashMap::new();
     for child in &node.children {
@@ -439,21 +497,87 @@ fn expand_instance(
         }
     }
 
+    let scope = Scope::from(key);
+    let mut followed = Followed::new();
+    for track in target.animations.iter().flat_map(|a| &a.tracks) {
+        if let TrackTarget::Param { param } = track.target {
+            let own = (scope.clone(), param);
+            let list = followed.entry(param).or_default();
+            if !list.contains(&own) {
+                list.push(own);
+            }
+        }
+    }
+    for (inner_param, arg) in &instance.overrides {
+        let Arg::Bind(outer) = arg else {
+            continue;
+        };
+        if let Some(outer) = ctx.followed.last().and_then(|f| f.get(outer)) {
+            followed.entry(*inner_param).or_default().extend(outer.clone());
+        }
+    }
+
     let mut tree = target.root.clone();
     apply_parameters(&target, &inner_env, &mut tree);
     let drivers = drivers_of(&target, &inner_sources);
+    let inner_drivers = inner_drivers_of(&target, &followed);
     ctx.sources.push(inner_sources);
+    ctx.followed.push(followed);
     ctx.stack.push(target.id.clone());
     let inner = Frame {
         owner: Some(frame.owner.unwrap_or(node.id)),
         prefix: key.to_vec(),
         fills,
         drivers,
+        inner_drivers,
+        scope,
     };
     let root = expand(&tree, &target, &inner_env, ctx, SlotKind::Single, &inner);
     ctx.stack.pop();
     ctx.sources.pop();
+    ctx.followed.pop();
     out.children.push(root);
+}
+
+/// An instance, at any depth, of a widget that has animations.
+#[derive(Clone, Debug)]
+pub struct AnimatedInstance {
+    /// The instance's key: what its nodes have as their [`Scope`].
+    pub scope: Scope,
+    /// The names of the instances down to it, as `Panel/Bar`.
+    pub path: String,
+    /// The widget it expands.
+    pub widget: Arc<WidgetAsset>,
+}
+
+/// Every instance under `widget` of a widget with animations, in tree order.
+/// They are what `widget` can play besides its own.
+pub fn animated_instances(widget: &WidgetAsset, lib: &dyn WidgetSource) -> Vec<AnimatedInstance> {
+    let mut found = Vec::new();
+    // Resolving is only worth it for a widget that instances others.
+    if widget.dependencies().is_empty() {
+        return found;
+    }
+    let mut paths: HashMap<Scope, String> = HashMap::new();
+    resolve(widget, lib).walk(&mut |node| {
+        let Some(id) = &node.instance_of else {
+            return;
+        };
+        let path = match paths.get(&node.scope) {
+            Some(outer) => format!("{outer}/{}", node.name),
+            None => node.name.clone(),
+        };
+        let scope = Scope::from(node.key.as_slice());
+        paths.insert(scope.clone(), path.clone());
+        if let Some(widget) = lib.widget(id).filter(|w| !w.animations.is_empty()) {
+            found.push(AnimatedInstance {
+                scope,
+                path,
+                widget,
+            });
+        }
+    });
+    found
 }
 
 #[cfg(test)]

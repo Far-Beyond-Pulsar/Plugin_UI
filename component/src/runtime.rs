@@ -43,6 +43,7 @@ use widget_asset::parts::{Moving, Part};
 use widget_asset::resolve::{ResolvedNode, drive, drive_slot, move_children, resolve_with};
 
 use crate::animation::Playback;
+use widget_asset::resolve::Scope;
 use crate::assets::LoadedWidget;
 use crate::component::{BoundImages, FocusRequest, WidgetComponent, WidgetParams};
 use crate::controls::ControlValues;
@@ -284,7 +285,7 @@ pub struct ViewItem {
     controls: ControlValues,
     /// What the animations change, one each, and which animations those are.
     tracks: Vec<BoundTrack>,
-    animations: Vec<AnimationId>,
+    animations: Vec<(Scope, AnimationId)>,
     /// The size it was laid out in, in widget units.
     pub layout_size: Vec2,
     /// Widget units to the view's layer.
@@ -693,7 +694,7 @@ impl WidgetScene {
                 widget,
                 parameters: component.parameters.clone(),
                 controls: component.controls.clone(),
-                animations: component.animations.posed().copied().collect(),
+                animations: component.animations.posed().cloned().collect(),
                 images: images_of(component),
                 pose,
                 revision: key,
@@ -736,7 +737,7 @@ impl WidgetScene {
         }
         if !component.animations.posed().eq(&instance.animations) {
             instance.animations.clear();
-            instance.animations.extend(component.animations.posed());
+            instance.animations.extend(component.animations.posed().cloned());
             changed = true;
         }
         if instance.images.version != component.images.version
@@ -1269,13 +1270,18 @@ fn needs_of(node: &ResolvedNode, prop: &str, text: &dyn TextMetrics) -> Dirty {
 /// A track of a playing animation, and where in the resolved tree what it
 /// changes is.
 struct BoundTrack {
-    animation: AnimationId,
+    /// Which of the instance's playbacks; the tracks are bound again when
+    /// those change.
+    playback: usize,
     track: usize,
     to: BoundTo,
 }
 
 enum BoundTo {
+    /// A parameter of the widget itself, set with its other parameters.
     Param(ParamId, ValueClass),
+    /// A parameter of an instanced widget: the properties it drives.
+    InnerParam(ValueClass, Vec<(Vec<usize>, String)>),
     /// The child to take at each level from the root down.
     Prop(Vec<usize>, PropType),
     /// The letters, words, lines or children of a widget, one after another.
@@ -1285,51 +1291,105 @@ enum BoundTo {
 
 impl BoundTrack {
     /// The track, and the time its animation is at.
-    fn at<'a>(&self, asset: &'a WidgetAsset, playbacks: &[Playback]) -> Option<(&'a Track, Tick)> {
-        let playback = playbacks.iter().find(|p| p.id == self.animation)?;
-        let track = asset.animation(self.animation)?.tracks.get(self.track)?;
+    fn at<'a>(
+        &self,
+        widget: &'a LoadedWidget,
+        playbacks: &[Playback],
+    ) -> Option<(&'a Track, Tick)> {
+        let playback = playbacks.get(self.playback)?;
+        let asset = widget.widget_at(&playback.scope)?;
+        let track = asset.animation(playback.id)?.tracks.get(self.track)?;
         Some((track, playback.head.tick()))
     }
 }
 
-/// The way to `node` of the widget itself, not of one it instances.
-fn way_to(tree: &ResolvedNode, node: NodeId, way: &mut Vec<usize>) -> bool {
-    if tree.own && tree.key.last() == Some(&node) {
-        return true;
+/// Where each node is in a resolved tree, by the widget it is written in and
+/// its id there.
+type Ways<'a> = HashMap<(&'a [NodeId], NodeId), Vec<usize>>;
+
+fn ways<'a>(node: &'a ResolvedNode, way: &mut Vec<usize>, out: &mut Ways<'a>) {
+    if let Some(id) = node.key.last() {
+        out.entry((&node.scope, *id)).or_insert_with(|| way.clone());
     }
-    for (index, child) in tree.children.iter().enumerate() {
+    for (index, child) in node.children.iter().enumerate() {
         way.push(index);
-        if way_to(child, node, way) {
-            return true;
-        }
+        ways(child, way, out);
         way.pop();
     }
-    false
+}
+
+/// The properties under `node` that `param` of the instance at `scope` drives,
+/// without those a parameter in `taken` drives as well.
+fn driven(
+    node: &ResolvedNode,
+    scope: &[NodeId],
+    param: ParamId,
+    taken: &HashSet<ParamId>,
+    way: &mut Vec<usize>,
+    out: &mut Vec<(Vec<usize>, String)>,
+) {
+    for (prop, of, id) in &node.inner_drivers {
+        let over = node
+            .drivers
+            .iter()
+            .any(|(other, outer)| other == prop && taken.contains(outer));
+        if *id == param && **of == *scope && !over {
+            out.push((way.clone(), prop.clone()));
+        }
+    }
+    for (index, child) in node.children.iter().enumerate() {
+        way.push(index);
+        driven(child, scope, param, taken, way, out);
+        way.pop();
+    }
 }
 
 /// What `playbacks` change in `tree`: of two tracks for one thing, that of the
 /// animation started last. A track with nothing to change is left out.
-fn bind(asset: &WidgetAsset, playbacks: &[Playback], tree: &ResolvedNode) -> Vec<BoundTrack> {
+fn bind(widget: &LoadedWidget, playbacks: &[Playback], tree: &ResolvedNode) -> Vec<BoundTrack> {
+    let mut nodes = Ways::new();
+    if !playbacks.is_empty() {
+        ways(tree, &mut Vec::new(), &mut nodes);
+    }
+    // The widget's own animated parameters are seen over an instance's.
+    let own = playbacks.iter().filter(|p| p.scope.is_empty());
+    let own_params: HashSet<ParamId> = own
+        .filter_map(|p| widget.asset.animation(p.id))
+        .flat_map(|a| &a.tracks)
+        .filter_map(|t| match t.target {
+            TrackTarget::Param { param } => Some(param),
+            _ => None,
+        })
+        .collect();
     let mut taken = HashSet::new();
     let mut bound = Vec::new();
-    for playback in playbacks.iter().rev() {
+    for (at, playback) in playbacks.iter().enumerate().rev() {
+        let scope: &[NodeId] = &playback.scope;
+        let Some(asset) = widget.widget_at(scope) else {
+            continue;
+        };
         let Some(animation) = asset.animation(playback.id) else {
             continue;
         };
         for (index, track) in animation.tracks.iter().enumerate() {
-            if track.keys.is_empty() || !asset.track_fits(track) || !taken.insert(&track.target) {
+            if track.keys.is_empty()
+                || !asset.track_fits(track)
+                || !taken.insert((scope, &track.target))
+            {
                 continue;
             }
-            let way = |node: NodeId| {
-                let mut way = Vec::new();
-                way_to(tree, node, &mut way).then_some(way)
-            };
+            let way = |node: NodeId| nodes.get(&(scope, node)).cloned();
             let ty = asset.target_type(&track.target);
             let moving = asset.moving(track, 0);
             let to = match (&track.target, ty) {
-                (TrackTarget::Param { param }, _) => asset
-                    .parameter(*param)
-                    .map(|p| BoundTo::Param(*param, p.class)),
+                (TrackTarget::Param { param }, _) => asset.parameter(*param).map(|p| {
+                    if scope.is_empty() {
+                        return BoundTo::Param(*param, p.class);
+                    }
+                    let mut to = Vec::new();
+                    driven(tree, scope, *param, &own_params, &mut Vec::new(), &mut to);
+                    BoundTo::InnerParam(p.class, to)
+                }),
                 (TrackTarget::Prop { node, .. }, Some(ty)) => way(*node).map(|w| match moving {
                     Some(moving) => BoundTo::Parts(w, moving),
                     None => BoundTo::Prop(w, ty),
@@ -1341,15 +1401,20 @@ fn bind(asset: &WidgetAsset, playbacks: &[Playback], tree: &ResolvedNode) -> Vec
             };
             if let Some(to) = to {
                 bound.push(BoundTrack {
-                    animation: animation.id,
+                    playback: at,
                     track: index,
                     to,
                 });
             }
         }
     }
-    // A child moved with the others is not also moved on its own.
-    bound.sort_by_key(|bound| matches!(bound.to, BoundTo::Parts(..)));
+    // A property's own track is seen over a parameter that drives it, and a
+    // child moved with the others is not also moved on its own.
+    bound.sort_by_key(|bound| match bound.to {
+        BoundTo::Param(..) | BoundTo::InnerParam(..) => 0,
+        BoundTo::Prop(..) | BoundTo::Slot(..) => 1,
+        BoundTo::Parts(..) => 2,
+    });
     bound
 }
 
@@ -1377,12 +1442,16 @@ fn pose_parts(node: &mut ResolvedNode, moving: &Moving, text: &dyn TextMetrics) 
     dirty
 }
 
+fn most(a: Dirty, b: Dirty) -> Dirty {
+    if b > a { b } else { a }
+}
+
 /// Put what the animations change where they have it now; returns what that
 /// needs. The parameters are set with the others, not here.
 fn pose(
     tree: &mut ResolvedNode,
     tracks: &[BoundTrack],
-    asset: &WidgetAsset,
+    widget: &LoadedWidget,
     playbacks: &[Playback],
     language: &Language,
     text: &dyn TextMetrics,
@@ -1392,7 +1461,7 @@ fn pose(
         let (way, ty) = match &bound.to {
             BoundTo::Prop(way, ty) | BoundTo::Slot(way, ty) => (way, ty),
             BoundTo::Parts(way, moving) => {
-                let Some((_, t)) = bound.at(asset, playbacks) else {
+                let Some((_, t)) = bound.at(widget, playbacks) else {
                     continue;
                 };
                 let moving = Moving {
@@ -1405,9 +1474,25 @@ fn pose(
                 }
                 continue;
             }
+            BoundTo::InnerParam(class, driven) => {
+                let value = bound
+                    .at(widget, playbacks)
+                    .and_then(|(track, t)| track.sample_class(*class, t));
+                let Some(value) = value else {
+                    continue;
+                };
+                for (way, prop) in driven {
+                    let node = node_at(tree, way);
+                    let shown = crate::language::shown(node, prop, &value, language);
+                    if drive(node, prop, &shown) {
+                        dirty = most(dirty, needs_of(node, prop, text));
+                    }
+                }
+                continue;
+            }
             BoundTo::Param(..) => continue,
         };
-        let Some((track, t)) = bound.at(asset, playbacks) else {
+        let Some((track, t)) = bound.at(widget, playbacks) else {
             continue;
         };
         let Some(value) = track.sample(ty, t) else {
@@ -1630,23 +1715,29 @@ fn update_item(
         return;
     }
     let playbacks = &instance.animations;
-    if fresh || !item.animations.iter().eq(playbacks.iter().map(|p| &p.id)) {
-        let goes_on = |id: &AnimationId| playbacks.iter().any(|p| p.id == *id);
+    let playing = |(scope, id): &(Scope, AnimationId), p: &Playback| {
+        *id == p.id && *scope == p.scope
+    };
+    let same = item.animations.len() == playbacks.len()
+        && item.animations.iter().zip(playbacks).all(|(a, p)| playing(a, p));
+    if fresh || !same {
+        let goes_on = |a: &(Scope, AnimationId)| playbacks.iter().any(|p| playing(a, p));
         // Another animation can move as a whole what this one moved in parts.
         let in_parts = |bound: &BoundTrack| matches!(bound.to, BoundTo::Parts(..));
         if !item.animations.iter().all(goes_on) || item.tracks.iter().any(in_parts) {
             dirty = Dirty::Resolve;
         }
         item.animations.clear();
-        item.animations.extend(playbacks.iter().map(|p| p.id));
-        item.tracks = bind(&widget.asset, playbacks, &item.tree);
+        let now = playbacks.iter().map(|p| (p.scope.clone(), p.id));
+        item.animations.extend(now);
+        item.tracks = bind(widget, playbacks, &item.tree);
     }
     if !fresh || !item.tracks.is_empty() {
         for parameter in &widget.asset.parameters {
             let set = instance.parameters.value_of(&widget.asset, parameter);
             let animated = item.tracks.iter().find_map(|bound| match bound.to {
                 BoundTo::Param(id, class) if id == parameter.id => {
-                    let (track, t) = bound.at(&widget.asset, playbacks)?;
+                    let (track, t) = bound.at(widget, playbacks)?;
                     track.sample_class(class, t)
                 }
                 _ => None,
@@ -1694,7 +1785,7 @@ fn update_item(
     let needs = pose(
         &mut item.tree,
         &item.tracks,
-        &widget.asset,
+        widget,
         playbacks,
         language,
         text.as_ref(),

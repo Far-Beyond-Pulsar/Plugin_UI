@@ -9,7 +9,8 @@
 
 use engine_backend::{CatalogCall, CatalogEvent, ComponentEventCatalog, EventView, SourceCx};
 use widget_asset::library::Library;
-use widget_asset::model::{Animation, Asset, ParameterId, ValueClass, WidgetAsset};
+use widget_asset::model::{Animation, Asset, NodeId, ParameterId, ValueClass, WidgetAsset};
+use widget_asset::resolve::animated_instances;
 use widget_component::animation::Moment;
 use widget_component::assets::WIDGET_ASSET_KIND;
 use widget_component::events::{self, ButtonPhase, OperatedDecl};
@@ -81,12 +82,23 @@ fn declare(cx: &mut SourceCx<'_>, asset: &str) -> ComponentEventCatalog {
     };
     let operated = events::operated(&widget, &library);
     catalog.events = present(&widget, &operated);
+    let inner = animated_instances(&widget, &library);
     catalog.events.extend(animation_events(&widget));
+    for instance in &inner {
+        let (scope, path) = (&instance.scope[..], &instance.path);
+        catalog
+            .events
+            .extend(animation_events_of(&widget, &instance.widget, scope, path));
+    }
     let offered = calls(&widget, asset);
     for call in offered
         .into_iter()
         .chain(control_calls(&widget, &operated, asset))
         .chain(animation_calls(&widget, asset))
+        .chain(inner.iter().flat_map(|instance| {
+            let (scope, path) = (&instance.scope[..], &instance.path);
+            animation_calls_of(&widget, &instance.widget, scope, path, asset)
+        }))
     {
         cx.offer_call(call);
     }
@@ -283,15 +295,43 @@ fn animation_name(widget: &WidgetAsset, animation: &Animation) -> String {
     }
 }
 
-/// The calls of each animation. The key and the argument hold its permanent
-/// id, so a rename keeps saved nodes.
+/// The calls of each of the widget's own animations.
 fn animation_calls(widget: &WidgetAsset, asset: &str) -> Vec<CatalogCall> {
+    animation_calls_of(widget, widget, &[], "", asset)
+}
+
+/// What `animation` of `of` is called, after the instance `path` it plays on.
+fn placed_name(of: &WidgetAsset, animation: &Animation, path: &str) -> String {
+    let name = animation_name(of, animation);
+    match path {
+        "" => name,
+        path => format!("{path}/{name}"),
+    }
+}
+
+/// The calls of each animation of `animated`, the widget at `scope` of
+/// `widget`. The key and the argument hold permanent ids, so a rename keeps
+/// saved nodes.
+fn animation_calls_of(
+    widget: &WidgetAsset,
+    animated: &WidgetAsset,
+    scope: &[NodeId],
+    path: &str,
+    asset: &str,
+) -> Vec<CatalogCall> {
     let of = |animation: &Animation| {
-        let name = animation_name(widget, animation);
+        let name = placed_name(animated, animation, path);
         let id = animation.id.0;
-        let reference = format!("#{id}@{}", widget.id.as_str());
+        let root = widget.id.as_str();
+        let (keyed, reference) = match scope {
+            [] => (id.to_string(), format!("#{id}@{root}")),
+            _ => {
+                let at = events::button_id(scope);
+                (format!("{at}_{id}"), format!("{at}/#{id}@{root}"))
+            }
+        };
         ANIMATION_METHODS.map(|(title, method, description)| CatalogCall {
-            key: format!("widget::{}.anim.{id}.{method}", widget.id.as_str()),
+            key: format!("widget::{root}.anim.{keyed}.{method}"),
             label: format!("{title} {name}"),
             view: EventView {
                 group: format!("Animations/{name}"),
@@ -306,14 +346,25 @@ fn animation_calls(widget: &WidgetAsset, asset: &str) -> Vec<CatalogCall> {
             bound: vec![("name".to_owned(), reference.clone())],
         })
     };
-    widget.animations.iter().flat_map(of).collect()
+    animated.animations.iter().flat_map(of).collect()
 }
 
-/// The events of each animation: its end, and each marker.
+/// The events of each of the widget's own animations.
 fn animation_events(widget: &WidgetAsset) -> Vec<CatalogEvent> {
+    animation_events_of(widget, widget, &[], "")
+}
+
+/// The events of each animation of `animated`, the widget at `scope` of
+/// `widget`: its end, and each marker.
+fn animation_events_of(
+    widget: &WidgetAsset,
+    animated: &WidgetAsset,
+    scope: &[NodeId],
+    path: &str,
+) -> Vec<CatalogEvent> {
     let mut presented = Vec::new();
-    for animation in &widget.animations {
-        let name = animation_name(widget, animation);
+    for animation in &animated.animations {
+        let name = placed_name(animated, animation, path);
         for moment in events::moments(animation) {
             let marker = match moment {
                 Moment::Finished => None,
@@ -332,7 +383,8 @@ fn animation_events(widget: &WidgetAsset) -> Vec<CatalogEvent> {
                     ),
                 ),
             };
-            let full = events::animation_event_name(&widget.id, animation.id, moment);
+            let full =
+                events::nested_animation_event_name(&widget.id, scope, animation.id, moment);
             presented.push(CatalogEvent {
                 label,
                 view: EventView {
