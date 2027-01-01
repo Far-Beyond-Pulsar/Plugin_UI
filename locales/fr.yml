@@ -86,6 +86,10 @@ UiEditor.Banner.StartOver: Recommencer
 UiEditor.Banner.SaveFailed: "Enregistrement impossible : %{error}"
 UiEditor.Banner.Repaired: "Réparé au chargement : %{notes}"
 UiEditor.Banner.Dismiss: Ignorer
+UiEditor.Banner.ChangedOnDisk: "Le fichier a changé sur le disque depuis son ouverture. Rien n'a été enregistré."
+UiEditor.Banner.KeepMine: "Garder les miennes"
+UiEditor.Banner.LoadTheirs: "Charger les autres"
+UiEditor.Banner.CancelSave: "Annuler"
 UiEditor.Banner.SharedId: "%{names} a le même identifiant que ce widget (une copie ?). Les widgets qui utilisent l'un ou l'autre ne peuvent pas les distinguer tant que l'un n'a pas un nouvel identifiant."
 UiEditor.Banner.GiveNewId: Donner un nouvel identifiant à ce widget
 UiEditor.Editor.IdButton: ID %{id}
