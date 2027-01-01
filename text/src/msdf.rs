@@ -278,6 +278,16 @@ pub struct Field {
     pub offset_em: [f32; 2],
 }
 
+/// The longest side of a glyph's field. A letter is a few dozen texels; a font
+/// whose outlines dwarf its em asks for billions, and its glyph is not drawn.
+const MOST_FIELD_TEXELS: f32 = 1024.0;
+
+fn field_size(from: (f32, f32), to: (f32, f32)) -> Option<(u32, u32)> {
+    let (width, height) = (to.0 - from.0, to.1 - from.1);
+    (width <= MOST_FIELD_TEXELS && height <= MOST_FIELD_TEXELS)
+        .then_some((width as u32, height as u32))
+}
+
 fn encode(distance: f32) -> u8 {
     ((0.5 + distance / (2.0 * SPREAD_TEXELS)).clamp(0.0, 1.0) * 255.0).round() as u8
 }
@@ -303,8 +313,7 @@ pub fn generate(data: &[u8], index: u32, glyph: u16) -> Option<Field> {
     }
     let pad = SPREAD_TEXELS.ceil();
     let origin = (min.0.floor() - pad, min.1.floor() - pad);
-    let width = (max.0.ceil() + pad - origin.0) as u32;
-    let height = (max.1.ceil() + pad - origin.1) as u32;
+    let (width, height) = field_size(origin, (max.0.ceil() + pad, max.1.ceil() + pad))?;
 
     // Which sign `edge_distance` gives the inside depends on the font's
     // contour direction; find it once from the winding.
@@ -393,6 +402,12 @@ mod tests {
 
     /// Large text shows what lies between two texels. Nothing more than a texel
     /// from the outline looks like an edge there.
+    #[test]
+    fn a_glyph_far_larger_than_its_em_is_not_made() {
+        assert_eq!(field_size((0.0, 0.0), (40.0, 56.0)), Some((40, 56)));
+        assert_eq!(field_size((-8e4, -8e4), (8e4, 8e4)), None);
+    }
+
     #[test]
     fn nothing_is_drawn_away_from_the_outline() {
         for (font, letters) in [
