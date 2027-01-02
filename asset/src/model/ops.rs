@@ -253,11 +253,14 @@ impl WidgetAsset {
             node.for_slot = None;
         }
         let p = self.node_mut(parent).ok_or(OpError::NotFound)?;
-        let mut at = index.unwrap_or(p.children.len());
-        if old_parent == parent && old_index < at {
-            at -= 1;
-        }
-        let at = at.min(p.children.len());
+        let end = p.children.len();
+        let at = match index {
+            // The node itself was counted, and it is taken out by now.
+            Some(at) if old_parent == parent && old_index < at => at - 1,
+            Some(at) => at,
+            None => end,
+        };
+        let at = at.min(end);
         p.children.insert(at, node);
         Ok(())
     }

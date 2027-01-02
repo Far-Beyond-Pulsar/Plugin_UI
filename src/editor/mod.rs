@@ -15,6 +15,7 @@ pub mod details;
 pub mod export;
 pub mod fields;
 pub mod frame;
+pub(crate) mod hand_over;
 pub mod hierarchy;
 pub mod icons;
 pub mod issues;
@@ -38,7 +39,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::*;
-use plugin_editor_api::{Redo, Undo, UndoService};
+use plugin_editor_api::{EditorUndo, Redo, Undo, UndoService};
 use ui::button::{Button, ButtonVariants};
 use ui::confirm::ConfirmHost;
 use ui::dock::{PanelEvent, PanelView};
@@ -74,17 +75,22 @@ fn as_panel<P: PanelView + 'static>(panel: P) -> Arc<dyn PanelView> {
 
 pub struct WidgetEditor {
     pub(crate) ctx: Ctx,
-    #[expect(dead_code)]
     pub(crate) designer: Entity<DesignerPanel>,
-    #[expect(dead_code)]
     pub(crate) timeline: Entity<TimelinePanel>,
     workspace: Entity<Workspace>,
     focus_handle: FocusHandle,
     pub(crate) confirm: ConfirmHost,
     _subscriptions: Vec<Subscription>,
+    /// What tools step this editor by; the host keeps no hold of it.
+    _undo_hand_over: Option<Arc<dyn EditorUndo>>,
 }
 
 impl WidgetEditor {
+    /// Whether the person holds a node, a point or a key with the mouse.
+    pub(crate) fn dragging(&self, cx: &App) -> bool {
+        self.designer.read(cx).dragging() || self.timeline.read(cx).dragging()
+    }
+
     pub fn new(
         path: PathBuf,
         undo: Option<&UndoService>,
@@ -158,6 +164,13 @@ impl WidgetEditor {
         let workspace = build_workspace("widget-workspace", DOCK_CHANNEL, layout, window, cx);
 
         mcp::opened(&cx.entity(), cx);
+        let undo_hand_over = undo.map(|service| {
+            let hand_over: Arc<dyn EditorUndo> = Arc::new(hand_over::HandOver {
+                editor: cx.weak_entity(),
+            });
+            service.register_editor(cx.entity_id(), &hand_over);
+            hand_over
+        });
         Self {
             ctx,
             designer,
@@ -166,6 +179,7 @@ impl WidgetEditor {
             focus_handle: cx.focus_handle(),
             confirm: ConfirmHost::new(cx),
             _subscriptions: subscriptions,
+            _undo_hand_over: undo_hand_over,
         }
     }
 

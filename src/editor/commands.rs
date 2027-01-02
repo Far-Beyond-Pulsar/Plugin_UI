@@ -16,8 +16,8 @@ use crate::library::Library;
 use crate::model::node::Node;
 use crate::model::ops::OpError;
 use crate::model::schema::{Kind, SlotKind, ValueClass};
-use crate::model::validate::would_cycle;
-use crate::model::{NodeId, ParamId, Rect, Vec2, WidgetAsset, WidgetId};
+use crate::model::validate::{would_cycle, WidgetFix};
+use crate::model::{Arg, NodeId, ParamId, Rect, Vec2, WidgetAsset, WidgetId};
 
 use super::canvas::geometry::{self, AlignKind, AnchorPreset};
 use super::frame::Frame;
@@ -26,6 +26,9 @@ use crate::layout::panels::{offsets_for, translate_offsets};
 
 /// How far pasted and duplicated canvas widgets are offset so they can be told apart.
 pub const PASTE_OFFSET: f32 = 16.0;
+
+/// The longest side a widget's design size can have.
+pub const MAX_DESIGN_SIZE: u32 = 16_384;
 
 /// Marks the clipboard text as widget nodes.
 const CLIPBOARD_TAG: &str = "pulsar_widget_nodes";
@@ -174,10 +177,8 @@ impl Ctx {
         let mut created = None;
         let mut failure = None;
         self.edit("UiEditor.Edit.AddWidget", cx, |w| {
-            let node = build_node(w, kind);
-            let id = node.id;
-            match place(w, node, drop) {
-                Ok(()) => created = Some(id),
+            match insert(w, kind, drop) {
+                Ok(id) => created = Some(id),
                 Err(e) => failure = Some(e),
             }
         });
@@ -215,11 +216,8 @@ impl Ctx {
         let name = name.to_string();
         let target = target.clone();
         self.edit("UiEditor.Edit.AddWidget", cx, |w| {
-            let mut node = w.new_instance(target, &name);
-            apply_canvas_defaults(w, &mut node, Kind::Instance, drop);
-            let id = node.id;
-            match place(w, node, drop) {
-                Ok(()) => created = Some(id),
+            match insert_instance(w, target, &name, drop) {
+                Ok(id) => created = Some(id),
                 Err(e) => failure = Some(e),
             }
         });
@@ -286,11 +284,8 @@ impl Ctx {
         let mut failure = None;
         self.edit("UiEditor.Edit.Duplicate", cx, |w| {
             for id in &ids {
-                match w.duplicate(*id) {
-                    Ok(copy) => {
-                        nudge_canvas_child(w, copy, Vec2::new(PASTE_OFFSET, PASTE_OFFSET));
-                        copies.push(copy);
-                    }
+                match duplicate(w, *id) {
+                    Ok(copy) => copies.push(copy),
                     Err(e) => failure = Some(e),
                 }
             }
@@ -690,18 +685,7 @@ impl Ctx {
         let prop = prop.to_string();
         let mut made = None;
         self.edit("UiEditor.Edit.CreateParameter", cx, |w| {
-            let Some(n) = w.node(node) else { return };
-            let Some(def) = n.info().def(&prop) else {
-                return;
-            };
-            let class = def.ty.class();
-            let current = n.view().json(&prop).into_owned();
-            let name = format!("{}_{}", n.name, def.label.replace(' ', ""));
-            let id = w.add_parameter(&name, class);
-            w.adopt_value(id, current);
-            if w.link_parameter(id, node, &prop).is_ok() {
-                made = Some(id);
-            }
+            made = make_parameter(w, node, &prop, None);
         });
         made
     }
@@ -752,6 +736,151 @@ impl Ctx {
 }
 
 // ── Pieces shared with the canvas ──────────────────────────────────────────
+//
+// What a command does to the widget itself, without the selection or the undo
+// history, so that a tool can make many such changes as one step.
+
+/// Add a new widget of `kind` at `drop`.
+pub fn insert(w: &mut WidgetAsset, kind: Kind, drop: DropSpot) -> Result<NodeId, OpError> {
+    let node = build_node(w, kind);
+    let id = node.id;
+    place(w, node, drop).map(|()| id)
+}
+
+/// Add an instance of the widget `target` at `drop`. The caller refuses a
+/// target that would make widgets contain each other.
+pub fn insert_instance(
+    w: &mut WidgetAsset,
+    target: WidgetId,
+    name: &str,
+    drop: DropSpot,
+) -> Result<NodeId, OpError> {
+    let node = w.new_instance(target, name);
+    let id = node.id;
+    place(w, node, drop).map(|()| id)
+}
+
+/// Give `id`, which has arrived on a canvas from another kind of panel, the
+/// place and size that a new node of its kind has there.
+pub fn give_canvas_size(w: &mut WidgetAsset, id: NodeId) {
+    let (Some(container), Some(mut node)) = (w.parent_of(id), w.node(id).cloned()) else {
+        return;
+    };
+    let drop = DropSpot {
+        container,
+        index: None,
+        at: None,
+    };
+    let kind = node.kind;
+    apply_canvas_defaults(w, &mut node, kind, drop);
+    if let Some(found) = w.node_mut(id) {
+        found.slot = node.slot;
+    }
+}
+
+/// Why a property was not set.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NotSet {
+    /// A parameter drives it.
+    Driven(ParamId),
+    NoNode,
+    NoProperty,
+    BadValue,
+}
+
+/// Set property `key` of node `id` to `value`.
+pub fn put_prop(w: &mut WidgetAsset, id: NodeId, key: &str, value: &Json) -> Result<(), NotSet> {
+    if let Some(parameter) = w.driver_of(id, key) {
+        return Err(NotSet::Driven(parameter.id));
+    }
+    let node = w.node_mut(id).ok_or(NotSet::NoNode)?;
+    let def = node.info().def(key).ok_or(NotSet::NoProperty)?;
+    let valid = def
+        .ty
+        .coerce(value)
+        .or_else(|| (def.optional && value.is_null()).then(|| value.clone()));
+    node.set_prop(key, valid.ok_or(NotSet::BadValue)?);
+    Ok(())
+}
+
+/// Change what the instance `node` passes for `param` (`None` goes back to the
+/// parameter's default).
+pub fn put_override(w: &mut WidgetAsset, node: NodeId, param: ParamId, arg: Option<Arg>) {
+    let Some(instance) = w.node_mut(node).and_then(|n| n.instance.as_mut()) else {
+        return;
+    };
+    match arg {
+        Some(arg) => {
+            instance.overrides.insert(param, arg);
+        }
+        None => {
+            instance.overrides.remove(&param);
+        }
+    }
+}
+
+/// Point the instance `node` at the widget `target`. The values it passed to
+/// the old one are dropped; what they were for is returned. The caller refuses
+/// a target that would make widgets contain each other.
+pub fn retarget(w: &mut WidgetAsset, node: NodeId, target: WidgetId, name: &str) -> Vec<ParamId> {
+    let Some(instance) = w.node_mut(node).and_then(|n| n.instance.as_mut()) else {
+        return Vec::new();
+    };
+    instance.widget = target;
+    instance.name_hint = name.to_string();
+    std::mem::take(&mut instance.overrides)
+        .into_keys()
+        .collect()
+}
+
+/// Copy `id` and what is inside it to just after itself, moved a little on a
+/// canvas so the two can be told apart.
+pub fn duplicate(w: &mut WidgetAsset, id: NodeId) -> Result<NodeId, OpError> {
+    let copy = w.duplicate(id)?;
+    nudge_canvas_child(w, copy, Vec2::new(PASTE_OFFSET, PASTE_OFFSET));
+    Ok(copy)
+}
+
+/// Make a parameter that has the value `prop` of `node` has now and drives that
+/// property. It is called `name`, or after the node and the property.
+pub fn make_parameter(
+    w: &mut WidgetAsset,
+    node: NodeId,
+    prop: &str,
+    name: Option<&str>,
+) -> Option<ParamId> {
+    let n = w.node(node)?;
+    let def = n.info().def(prop)?;
+    let class = def.ty.class();
+    let current = n.view().json(prop).into_owned();
+    let name = name.map_or_else(
+        || format!("{}_{}", n.name, def.label.replace(' ', "")),
+        str::to_string,
+    );
+    let id = w.add_parameter(&name, class);
+    w.adopt_value(id, current);
+    w.link_parameter(id, node, prop).ok().map(|()| id)
+}
+
+/// Do every repair there is, as Fix all in Issues does. A new id and a new name
+/// hint are left to be asked for one by one.
+pub fn fix_all(w: &mut WidgetAsset, library: &Library) {
+    // A repair can bring up another, so look again; but not for ever.
+    for _ in 0..8 {
+        let fixes: Vec<WidgetFix> = w
+            .validate(library)
+            .into_iter()
+            .filter_map(|i| i.fix)
+            .filter(|f| !matches!(f, WidgetFix::NewWidgetId | WidgetFix::UpdateNameHint { .. }))
+            .collect();
+        if fixes.is_empty() {
+            break;
+        }
+        for fix in fixes {
+            w.apply_fix(&fix);
+        }
+    }
+}
 
 /// A new node of `kind`, with the children a fresh one of that kind should have.
 fn build_node(w: &mut WidgetAsset, kind: Kind) -> Node {
@@ -851,19 +980,8 @@ impl Ctx {
         let ids = self.selected(cx);
         self.edit_values("UiEditor.Edit.ChangeProperty", Some(key), cx, |w| {
             for id in &ids {
-                if w.driver_of(*id, key).is_some() {
-                    continue;
-                }
-                let Some(node) = w.node_mut(*id) else {
-                    continue;
-                };
-                let Some(valid) = node.info().def(key).and_then(|d| {
-                    d.ty.coerce(&value)
-                        .or_else(|| (d.optional && value.is_null()).then(|| value.clone()))
-                }) else {
-                    continue;
-                };
-                node.set_prop(key, valid);
+                // A node without the property is left as it is.
+                let _ = put_prop(w, *id, key, &value);
             }
         });
     }
@@ -909,31 +1027,13 @@ impl Ctx {
 
     /// Change what an instance passes for one of the used widget's parameters
     /// (`None` goes back to the parameter's default).
-    pub fn set_override(
-        &self,
-        node: NodeId,
-        param: ParamId,
-        arg: Option<crate::model::Arg>,
-        cx: &mut App,
-    ) {
+    pub fn set_override(&self, node: NodeId, param: ParamId, arg: Option<Arg>, cx: &mut App) {
         self.doc.update(cx, |d, cx| {
             d.edit(
                 "UiEditor.Edit.ChangeWidgetValue",
                 Some("override"),
                 cx,
-                |w| {
-                    let Some(instance) = w.node_mut(node).and_then(|n| n.instance.as_mut()) else {
-                        return;
-                    };
-                    match arg {
-                        Some(arg) => {
-                            instance.overrides.insert(param, arg);
-                        }
-                        None => {
-                            instance.overrides.remove(&param);
-                        }
-                    }
-                },
+                |w| put_override(w, node, param, arg),
             )
         });
     }
@@ -949,13 +1049,9 @@ impl Ctx {
             );
             return;
         }
-        let (target, name) = (target.clone(), name.to_string());
+        let target = target.clone();
         self.edit("UiEditor.Edit.ReplaceWidget", cx, |w| {
-            if let Some(instance) = w.node_mut(node).and_then(|n| n.instance.as_mut()) {
-                instance.widget = target;
-                instance.name_hint = name;
-                instance.overrides.clear();
-            }
+            retarget(w, node, target, name);
         });
     }
 

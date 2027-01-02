@@ -72,16 +72,16 @@ pub struct Settings {
 
 impl Settings {
     /// A clear still of the start of `animation`, at the size and frame rate
-    /// that were chosen for it.
-    pub fn new(widget: &WidgetAsset, animation: &Animation) -> Self {
+    /// that were chosen for it. Without one, of the widget as it is.
+    pub fn new(widget: &WidgetAsset, animation: Option<&Animation>) -> Self {
         let side = |v: f32| (v.round() as u32).clamp(1, MAX_SIDE);
         Self {
             format: Format::Still,
             width: side(widget.design_size.x),
             height: side(widget.design_size.y),
-            fps: animation.fps,
+            fps: animation.map_or(30, |a| a.fps),
             from: 0.0,
-            to: crate::movie::length(animation),
+            to: animation.map_or(crate::movie::STILL_LENGTH, crate::movie::length),
             transparent: true,
             background: [0; 3],
         }
@@ -100,7 +100,7 @@ impl Settings {
     }
 
     /// The job that draws `animation` (its `#<id>`) of `widget`.
-    pub fn job(&self, widget: &str, animation: &str) -> Result<MovieJob, String> {
+    pub fn job(&self, widget: &str, animation: Option<&str>) -> Result<MovieJob, String> {
         let (first, last) = self.frames();
         let [r, g, b] = self.background;
         let background = match self.transparent && self.format != Format::Mp4 {
@@ -157,12 +157,12 @@ fn is_taken(target: &Path) -> bool {
 }
 
 impl Ctx {
-    /// Export `animation` of the open widget, as its file has it, to the place
+    /// Export `animation` of the open widget (or, without one, the widget), as its file has it, to the place
     /// `picked`; the file or folder that will be made. `replace`: whoever
     /// picked it has agreed to replace that file.
     pub fn export(
         &self,
-        animation: AnimationId,
+        animation: Option<AnimationId>,
         settings: &Settings,
         picked: &Path,
         replace: bool,
@@ -172,15 +172,16 @@ impl Ctx {
         let path = self.doc.read(cx).path().ok_or("the widget has no file")?;
         let widget = path.strip_prefix(&root).unwrap_or(path);
         let widget = widget.to_string_lossy().replace('\\', "/");
-        let animation = format!("#{}", animation.0);
-        start(root, &widget, &animation, settings, picked, replace)
+        let animation = animation.map(|id| format!("#{}", id.0));
+        let animation = animation.as_deref();
+        start(root, &widget, animation, settings, picked, replace)
     }
 }
 
 fn start(
     project: PathBuf,
     widget: &str,
-    animation: &str,
+    animation: Option<&str>,
     settings: &Settings,
     picked: &Path,
     replace: bool,
@@ -291,13 +292,13 @@ mod tests {
 
     #[test]
     fn only_what_keeps_alpha_is_clear() {
-        let job = |format| settings(format).job("a.widget", "#1").unwrap();
+        let job = |format| settings(format).job("a.widget", Some("#1")).unwrap();
         assert_eq!(job(Format::Webm).background, Some([0; 4]));
         assert_eq!(job(Format::Still).background, Some([0; 4]));
         assert_eq!(job(Format::Mp4).background, Some([1, 2, 3, 255]));
         let mut odd = settings(Format::Mp4);
         odd.width = 1281;
-        assert!(odd.job("a.widget", "#1").is_err());
+        assert!(odd.job("a.widget", Some("#1")).is_err());
     }
 
     #[test]

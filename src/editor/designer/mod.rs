@@ -114,6 +114,18 @@ pub struct DesignerPanel {
     _subscriptions: Vec<Subscription>,
 }
 
+impl DesignerPanel {
+    /// Whether a drag that changes the widget is under way.
+    pub(crate) fn dragging(&self) -> bool {
+        matches!(
+            self.gesture,
+            Some(
+                Gesture::Move(_) | Gesture::Resize(_) | Gesture::Point(_) | Gesture::Reorder { .. }
+            )
+        )
+    }
+}
+
 dock_panel!(
     DesignerPanel,
     "widget-designer",
