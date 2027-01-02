@@ -1041,3 +1041,42 @@ fn the_example_inventory_is_moved_over_as_a_grid() {
         "{events:?}"
     );
 }
+
+#[test]
+fn closing_a_panel_inside_a_widget_puts_the_focus_back_where_a_script_moved_it_from() {
+    let mut widget = menu("Play", "Options");
+    let root = widget.root.id;
+    let sound = add(
+        &mut widget,
+        root,
+        Kind::Button,
+        "Sound",
+        [400., 50., 200., 40.],
+    );
+    set(&mut widget, sound, "visibility", json!("hidden"));
+    let shown = widget.add_parameter("shown", ValueClass::Choice);
+    widget
+        .link_parameter(shown, sound, "visibility")
+        .expect("linked");
+    widget.adopt_value(shown, json!("hidden"));
+    let mut game = Game::show("controls/panel.widget", &widget);
+    assert_eq!(game.settle(), "Play");
+    game.key("ArrowDown");
+    assert_eq!(game.settle(), "Options");
+
+    let show = |game: &mut Game, value: &str| {
+        WidgetComponent::set_parameter(
+            &mut game.world,
+            game.entity,
+            "shown",
+            ValueClass::Choice,
+            json!(value),
+        )
+        .expect("set");
+        game.settle()
+    };
+    show(&mut game, "visible");
+    WidgetComponent::ask_focus(&mut game.world, game.entity, Some("Sound".into())).expect("asked");
+    assert_eq!(game.settle(), "Sound");
+    assert_eq!(show(&mut game, "hidden"), "Options");
+}

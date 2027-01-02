@@ -1,5 +1,6 @@
 //! Which button the focus goes back to when a sub-menu closes: the ones it
-//! was on when another widget or panel took over, the newest last.
+//! was on when another widget or panel took over, or a script moved it on,
+//! the newest last.
 
 use pulsar_scenedb::Entity;
 
@@ -10,10 +11,17 @@ type At = (Entity, NodeKey);
 /// How many menus deep the way back is kept.
 const DEEPEST: usize = 16;
 
+struct Opener {
+    at: At,
+    /// A script moved the focus on within the same widget, so this is not a
+    /// sign that the widget was left for another one.
+    within: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct FocusMemory {
     /// The buttons sub-menus were opened from.
-    openers: Vec<At>,
+    openers: Vec<Opener>,
     /// The button the focus was last taken from, until it is known where it
     /// went.
     left: Option<At>,
@@ -31,17 +39,32 @@ impl FocusMemory {
         let Some(from) = self.left.take().filter(|from| from != to) else {
             return;
         };
-        self.openers.retain(|other| other != &from);
+        self.remember(from, false);
+    }
+
+    /// A script moved the focus from `from` to another button of the same
+    /// widget, as it does when it opens a panel over the buttons.
+    pub(super) fn moved_within(&mut self, from: At) {
+        self.remember(from, true);
+    }
+
+    fn remember(&mut self, at: At, mut within: bool) {
+        if let Some(index) = self.openers.iter().position(|other| other.at == at) {
+            within &= self.openers.remove(index).within;
+        }
         if self.openers.len() == DEEPEST {
             self.openers.remove(0);
         }
-        self.openers.push(from);
+        self.openers.push(Opener { at, within });
     }
 
-    /// Whether the way back goes through `widget`.
+    /// Whether `widget` was left for another one that the way back goes
+    /// through.
     pub(super) fn knows(&self, widget: Entity) -> bool {
         self.openers
             .iter()
+            .filter(|opener| !opener.within)
+            .map(|opener| &opener.at)
             .chain(&self.left)
             .any(|at| at.0 == widget)
     }
@@ -52,10 +75,10 @@ impl FocusMemory {
         if self.left.as_ref().is_some_and(&usable) {
             return self.left.take();
         }
-        let found = self.openers.iter().rposition(usable)?;
+        let found = self.openers.iter().rposition(|opener| usable(&opener.at))?;
         self.left = None;
         self.openers.truncate(found + 1);
-        self.openers.pop()
+        self.openers.pop().map(|opener| opener.at)
     }
 
     pub(super) fn is_empty(&self) -> bool {
