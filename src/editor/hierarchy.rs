@@ -306,7 +306,6 @@ impl HierarchyPanel {
             .when(!selected, |d| d.hover(|s| s.bg(theme.list_hover)))
             .child(div().w(px(row.depth as f32 * 14.0)).flex_shrink_0())
             .child(if row.has_children {
-                let ctx = ctx.clone();
                 let expanded = row.expanded;
                 div()
                     .id(("hierarchy-twist", id.0 as usize))
@@ -368,7 +367,7 @@ impl HierarchyPanel {
             .on_drag(
                 NodeDrag {
                     ids: drag_ids,
-                    label: drag_label.clone(),
+                    label: drag_label,
                 },
                 {
                     let icon = kind_icon(row.kind);
@@ -389,7 +388,6 @@ impl HierarchyPanel {
                 move |event, _, cx| set_hint(&weak, id, event.bounds, event.event.position, cx)
             })
             .on_drag_move::<LibraryDrag>({
-                let weak = weak.clone();
                 move |event, _, cx| set_hint(&weak, id, event.bounds, event.event.position, cx)
             })
             .on_drop(cx.listener(move |this, drag: &NodeDrag, _, cx| {

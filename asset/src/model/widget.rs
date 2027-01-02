@@ -708,7 +708,7 @@ mod shared_value_tests {
         theirs.description = "shared".into();
         let value = theirs.shared_value().unwrap();
         assert_eq!(value, {
-            let mut same = theirs.clone();
+            let mut same = theirs;
             same.root.editor.expanded = false;
             same.shared_value().unwrap()
         });

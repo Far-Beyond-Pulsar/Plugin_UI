@@ -63,7 +63,7 @@ fn declare(cx: &mut SourceCx<'_>, asset: &str) -> ComponentEventCatalog {
     };
     let widget = match cx
         .read_to_string(&path)
-        .and_then(|text| WidgetAsset::parse(&text).map_err(|error| error.to_string()))
+        .and_then(|text| WidgetAsset::parse(&text))
     {
         Ok((widget, _notes)) => widget,
         Err(error) => {

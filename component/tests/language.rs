@@ -48,7 +48,7 @@ fn frame(runtime: &WidgetRuntime, world: &World) -> Arc<helio_ui_api::UiFrame> {
 fn shown(runtime: &WidgetRuntime, entity: Entity, kind: Kind, prop: &str) -> Vec<String> {
     fn collect(node: &ResolvedNode, kind: Kind, prop: &str, out: &mut Vec<String>) {
         if node.kind == kind {
-            out.push(node.view().text(prop).to_string());
+            out.push(node.view().text(prop));
         }
         for child in &node.children {
             collect(child, kind, prop, out);

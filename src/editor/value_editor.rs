@@ -93,20 +93,17 @@ pub fn value_editor<V: 'static>(
 ) -> AnyElement {
     let theme = cx.theme().clone();
     match ty {
-        PropType::Bool => {
-            let set = set.clone();
-            Switch::new(SharedString::from(format!("{key}-switch")))
-                .checked(current.as_bool().unwrap_or(false))
-                .disabled(disabled)
-                .on_click(
-                    cx.listener(move |this, checked: &bool, _, cx| set(this, json!(*checked), cx)),
-                )
-                .into_any_element()
-        }
+        PropType::Bool => Switch::new(SharedString::from(format!("{key}-switch")))
+            .checked(current.as_bool().unwrap_or(false))
+            .disabled(disabled)
+            .on_click(
+                cx.listener(move |this, checked: &bool, _, cx| set(this, json!(*checked), cx)),
+            )
+            .into_any_element(),
         PropType::Float { .. } | PropType::Int { .. } => {
             let spec = spec_for(&ty);
             let is_int = matches!(ty, PropType::Int { .. });
-            let (g, s) = (get.clone(), set.clone());
+            let (g, s) = (get, set);
             let input = fields.number(
                 key.to_string(),
                 spec,
@@ -134,7 +131,7 @@ pub fn value_editor<V: 'static>(
         }
         PropType::Text { .. } | PropType::Path => {
             let multiline = matches!(ty, PropType::Text { multiline: true });
-            let (g, s) = (get.clone(), set.clone());
+            let (g, s) = (get, set);
             let input = fields.text(
                 key.to_string(),
                 multiline,
@@ -163,9 +160,7 @@ pub fn value_editor<V: 'static>(
             );
             let resolved_path = picker.read(cx).selected_path().to_string();
             let label = if resolved_path.is_empty() {
-                rust_i18n::t!("UiEditor.Value.NoImage")
-                    .to_string()
-                    .to_string()
+                rust_i18n::t!("UiEditor.Value.NoImage").to_string()
             } else {
                 resolved_path
                     .rsplit(['/', '\\'])
@@ -173,7 +168,7 @@ pub fn value_editor<V: 'static>(
                     .unwrap_or(&resolved_path)
                     .to_string()
             };
-            let (s, clear) = (set.clone(), set.clone());
+            let (s, clear) = (set.clone(), set);
             let clear_button = Button::new(SharedString::from(format!("{key}-clear")))
                 .icon(ui::IconName::Close)
                 .ghost()
@@ -188,7 +183,7 @@ pub fn value_editor<V: 'static>(
                 .items_center()
                 .child(
                     div().flex_1().min_w_0().child(AssetPicker::control(
-                        picker.clone(),
+                        picker,
                         SharedString::from(format!("{key}-image-popover")),
                         Corner::BottomLeft,
                         Button::new(SharedString::from(format!("{key}-image")))
@@ -222,7 +217,7 @@ pub fn value_editor<V: 'static>(
                 window,
                 cx,
             );
-            let (g, s) = (get.clone(), set.clone());
+            let (g, s) = (get, set);
             let hex = fields.text(
                 format!("{key}-hex"),
                 false,
