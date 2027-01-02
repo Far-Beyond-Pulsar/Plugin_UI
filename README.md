@@ -1,6 +1,25 @@
-# Widget editor (`ui_editor_plugin`)
+# UI
 
-The `.widget` asset and a WYSIWYG editor for building user interfaces.
+Build menus and on-screen displays such as health bars, in a visual editor. Widgets can be drawn on the screen or in the world.
+
+## Getting started
+
+1. In **Files**, right-click and choose **New > UI > Widget**.
+2. Drag parts from the **Palette** onto the **Designer** and set them in **Details**.
+3. Show it with a **WidgetComponent**.
+
+The [game UI guide](https://github.com/Far-Beyond-Pulsar/docs/blob/main/public/docs/guides/game-dev/game-ui.md) walks through a first HUD.
+
+## What you need
+
+Pulsar. The plugin comes with the engine and is on by default, so there is nothing to install. A project can turn it off in its `Pulsar.toml`:
+
+```toml
+[plugins]
+"pulsar.ui" = false
+```
+
+- For gamepad control of widgets, the Input plugin.
 
 ## Widgets and identity
 
@@ -169,3 +188,7 @@ whose tracks move parts one after another is format 3, which older builds refuse
 Every edit is one undo step (a whole drag is one). The designer paints through GPUI's renderer
 from a plain display list, so the layers below `editor` are GPUI-free and usable by a runtime:
 `model` -> `library` -> `resolve` -> `layout` -> `display`.
+
+## For developers
+
+`pulsar.ui` is a plugin of [Pulsar-Native](https://github.com/Far-Beyond-Pulsar/Pulsar-Native), vendored at `plugins/vendor/ui_editor`. The crate names and source paths in the sections above are in this repository.
