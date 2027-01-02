@@ -6,6 +6,8 @@
 //! that is cancelled or fails leaves nothing, and never replaces a file with
 //! half of one.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 use std::path::{Path, PathBuf};
 
 use engine_fs::virtual_fs;

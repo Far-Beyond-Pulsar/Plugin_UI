@@ -12,7 +12,7 @@ use physics_api::world::{
 use pulsar_scenedb::{Entity, World};
 use serde_json::json;
 use widget_asset::model::schema::Kind;
-use widget_asset::model::{Asset, Vec2, WidgetAsset};
+use widget_asset::model::{Vec2, WidgetAsset};
 use widget_component::WidgetComponent;
 use widget_component::interaction;
 use widget_component::runtime::{PointerCamera, ensure_runtime};
