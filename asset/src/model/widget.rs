@@ -6,7 +6,7 @@ use serde_json::{json, Map, Value as Json};
 
 use super::animation::{Animation, AnimationId};
 use super::geom::{json_array2, num, Vec2};
-use super::id::{NodeId, ParamId, WidgetId};
+use super::id::{NodeId, ParamId, WidgetId, LAST_READ_ID};
 use super::node::Node;
 use super::schema::{Kind, SlotKind, ValueClass};
 use super::Asset;
@@ -528,6 +528,23 @@ impl WidgetAsset {
     /// Make the tree internally consistent after reading: unique node ids,
     /// names that are never empty, parameters that point at real nodes.
     fn repair(&mut self, notes: &mut Vec<String>) {
+        // An id no writer reaches counts as no id.
+        let sane = |id: &mut u32| {
+            if *id > LAST_READ_ID {
+                *id = 0;
+            }
+        };
+        fn each(node: &mut Node, sane: &impl Fn(&mut u32)) {
+            sane(&mut node.id.0);
+            node.children.iter_mut().for_each(|child| each(child, sane));
+        }
+        each(&mut self.root, &sane);
+        self.parameters.iter_mut().for_each(|p| sane(&mut p.id.0));
+        self.animations.iter_mut().for_each(|a| sane(&mut a.id.0));
+        self.next_node_id = self.next_node_id.min(LAST_READ_ID);
+        self.next_param_id = self.next_param_id.min(LAST_READ_ID);
+        self.next_animation_id = self.next_animation_id.min(LAST_READ_ID);
+
         // Unique, non-zero node ids.
         let mut max = 0;
         self.root.walk(&mut |n| max = max.max(n.id.0));

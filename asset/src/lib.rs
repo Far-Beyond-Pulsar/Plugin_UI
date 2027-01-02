@@ -22,3 +22,6 @@ pub mod model;
 pub mod parts;
 pub mod path;
 pub mod resolve;
+
+#[cfg(test)]
+mod damaged_tests;
