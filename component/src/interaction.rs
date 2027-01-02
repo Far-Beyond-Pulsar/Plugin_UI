@@ -831,8 +831,10 @@ pub fn settle(scene: &mut WidgetScene, ui_mode: bool) -> Vec<Raised> {
                     Some(index) => {
                         scene.focus_cleared = false;
                         let to = (widget, list[index].key.clone());
-                        if let Some(from) = focused(scene).filter(|from| from.0 != widget) {
-                            scene.focus_memory.lost(from);
+                        match focused(scene) {
+                            Some(from) if from.0 != widget => scene.focus_memory.lost(from),
+                            Some(from) if from != to => scene.focus_memory.moved_within(from),
+                            _ => {}
                         }
                         scene.focus_memory.moved_to(&to);
                         focus(scene, Some(to), &mut raised)
