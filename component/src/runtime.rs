@@ -843,6 +843,10 @@ impl WidgetScene {
 
     /// The images the widgets show changed size or slot: they paint again.
     pub fn repaint_images(&mut self) {
+        #[expect(
+            clippy::needless_collect,
+            reason = "touching a widget needs all of `self`"
+        )]
         for entity in self.instances.keys().copied().collect::<Vec<_>>() {
             self.touch(entity);
         }
