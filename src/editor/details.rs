@@ -810,15 +810,13 @@ impl DetailsPanel {
         };
 
         // Which widget, with Open and Replace.
-        let others: Vec<(crate::model::WidgetId, String)> = library
+        let others = library
             .entries()
             .iter()
-            .map(|e| (e.id.clone(), e.name.clone()))
-            .collect();
+            .map(|e| (e.id.clone(), e.name.clone()));
         let this_id = this_widget.id.clone();
         let current_library = self.ctx.library_now(cx);
         let others: Vec<(crate::model::WidgetId, String)> = others
-            .into_iter()
             .filter(|(w, _)| !crate::model::validate::would_cycle(&current_library, &this_id, w))
             .collect();
         let ctx = self.ctx.clone();

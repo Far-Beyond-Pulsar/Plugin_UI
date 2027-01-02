@@ -139,6 +139,10 @@ impl Fingers {
 
     /// Let go of the controls that are no longer on screen.
     pub fn settle(&mut self, scene: &WidgetScene) -> Vec<VirtualKey> {
+        #[expect(
+            clippy::needless_collect,
+            reason = "releasing a finger removes it from the map"
+        )]
         let gone: Vec<i64> = self
             .0
             .iter()

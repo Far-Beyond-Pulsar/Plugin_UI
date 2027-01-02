@@ -85,26 +85,22 @@ impl ParametersPanel {
         let theme = cx.theme().clone();
         let widget = self.ctx.widget(cx).clone();
         let param = widget.parameter(id)?.clone();
-        let targets: Vec<(crate::model::NodeId, String, String, bool)> = param
-            .targets
-            .iter()
-            .map(|t| match widget.node(t.node) {
-                Some(n) => (
-                    t.node,
-                    n.name.clone(),
-                    n.info()
-                        .def(&t.prop)
-                        .map_or(t.prop.clone(), |d| d.label.to_string()),
-                    true,
-                ),
-                None => (
-                    t.node,
-                    rust_i18n::t!("UiEditor.Parameters.Deleted").to_string(),
-                    t.prop.clone(),
-                    false,
-                ),
-            })
-            .collect();
+        let targets = param.targets.iter().map(|t| match widget.node(t.node) {
+            Some(n) => (
+                t.node,
+                n.name.clone(),
+                n.info()
+                    .def(&t.prop)
+                    .map_or(t.prop.clone(), |d| d.label.to_string()),
+                true,
+            ),
+            None => (
+                t.node,
+                rust_i18n::t!("UiEditor.Parameters.Deleted").to_string(),
+                t.prop.clone(),
+                false,
+            ),
+        });
         let class = param.class;
 
         let name = self.fields.text(
@@ -165,7 +161,6 @@ impl ParametersPanel {
         );
 
         let chips: Vec<AnyElement> = targets
-            .into_iter()
             .map(|(node, node_name, prop, ok)| {
                 let ctx = self.ctx.clone();
                 let ctx2 = self.ctx.clone();
@@ -288,6 +283,10 @@ impl ParametersPanel {
 impl Render for ParametersPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
+        #[expect(
+            clippy::needless_collect,
+            reason = "building a row needs the context mutably"
+        )]
         let ids: Vec<ParamId> = self
             .ctx
             .widget(cx)
