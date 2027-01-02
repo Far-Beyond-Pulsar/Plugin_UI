@@ -631,7 +631,7 @@ mod tests {
 
         // Without content the slot is an empty hole.
         let mut bare = WidgetAsset::new();
-        let inst = bare.new_instance(card.id.clone(), "Card");
+        let inst = bare.new_instance(card.id, "Card");
         let root = bare.root.id;
         bare.add(root, None, inst).unwrap();
         assert!(find(&resolve(&bare, &lib), "Body").is_empty_slot);

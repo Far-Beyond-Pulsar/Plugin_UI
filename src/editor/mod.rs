@@ -115,7 +115,6 @@ impl WidgetEditor {
 
         // Undo and revert can remove the nodes that are selected.
         let subscriptions = vec![cx.observe(&doc, {
-            let sel = sel.clone();
             move |_, doc, cx| {
                 let widget = doc.read(cx).asset().clone();
                 sel.update(cx, |s, cx| s.retain_existing(&widget, cx));

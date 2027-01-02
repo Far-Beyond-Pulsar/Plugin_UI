@@ -348,8 +348,7 @@ fn gather(context: &plugin_editor_api::CookContext<'_>) -> Result<CookInput, Str
 
 /// The cooked widget and what it needs shipped.
 fn transform(input: CookInput) -> Result<CookOutput, String> {
-    let (mut widget, _notes) =
-        WidgetAsset::parse(&input.text).map_err(|error| error.to_string())?;
+    let (mut widget, _notes) = WidgetAsset::parse(&input.text)?;
     let raw: Json = serde_json::from_str(&input.text).unwrap_or(Json::Null);
     let mut instanced = HashMap::new();
     for (id, (_, text)) in &input.instances {

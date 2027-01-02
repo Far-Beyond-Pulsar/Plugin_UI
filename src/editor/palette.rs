@@ -342,18 +342,12 @@ impl Render for LibraryPanel {
                     })
                     .when(!blocked, |d| {
                         let (id, name) = (id.clone(), name.clone());
-                        d.on_drag(
-                            LibraryDrag {
-                                id: id.clone(),
-                                name: name.clone(),
-                            },
-                            move |drag, _, _, cx| {
-                                cx.new(|_| DragGhost {
-                                    label: drag.name.clone().into(),
-                                    icon: IconName::Component,
-                                })
-                            },
-                        )
+                        d.on_drag(LibraryDrag { id, name }, move |drag, _, _, cx| {
+                            cx.new(|_| DragGhost {
+                                label: drag.name.clone().into(),
+                                icon: IconName::Component,
+                            })
+                        })
                     })
                     .context_menu(move |menu, _, _| {
                         let (p, id_text) = (open_path.clone(), copy_id.clone());

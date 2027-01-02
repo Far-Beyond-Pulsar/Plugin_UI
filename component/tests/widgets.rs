@@ -597,7 +597,7 @@ fn a_parameter_is_set_and_read_by_its_id_across_a_rename() {
     assert_eq!(stored.keys().collect::<Vec<_>>(), ["score"], "by name");
 
     // The parameter is renamed: the same reference still drives it.
-    let mut renamed = widget.clone();
+    let mut renamed = widget;
     for parameter in &mut renamed.parameters {
         if parameter.name == "score" {
             parameter.name = "points".into();
@@ -665,7 +665,7 @@ fn an_id_the_widget_no_longer_has_is_reported_once_and_changes_nothing() {
     let widget = hud();
     let score = reference(&widget, "score");
     let other = reference(&hud(), "health");
-    let mut removed = widget.clone();
+    let mut removed = widget;
     let id = removed.parameter_named("score").expect("parameter").id;
     removed.remove_parameter(id);
     let path = write("hud_removed.widget", &removed);

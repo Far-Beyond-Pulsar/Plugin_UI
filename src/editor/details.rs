@@ -216,7 +216,6 @@ impl DetailsPanel {
         let ctx = self.ctx.clone();
         let control = if def.optional && !set_here && driver.is_none() {
             // An optional property that is off: just the switch to turn it on.
-            let ctx = ctx.clone();
             let default_on = default_for_optional(&def.ty);
             Switch::new(SharedString::from(format!("opt-{key}")))
                 .checked(false)
@@ -243,7 +242,6 @@ impl DetailsPanel {
                 cx,
             );
             if def.optional {
-                let ctx = ctx.clone();
                 h_flex()
                     .flex_1()
                     .min_w_0()
@@ -417,7 +415,6 @@ impl DetailsPanel {
                             .on_click(move |_, _, cx| ctx.toggle_hidden(id, cx))
                     })
                     .child({
-                        let ctx = ctx.clone();
                         Button::new("details-locked")
                             .icon(if node.editor.locked {
                                 IconName::Lock

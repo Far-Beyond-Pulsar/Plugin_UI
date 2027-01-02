@@ -950,7 +950,7 @@ impl DesignerPanel {
         let root = self.project_root.clone();
         let path = std::path::PathBuf::from(&drag.engine_path);
         let absolute = if path.is_absolute() {
-            path.clone()
+            path
         } else {
             root.join(&path)
         };

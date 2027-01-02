@@ -789,7 +789,7 @@ mod tests {
         assert!(!would_cycle(&lib, &c.id, &a.id), "c holding a is fine");
 
         // A file edited by hand to close the loop is reported.
-        let mut a2 = a.clone();
+        let mut a2 = a;
         let inst = a2.new_instance(c.id.clone(), "C");
         let root = a2.root.id;
         a2.add(root, None, inst).unwrap();
