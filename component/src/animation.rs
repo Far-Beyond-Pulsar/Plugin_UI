@@ -5,6 +5,10 @@
 //! The retained tree takes the pose from there ([`crate::runtime`]). A frame
 //! in which nothing plays and no widget changed reads no component.
 //!
+//! A widget plays its own animations and those of the widgets it instances,
+//! at any depth, each on the instance it belongs to
+//! ([`LoadedWidget::find_animation`]).
+//!
 //! An animation starts when a script plays it, or by itself whenever its
 //! widget is enabled. What a script asks before the widget has loaded, or
 //! while it is off, waits for it. A finished or paused one goes on holding its
@@ -17,8 +21,10 @@ use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, Entity, World};
 use pulsar_world_registry::SystemContext;
 use pulsar_world_registry::pulsar_scene_model::presentation;
 use widget_asset::model::animation::{Animation, AnimationClock, AnimationId, Playhead};
-use widget_asset::model::{WidgetAsset, WidgetId};
+use widget_asset::model::{NodeId, WidgetId};
+use widget_asset::resolve::Scope;
 
+use crate::assets::LoadedWidget;
 use crate::component::WidgetComponent;
 use crate::events;
 
@@ -32,9 +38,11 @@ pub enum Status {
     Stopped,
 }
 
-/// One animation of a widget.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// One animation of a widget, or of one it instances.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Playback {
+    /// The instance it plays on; empty for the widget's own.
+    pub scope: Scope,
     pub id: AnimationId,
     pub status: Status,
     pub head: Playhead,
@@ -74,19 +82,32 @@ impl Animations {
         all.filter(|p| p.status != Status::Stopped)
     }
 
+    /// The widget's own animation `id`.
     pub fn playback(&self, id: AnimationId) -> Option<&Playback> {
-        self.playbacks.iter().find(|p| p.id == id)
+        self.playback_in(&[], id)
+    }
+
+    /// The animation `id` of the instance at `scope`.
+    pub fn playback_in(&self, scope: &[NodeId], id: AnimationId) -> Option<&Playback> {
+        let at = self.position(scope, id)?;
+        self.playbacks.get(at)
+    }
+
+    fn position(&self, scope: &[NodeId], id: AnimationId) -> Option<usize> {
+        let mut all = self.playbacks.iter();
+        all.position(|p| p.id == id && *p.scope == *scope)
     }
 
     fn is_playing(&self) -> bool {
         self.playbacks.iter().any(|p| p.status == Status::Playing)
     }
 
-    fn take(&mut self, animation: &Animation, request: Request) {
-        let at = self.playbacks.iter().position(|p| p.id == animation.id);
+    fn take(&mut self, scope: &Scope, animation: &Animation, request: Request) {
+        let at = self.position(scope, animation.id);
         let mut playback = match at {
-            Some(at) => self.playbacks[at],
+            Some(at) => self.playbacks[at].clone(),
             None => Playback {
+                scope: scope.clone(),
                 id: animation.id,
                 status: Status::Stopped,
                 head: Playhead::start(animation, 1.0),
@@ -175,11 +196,11 @@ impl WidgetComponent {
             return Ok(());
         };
         let widget = widget.clone();
-        let Some(animation) = widget.asset.animation_ref(name) else {
+        let Some((scope, animation)) = widget.find_animation(name) else {
             component.report_animation(name);
             return Ok(());
         };
-        let held = component.animations.playback(animation.id);
+        let held = component.animations.playback_in(&scope, animation.id);
         let speed = held.map_or(1.0, |p| p.speed);
         let has_effect = match request {
             Request::Speed(to) => to != speed,
@@ -188,7 +209,7 @@ impl WidgetComponent {
             Request::Play | Request::Seek(_) => true,
         };
         if has_effect && let Some(mut component) = world.get_mut::<WidgetComponent>(entity) {
-            component.animations.take(animation, request);
+            component.animations.take(&scope, animation, request);
         }
         Ok(())
     }
@@ -203,10 +224,10 @@ impl WidgetComponent {
                 .find(|(_, r)| matches!(r, Request::Play | Request::Pause | Request::Stop));
             return last.is_some_and(|(_, r)| *r == Request::Play);
         };
-        match widget.asset.animation_ref(name) {
-            Some(animation) => self
+        match widget.find_animation(name) {
+            Some((scope, animation)) => self
                 .animations
-                .playback(animation.id)
+                .playback_in(&scope, animation.id)
                 .is_some_and(|p| p.status == Status::Playing),
             None => {
                 self.report_animation(name);
@@ -251,12 +272,19 @@ impl WidgetComponent {
         let Some(widget) = widget else {
             return;
         };
-        for animation in widget.asset.animations.iter().filter(|a| a.autoplay) {
-            animations.take(animation, Request::Play);
+        // The widget's own last: what it changes is seen over an instance's.
+        let inner = widget
+            .instances
+            .iter()
+            .map(|i| (i.scope.clone(), &i.widget));
+        for (scope, asset) in inner.chain([(Scope::from([]), &widget.asset)]) {
+            for animation in asset.animations.iter().filter(|a| a.autoplay) {
+                animations.take(&scope, animation, Request::Play);
+            }
         }
         for (name, request) in std::mem::take(&mut animations.waiting) {
-            match widget.asset.animation_ref(&name) {
-                Some(animation) => self.animations.take(animation, request),
+            match widget.find_animation(&name) {
+                Some((scope, animation)) => self.animations.take(&scope, animation, request),
                 None => self.report_animation(&name),
             }
         }
@@ -277,7 +305,7 @@ struct Motion {
     widgets: Option<ChangeCursor>,
     changed: Vec<ComponentChange>,
     playing: Vec<Entity>,
-    happened: Vec<(AnimationId, Moment)>,
+    happened: Vec<(Scope, AnimationId, Moment)>,
 }
 
 /// Move every playing animation on and raise what it comes to.
@@ -323,16 +351,11 @@ pub fn system(context: &mut SystemContext<'_>) {
             return false;
         };
         happened.clear();
-        run(
-            &mut component.animations,
-            &widget.asset,
-            [game, real],
-            happened,
-        );
+        run(&mut component.animations, &widget, [game, real], happened);
         let goes_on = component.animations.is_playing();
         drop(component);
-        for (id, moment) in happened.iter() {
-            let name = events::animation_event_name(&widget.asset.id, *id, *moment);
+        for (scope, id, moment) in happened.iter() {
+            let name = events::nested_animation_event_name(&widget.asset.id, scope, *id, *moment);
             pulsar_world_registry::queue_component_event(world, *entity, name, Vec::new());
         }
         goes_on
@@ -357,15 +380,16 @@ fn look(world: &mut World, entity: Entity, playing: &mut Vec<Entity>) {
 
 fn run(
     animations: &mut Animations,
-    widget: &WidgetAsset,
+    widget: &LoadedWidget,
     [game, real]: [f64; 2],
-    happened: &mut Vec<(AnimationId, Moment)>,
+    happened: &mut Vec<(Scope, AnimationId, Moment)>,
 ) {
     // A changed file can have lost an animation.
     let playbacks = &mut animations.playbacks;
-    playbacks.retain(|p| widget.animation(p.id).is_some());
+    let animation_of = |p: &Playback| widget.widget_at(&p.scope)?.animation(p.id);
+    playbacks.retain(|p| animation_of(p).is_some());
     for playback in playbacks.iter_mut() {
-        let Some(animation) = widget.animation(playback.id) else {
+        let Some(animation) = animation_of(playback) else {
             continue;
         };
         if playback.status != Status::Playing {
@@ -377,11 +401,12 @@ fn run(
         };
         let ticks = seconds * playback.speed * TICKS_PER_SECOND as f64;
         let done = playback.head.advance(animation, ticks, |marker| {
-            happened.push((animation.id, Moment::Marker(marker.id)));
+            let moment = Moment::Marker(marker.id);
+            happened.push((playback.scope.clone(), animation.id, moment));
         });
         if done {
             playback.status = Status::Finished;
-            happened.push((animation.id, Moment::Finished));
+            happened.push((playback.scope.clone(), animation.id, Moment::Finished));
         }
     }
 }
