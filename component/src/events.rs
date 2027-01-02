@@ -23,6 +23,7 @@ use widget_asset::library::Library;
 use widget_asset::model::schema::Kind;
 use widget_asset::model::validate::WidgetSource;
 use widget_asset::model::{Animation, AnimationId, NodeId, PlayMode, WidgetAsset, WidgetId};
+use widget_asset::resolve::animated_instances;
 
 use crate::animation::Moment;
 
@@ -199,9 +200,19 @@ pub fn descriptor(
         .expect("widget is a valid namespace")
 }
 
-/// The event of an animation, without its namespace.
-fn animation_local_name(widget: &WidgetId, animation: AnimationId, moment: Moment) -> String {
-    let (widget, id) = (widget.as_str(), animation.0);
+/// The event of an animation, without its namespace. One of an instance at
+/// `scope` names the instance by its node ids.
+fn animation_local_name(
+    widget: &WidgetId,
+    scope: &[NodeId],
+    animation: AnimationId,
+    moment: Moment,
+) -> String {
+    let widget = widget.as_str();
+    let id = match scope {
+        [] => animation.0.to_string(),
+        _ => format!("{}_{}", button_id(scope), animation.0),
+    };
     match moment {
         Moment::Finished => format!("{widget}.anim.{id}.finished"),
         Moment::Marker(marker) => format!("{widget}.anim.{id}.marker.{marker}"),
@@ -211,7 +222,18 @@ fn animation_local_name(widget: &WidgetId, animation: AnimationId, moment: Momen
 /// The name an animation's event is published under. It holds ids, so
 /// renaming the animation or the marker breaks no binding.
 pub fn animation_event_name(widget: &WidgetId, animation: AnimationId, moment: Moment) -> String {
-    let local = animation_local_name(widget, animation, moment);
+    nested_animation_event_name(widget, &[], animation, moment)
+}
+
+/// [`animation_event_name`] for an animation of the instance at `scope` of
+/// `widget` (the widget's own when empty).
+pub fn nested_animation_event_name(
+    widget: &WidgetId,
+    scope: &[NodeId],
+    animation: AnimationId,
+    moment: Moment,
+) -> String {
+    let local = animation_local_name(widget, scope, animation, moment);
     format!("{NAMESPACE}::{local}")
 }
 
@@ -221,7 +243,17 @@ pub fn animation_descriptor(
     animation: AnimationId,
     moment: Moment,
 ) -> EventDescriptor {
-    let name = animation_local_name(widget, animation, moment);
+    nested_animation_descriptor(widget, &[], animation, moment)
+}
+
+/// [`animation_descriptor`] for an animation of the instance at `scope`.
+pub fn nested_animation_descriptor(
+    widget: &WidgetId,
+    scope: &[NodeId],
+    animation: AnimationId,
+    moment: Moment,
+) -> EventDescriptor {
+    let name = animation_local_name(widget, scope, animation, moment);
     EventDescriptor::dynamic_in(NAMESPACE, name, None::<(&str, FieldType)>)
         .expect("widget is a valid namespace")
 }
@@ -260,14 +292,18 @@ pub fn declare_project_events(hub: &EventHub, root: &Path) -> usize {
     let mut count = 0;
     for entry in library.entries() {
         let widget = &entry.widget;
-        for animation in &widget.animations {
-            for moment in moments(animation) {
-                let declared = hub.register(
-                    animation_descriptor(&widget.id, animation.id, moment),
-                    EventCategory::Custom("Widgets".into()),
-                );
-                if let Err(error) = declared {
-                    tracing::warn!(%error, animation = %animation.name, "an animation's event could not be declared");
+        let inner = animated_instances(widget, &library);
+        let inner = inner.iter().map(|i| (&i.scope[..], &*i.widget));
+        for (scope, asset) in inner.chain([(&[][..], &**widget)]) {
+            for animation in &asset.animations {
+                for moment in moments(animation) {
+                    let declared = hub.register(
+                        nested_animation_descriptor(&widget.id, scope, animation.id, moment),
+                        EventCategory::Custom("Widgets".into()),
+                    );
+                    if let Err(error) = declared {
+                        tracing::warn!(%error, animation = %animation.name, "an animation's event could not be declared");
+                    }
                 }
             }
         }

@@ -21,7 +21,10 @@ use widget_asset::library::Library;
 use widget_asset::model::animation::TrackTarget;
 use widget_asset::model::schema::{Kind, ValueClass};
 use widget_asset::model::validate::WidgetSource;
-use widget_asset::model::{Arg, Asset, AssetPath, Node, NodeId, WidgetAsset, WidgetId};
+use widget_asset::model::{
+    Animation, AnimationId, Arg, Asset, AssetPath, Node, NodeId, ParameterId, WidgetAsset, WidgetId,
+};
+use widget_asset::resolve::{AnimatedInstance, Scope, animated_instances};
 
 /// The SceneDB asset kind of widgets.
 pub const WIDGET_ASSET_KIND: &str = "widget";
@@ -32,12 +35,56 @@ pub const COOKED_DEPENDENCIES: &str = "cooked_dependencies";
 #[derive(Debug)]
 pub struct LoadedWidget {
     pub asset: Arc<WidgetAsset>,
+    /// The instances under it whose widgets have animations.
+    pub instances: Vec<AnimatedInstance>,
+    /// Where each is in `instances`.
+    instance_at: HashMap<Scope, usize>,
     /// The widgets reachable through instances, by id.
     pub library: HashMap<WidgetId, Arc<WidgetAsset>>,
     /// Every image path the widget and its instances name, sorted.
     pub images: Vec<String>,
     /// Its sliders, check boxes and text inputs, in tree order.
     pub controls: Vec<ControlDecl>,
+}
+
+impl LoadedWidget {
+    /// The widget written at `scope`: itself, or one it instances that has
+    /// animations.
+    pub fn widget_at(&self, scope: &[NodeId]) -> Option<&WidgetAsset> {
+        if scope.is_empty() {
+            return Some(&self.asset);
+        }
+        let at = *self.instance_at.get(scope)?;
+        Some(&self.instances[at].widget)
+    }
+
+    /// The animation a script names, and the scope it plays in. One of the
+    /// widget's own is named by its name or `#<id>`
+    /// ([`WidgetAsset::animation_ref`]). One of an instanced widget has the
+    /// instance before it: by the names down to it (`Panel/Bar/Pulse`), or by
+    /// its node ids (`4-7/#2@<this widget>`), which no rename breaks.
+    pub fn find_animation(&self, reference: &str) -> Option<(Scope, &Animation)> {
+        if let Some(own) = self.asset.animation_ref(reference) {
+            return Some((Scope::from([]), own));
+        }
+        // An animation's name can hold a `/` itself, so every split is tried.
+        reference.match_indices('/').find_map(|(at, _)| {
+            let (path, name) = (&reference[..at], &reference[at + 1..]);
+            self.instances.iter().find_map(|instance| {
+                let animation = if instance.path == path {
+                    instance.widget.animation_ref(name)
+                } else if crate::events::button_id(&instance.scope) == path {
+                    let by_id = ParameterId::parse(name)?;
+                    let here = by_id.widget.is_none_or(|w| w == self.asset.id.as_str());
+                    here.then(|| instance.widget.animation(AnimationId(by_id.id.0)))
+                        .flatten()
+                } else {
+                    None
+                };
+                Some((instance.scope.clone(), animation?))
+            })
+        })
+    }
 }
 
 /// Calls `visit` with every value of `widget` that names an image: an Image
@@ -128,8 +175,16 @@ impl LoadedWidget {
             });
         }
         let controls = widget_asset::controls::controls(&asset, &library);
+        let instances = animated_instances(&asset, &library);
+        let instance_at = instances
+            .iter()
+            .enumerate()
+            .map(|(at, instance)| (instance.scope.clone(), at))
+            .collect();
         Self {
             asset,
+            instances,
+            instance_at,
             library,
             images: images.into_iter().collect(),
             controls,

@@ -49,6 +49,9 @@ pub struct WidgetDriver {
     played: Option<Animation>,
     /// What else starts by itself, and would be seen as well.
     others: Vec<String>,
+    /// What the instanced widgets play by themselves: part of the picture, so
+    /// each is put at the same time.
+    inner: Vec<(String, Animation)>,
 }
 
 /// How long one showing of `animation` is: there, and back again for one that
@@ -58,6 +61,16 @@ pub fn length(animation: &Animation) -> f64 {
     match animation.mode {
         PlayMode::PingPong => once * 2.0,
         PlayMode::Once | PlayMode::Loop => once,
+    }
+}
+
+/// Where one that started by itself is `time` seconds on, as a game has it.
+fn running(animation: &Animation, time: f64) -> f64 {
+    let once = ticks_to_seconds(animation.duration);
+    match animation.mode {
+        PlayMode::Once => time.min(once),
+        PlayMode::Loop => time.rem_euclid(once),
+        PlayMode::PingPong => place(animation, time.rem_euclid(once * 2.0)),
     }
 }
 
@@ -80,6 +93,7 @@ impl WidgetDriver {
             entity: None,
             played: None,
             others: Vec::new(),
+            inner: Vec::new(),
         }))
     }
 
@@ -110,6 +124,17 @@ impl MovieDriver for WidgetDriver {
             .map(|a| format!("#{}", a.id.0))
             .collect();
         self.played = Some(played.clone());
+        let loaded =
+            widget_component::assets::load_from(&widget_component::assets::project_root(), path)?;
+        self.inner = loaded
+            .instances
+            .iter()
+            .flat_map(|instance| {
+                let at = widget_component::events::button_id(&instance.scope);
+                let starting = instance.widget.animations.iter().filter(|a| a.autoplay);
+                starting.map(move |a| (format!("{at}/#{}", a.id.0), a.clone()))
+            })
+            .collect();
         let entity = world
             .query::<&WidgetComponent>()
             .map(|(entity, _)| entity)
@@ -133,6 +158,12 @@ impl MovieDriver for WidgetDriver {
         };
         for other in &self.others {
             WidgetComponent::stop_animation(world, entity, other.clone())?;
+        }
+        for (name, animation) in &self.inner {
+            // Stopped first: one still running would move on after the seek.
+            WidgetComponent::stop_animation(world, entity, name.clone())?;
+            let at = running(animation, time);
+            WidgetComponent::seek_animation(world, entity, name.clone(), at)?;
         }
         let name = format!("#{}", played.id.0);
         WidgetComponent::seek_animation(world, entity, name, place(played, time))?;
@@ -165,5 +196,11 @@ mod tests {
         animation.mode = PlayMode::PingPong;
         assert_eq!((length(animation), place(animation, 3.0)), (4.0, 1.0));
         assert_eq!(place(animation, 4.0), 0.0);
+        // What an instanced widget plays by itself goes on round.
+        assert_eq!(running(animation, 5.0), 1.0);
+        animation.mode = PlayMode::Loop;
+        assert_eq!(running(animation, 5.0), 1.0);
+        animation.mode = PlayMode::Once;
+        assert_eq!(running(animation, 5.0), 2.0);
     }
 }
