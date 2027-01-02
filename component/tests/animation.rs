@@ -514,3 +514,116 @@ fn a_number_counts_up_in_the_text() {
         });
     assert_eq!(said, "Score 2,500");
 }
+
+/// A badge that fades its dot in by itself, marking the middle, and a `Grow`
+/// that scripts play, on its parameter `size`.
+fn badge() -> (WidgetAsset, NodeId, NodeId) {
+    let mut w = WidgetAsset::new();
+    let root = w.root.id;
+    let dot = add(&mut w, root, Kind::Border, "Dot", [0.0, 0.0, 20.0, 20.0]);
+    let label = add(&mut w, root, Kind::Text, "Label", [0.0, 30.0, 200.0, 40.0]);
+    let size = w.add_parameter("size", ValueClass::Float);
+    w.link_parameter(size, label, "font_size").expect("linked");
+    w.adopt_value(size, json!(20.0));
+    let intro = w.add_animation("Intro");
+    let (from, to) = (Value::Number(0.0), Value::Number(1.0));
+    line(&mut w, intro, &prop(dot, "opacity"), from, to);
+    let a = w.animation_mut(intro).expect("intro");
+    a.autoplay = true;
+    a.add_marker(S / 2, "Middle");
+    let grow = w.add_animation("Grow");
+    let (from, to) = (Value::Number(20.0), Value::Number(40.0));
+    line(&mut w, grow, &TrackTarget::Param { param: size }, from, to);
+    (w, dot, label)
+}
+
+/// A HUD with two badges, `Left` and `Right`, and their instance nodes.
+fn hud_of(badge: &WidgetAsset, file: &str) -> (WidgetAsset, NodeId, NodeId) {
+    write(&format!("{file}.badge.widget"), badge);
+    let mut hud = WidgetAsset::new();
+    hud.design_size = Vec2::new(1280.0, 720.0);
+    let mut place = |name: &str| {
+        let mut node = hud.new_instance(badge.id.clone(), name);
+        node.name = name.into();
+        let (id, root) = (node.id, hud.root.id);
+        hud.add(root, None, node).expect("instance");
+        id
+    };
+    let (left, right) = (place("Left"), place("Right"));
+    (hud, left, right)
+}
+
+/// The shown value of a property of the node `inner` of the badge `at`.
+fn inner(game: &Game, at: NodeId, inner: NodeId, prop: &str) -> Json {
+    let scene = game.runtime.lock();
+    let tree = &scene.screen_views[&VIEW].items[&game.entity].tree;
+    let mut value = Json::Null;
+    tree.walk(&mut |n| {
+        if n.scope.last() == Some(&at) && n.key.last() == Some(&inner) {
+            value = n.view().json(prop).into_owned();
+        }
+    });
+    value
+}
+
+#[test]
+fn instanced_widgets_play_their_own_animations() {
+    let (badge, dot, label) = badge();
+    let (hud, left, right) = hud_of(&badge, "nested_play");
+    let mut game = Game::show("nested_play.widget", &hud);
+    // What starts by itself does so on each instance.
+    assert!(game.is_playing("Left/Intro"));
+    assert!(game.is_playing("Right/Intro"));
+    game.tick(0.25);
+    assert_eq!(inner(&game, left, dot, "opacity"), json!(0.25));
+    assert_eq!(inner(&game, right, dot, "opacity"), json!(0.25));
+
+    // A script reaches one of them, through the parameter it animates.
+    let before = game.stats();
+    game.play("Left/Grow");
+    game.tick(0.5);
+    assert_eq!(inner(&game, left, label, "font_size"), json!(30.0));
+    assert_eq!(inner(&game, right, label, "font_size"), json!(20.0));
+    assert_eq!(game.stats().resolves, before.resolves);
+
+    game.ask(WidgetComponent::stop_animation, "Left/Grow");
+    game.ask(WidgetComponent::stop_animation, "Right/Intro");
+    game.tick(0.0);
+    assert_eq!(inner(&game, left, label, "font_size"), json!(20.0));
+    assert_eq!(inner(&game, right, dot, "opacity"), json!(1.0));
+    assert_eq!(inner(&game, left, dot, "opacity"), json!(0.75));
+
+    // By the ids an editor's node holds, whatever the instance is called.
+    let grow = badge.animation_ref("Grow").expect("grow").id.0;
+    let key = events::button_id(&[hud.root.id, right]);
+    let by_id = format!("{key}/#{grow}@{}", hud.id.as_str());
+    game.play(&by_id);
+    assert!(game.is_playing("Right/Grow"));
+    assert!(!game.is_playing("Left/Grow"));
+}
+
+#[test]
+fn an_instance_raises_events_of_its_own() {
+    let (badge, _, _) = badge();
+    let (hud, left, _) = hud_of(&badge, "nested_events");
+    let mut game = Game::show("nested_events.widget", &hud);
+    let intro = badge.animation_ref("Intro").expect("intro");
+    let scope = [hud.root.id, left];
+    let marker = animation::Moment::Marker(intro.markers[0].id);
+    let descriptor = events::nested_animation_descriptor(&hud.id, &scope, intro.id, marker);
+    let id = game
+        .hub
+        .register(descriptor, pulsar_events::EventCategory::Custom("t".into()))
+        .expect("declared");
+    let heard = game.heard.clone();
+    let _heard = game.hub.bus().subscribe_dyn(
+        id,
+        SubscribeOptions {
+            channel: Channel::Entity(game.entity.bits()),
+            ..Default::default()
+        },
+        Box::new(move |_: &DynEvent| heard.lock().expect("lock").push("left".into())),
+    );
+    game.tick(0.75);
+    assert_eq!(game.heard(), ["left"], "only the instance subscribed to");
+}

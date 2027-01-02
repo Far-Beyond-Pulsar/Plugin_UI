@@ -167,7 +167,11 @@ whose tracks move parts one after another is format 3, which older builds refuse
 - `widget_component::animation` plays them. A frame in which nothing plays reads no component.
 - Scripts use *Play*, *Pause*, *Stop*, *Seek* and *Set Speed* on the widget component. The end and each
   marker raise an event, `widget::<widget id>.anim.<animation id>.finished` and `.marker.<marker id>`.
-- An animation of an instanced widget cannot be played from outside it.
+- A widget also plays the animations of the widgets it instances, at any depth, each on its own
+  instance. Their autoplay ones start with it. A script names one by the instances down to it
+  (`Panel/Bar/Pulse`), and the palette offers their calls and events under the instance's name;
+  the events are `widget::<widget id>.anim.<instance node ids>_<animation id>.finished` and
+  `.marker.<marker id>`. The Timeline previews only the open widget's own animations.
 
 ## The editor
 
