@@ -383,8 +383,7 @@ fn animation_events_of(
                     ),
                 ),
             };
-            let full =
-                events::nested_animation_event_name(&widget.id, scope, animation.id, moment);
+            let full = events::nested_animation_event_name(&widget.id, scope, animation.id, moment);
             presented.push(CatalogEvent {
                 label,
                 view: EventView {

@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use serde_json::Value as Json;
 
-use crate::model::geom::{Affine, Rect, Vec2};
 use crate::model::animation::TrackTarget;
+use crate::model::geom::{Affine, Rect, Vec2};
 use crate::model::node::{Arg, Props};
 use crate::model::schema::{Kind, PropDef, SlotKind};
 use crate::model::validate::WidgetSource;
@@ -230,9 +230,11 @@ fn inner_drivers_of(widget: &WidgetAsset, followed: &Followed) -> InnerDrivers {
         let sources = followed.get(&param.id).into_iter().flatten();
         for (scope, source) in sources {
             for target in &param.targets {
-                out.entry(target.node)
-                    .or_default()
-                    .push((target.prop.clone(), scope.clone(), *source));
+                out.entry(target.node).or_default().push((
+                    target.prop.clone(),
+                    scope.clone(),
+                    *source,
+                ));
             }
         }
     }
@@ -513,7 +515,10 @@ fn expand_instance(
             continue;
         };
         if let Some(outer) = ctx.followed.last().and_then(|f| f.get(outer)) {
-            followed.entry(*inner_param).or_default().extend(outer.clone());
+            followed
+                .entry(*inner_param)
+                .or_default()
+                .extend(outer.clone());
         }
     }
 

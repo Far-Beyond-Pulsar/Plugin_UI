@@ -19,12 +19,12 @@ use serde_json::{Value as Json, json};
 use widget_asset::controls::ControlDecl;
 use widget_asset::library::Library;
 use widget_asset::model::animation::TrackTarget;
-use widget_asset::resolve::{animated_instances, AnimatedInstance, Scope};
 use widget_asset::model::schema::{Kind, ValueClass};
 use widget_asset::model::validate::WidgetSource;
 use widget_asset::model::{
     Animation, AnimationId, Arg, Asset, AssetPath, Node, NodeId, ParameterId, WidgetAsset, WidgetId,
 };
+use widget_asset::resolve::{AnimatedInstance, Scope, animated_instances};
 
 /// The SceneDB asset kind of widgets.
 pub const WIDGET_ASSET_KIND: &str = "widget";

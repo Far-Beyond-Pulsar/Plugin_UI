@@ -273,7 +273,10 @@ impl WidgetComponent {
             return;
         };
         // The widget's own last: what it changes is seen over an instance's.
-        let inner = widget.instances.iter().map(|i| (i.scope.clone(), &i.widget));
+        let inner = widget
+            .instances
+            .iter()
+            .map(|i| (i.scope.clone(), &i.widget));
         for (scope, asset) in inner.chain([(Scope::from([]), &widget.asset)]) {
             for animation in asset.animations.iter().filter(|a| a.autoplay) {
                 animations.take(&scope, animation, Request::Play);
@@ -348,12 +351,7 @@ pub fn system(context: &mut SystemContext<'_>) {
             return false;
         };
         happened.clear();
-        run(
-            &mut component.animations,
-            &widget,
-            [game, real],
-            happened,
-        );
+        run(&mut component.animations, &widget, [game, real], happened);
         let goes_on = component.animations.is_playing();
         drop(component);
         for (scope, id, moment) in happened.iter() {

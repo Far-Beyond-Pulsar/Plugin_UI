@@ -43,7 +43,6 @@ use widget_asset::parts::{Moving, Part};
 use widget_asset::resolve::{ResolvedNode, drive, drive_slot, move_children, resolve_with};
 
 use crate::animation::Playback;
-use widget_asset::resolve::Scope;
 use crate::assets::LoadedWidget;
 use crate::component::{BoundImages, FocusRequest, WidgetComponent, WidgetParams};
 use crate::controls::ControlValues;
@@ -51,6 +50,7 @@ use crate::field::Field;
 use crate::happened::WidgetEvent;
 use crate::interaction::FocusMemory;
 use crate::paint::{self, Mapping};
+use widget_asset::resolve::Scope;
 
 /// A widget's loaded images, with how it wants them held.
 fn images_of(component: &WidgetComponent) -> BoundImages {
@@ -737,7 +737,9 @@ impl WidgetScene {
         }
         if !component.animations.posed().eq(&instance.animations) {
             instance.animations.clear();
-            instance.animations.extend(component.animations.posed().cloned());
+            instance
+                .animations
+                .extend(component.animations.posed().cloned());
             changed = true;
         }
         if instance.images.version != component.images.version
@@ -1715,11 +1717,14 @@ fn update_item(
         return;
     }
     let playbacks = &instance.animations;
-    let playing = |(scope, id): &(Scope, AnimationId), p: &Playback| {
-        *id == p.id && *scope == p.scope
-    };
+    let playing =
+        |(scope, id): &(Scope, AnimationId), p: &Playback| *id == p.id && *scope == p.scope;
     let same = item.animations.len() == playbacks.len()
-        && item.animations.iter().zip(playbacks).all(|(a, p)| playing(a, p));
+        && item
+            .animations
+            .iter()
+            .zip(playbacks)
+            .all(|(a, p)| playing(a, p));
     if fresh || !same {
         let goes_on = |a: &(Scope, AnimationId)| playbacks.iter().any(|p| playing(a, p));
         // Another animation can move as a whole what this one moved in parts.
