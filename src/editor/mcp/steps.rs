@@ -485,7 +485,7 @@ mod tests {
         assert_eq!(told["prop"]["opacity"]["type"], "Number");
         assert!(told["prop"].get("localize").is_none());
         let parameter = widget.add_parameter("Fade", ValueClass::Float);
-        widget.link_parameter(parameter, NodeId(node), "opacity");
+        let _ = widget.link_parameter(parameter, NodeId(node), "opacity");
         let steps = steps(json!([
             {"create": {}},
             {"key": {"target": {"node": node, "prop": "opacity"}, "seconds": 0}},

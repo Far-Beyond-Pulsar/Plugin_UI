@@ -74,9 +74,9 @@ fn as_panel<P: PanelView + 'static>(panel: P) -> Arc<dyn PanelView> {
 
 pub struct WidgetEditor {
     pub(crate) ctx: Ctx,
-    #[expect(dead_code)]
+    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) designer: Entity<DesignerPanel>,
-    #[expect(dead_code)]
+    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) timeline: Entity<TimelinePanel>,
     workspace: Entity<Workspace>,
     focus_handle: FocusHandle,

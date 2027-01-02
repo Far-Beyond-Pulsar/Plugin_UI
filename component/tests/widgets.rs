@@ -2,6 +2,8 @@
 //! parameters and what they dirty, scripts' errors, hit testing and clicks,
 //! world widgets, and cooking.
 
+#![expect(clippy::disallowed_methods)]
+
 mod common;
 
 use pulsar_world_registry::pulsar_scene_model::TransformValue;

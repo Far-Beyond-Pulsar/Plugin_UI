@@ -5,6 +5,10 @@ edition = "2024"
 publish = false
 description = "UI (pulsar.ui): the widget component (its parameters, script methods and events), the retained runtime widgets, the primitives they draw and pointer interaction."
 
+[package.metadata.cargo-shear]
+# Named only by what the macros expand to.
+ignored = ["gpui", "ui_common"]
+
 [lib]
 name = "widget_component"
 
@@ -17,9 +21,7 @@ gpu = [
     "dep:helio-ui-api",
     "dep:helio-pass-ui",
     "dep:helio-feature-api",
-    "dep:helio-core",
     "dep:helio",
-    "dep:wgpu",
     "dep:unicode-segmentation",
     "dep:arboard",
     "dep:physics_api",
@@ -30,7 +32,7 @@ gpu = [
 ]
 # `#[derive(SceneStore)]` checks the deriving crate's own `gpu` feature.
 # The property editors (the asset picker; the parameter list).
-editor = ["gpu", "dep:gpui-ce", "dep:ui_common", "dep:ui"]
+editor = ["gpu", "dep:gpui-ce", "dep:ui_common"]
 
 [dependencies]
 widget_asset = { workspace = true }
@@ -38,7 +40,6 @@ widget_text = { workspace = true, optional = true }
 helio-ui-api = { workspace = true, optional = true }
 helio-pass-ui = { workspace = true, optional = true }
 helio-feature-api = { workspace = true, optional = true }
-helio-core = { workspace = true, optional = true }
 helio = { workspace = true, optional = true }
 engine_backend = { path = "../../../../crates/core/engine_backend", default-features = false }
 engine_class_derive = { workspace = true }
@@ -63,23 +64,21 @@ plugin_editor_api = { workspace = true }
 # Cooking a widget is a Nebula job.
 pulsar_nebula = { workspace = true }
 profiling = { workspace = true }
-inventory = { workspace = true }
 tracing = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 glam = { workspace = true }
 # Where the caret of a text input can stand.
 unicode-segmentation = { workspace = true, optional = true }
-wgpu = { workspace = true, optional = true }
 gpui-ce = { workspace = true, optional = true }
 ui_common = { workspace = true, optional = true }
-ui = { workspace = true, optional = true }
 
 # Copy and paste in a text input, where the system has a clipboard.
 [target.'cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))'.dependencies]
 arboard = { workspace = true, optional = true, features = ["wayland-data-control"] }
 
 [dev-dependencies]
+helio-core = { workspace = true }
 tempfile = { workspace = true }
 # A packaged game's pak (tests/packaged_content.rs).
 pulsar_content = { workspace = true }

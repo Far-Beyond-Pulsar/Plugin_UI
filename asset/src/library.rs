@@ -10,6 +10,8 @@
 //! guess which is "the" widget: it reports the id as ambiguous and every
 //! reference to it as unresolved until one of the copies gets a new id.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
