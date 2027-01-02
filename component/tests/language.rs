@@ -1,5 +1,7 @@
 //! A game's widgets and subtitles in the player's language.
 
+#![expect(clippy::disallowed_methods)]
+
 mod common;
 
 use common::*;

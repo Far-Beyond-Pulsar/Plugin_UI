@@ -2,6 +2,8 @@
 //! its own: cooking indexes the project's files, and the project is shared by
 //! the tests of one binary.
 
+#![expect(clippy::disallowed_methods)]
+
 mod common;
 
 use common::*;

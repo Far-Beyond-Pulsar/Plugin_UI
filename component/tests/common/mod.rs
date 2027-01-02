@@ -1,6 +1,7 @@
 //! A temporary project with widgets, loaded through the world's asset system
 //! as in a game.
 #![allow(dead_code)] // Each test binary uses its own part.
+#![expect(clippy::disallowed_methods)]
 
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::{Transform, TransformValue};
